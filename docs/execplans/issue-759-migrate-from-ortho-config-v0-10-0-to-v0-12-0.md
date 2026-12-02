@@ -95,8 +95,8 @@ aggregate limit.
   first after the bump; tighten assertions only where the new contract is
   intended.
 - Risk: `load_and_merge_subcommand_for*` now requires
-  `RequiredConfigSchema`; a generic wrapper or handwritten implementation
-  could fail to compile. Severity: low. Likelihood: low. Mitigation: the
+  `RequiredConfigSchema`; a generic wrapper or handwritten implementation could
+  fail to compile. Severity: low. Likelihood: low. Mitigation: the
   `OrthoConfig` derive supplies the schema; compile the whole workspace in
   every feature lane.
 - Risk: the lockfile keeps `ortho_config 0.9.0` through
@@ -118,6 +118,13 @@ aggregate limit.
 - [x] (2026-12-03) Reconnaissance: branch renamed, session linked to issue
       #759, upstream docs downloaded and hashes matched.
 - [x] (2026-12-03) ExecPlan drafted and committed.
+- [x] (2026-12-03) Baseline gate run at `a89bb15`: 10 of 11 gates passed. The
+      only failure was mdtablefix on the ExecPlan itself, fixed by `make fmt`.
+      `make test` passed all ten suites: PostgreSQL 537, SQLite 541,
+      wireframe-only 523, rstest-bdd UI 3, verification 69 (1 skipped), fuzz 8,
+      concurrency 7 plus 7 doctests, members 28, and documentation 18 (6
+      ignored). `make lint` and `make typecheck` passed in all three feature
+      lanes.
 - [ ] `EP-M1` Import v0.12.0 documentation and provenance; documentation gates
       pass; CodeRabbit review cleared.
 - [ ] `EP-M2` Align dependency requirements and lockfile; compile and test every
@@ -212,8 +219,8 @@ Baseline revision and toolchain:
 - Feature lanes: SQLite (`sqlite test-support`), PostgreSQL
   (`postgres test-support legacy-networking`), wireframe-only
   (`sqlite toml test-support`), `cli-defs` and `test-util`, `mxd-verification`,
-  `fuzz`,
-  `mxd-concurrency`, rstest-bdd UI, documentation tests, validator lanes.
+  `fuzz`, `mxd-concurrency`, rstest-bdd UI, documentation tests, validator
+  lanes.
 - Upstream declares Rust 1.89.0; the local nightly is far above that floor, so
   no toolchain change is expected.
 
