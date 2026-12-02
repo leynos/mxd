@@ -125,8 +125,11 @@ aggregate limit.
       concurrency 7 plus 7 doctests, members 28, and documentation 18 (6
       ignored). `make lint` and `make typecheck` passed in all three feature
       lanes.
-- [ ] `EP-M1` Import v0.12.0 documentation and provenance; documentation gates
-      pass; CodeRabbit review cleared.
+- [x] (2026-12-03) `EP-M1` imported the v0.12.0 user's guide and the v0.11.0
+      and v0.12.0 migration guides with matching SHA-256 values, added the
+      provenance document, and updated both documentation indexes.
+      `make check-fmt`, `make markdownlint`, and `make nixie` pass, and the
+      imported files remain byte-identical after the gates.
 - [ ] `EP-M2` Align dependency requirements and lockfile; compile and test every
       supported feature lane; migration-guide applicability recorded; regression
       tests added; full gates pass; CodeRabbit review cleared.
