@@ -1,0 +1,483 @@
+# Deliver the OrthoConfig v0.12.0 migration
+
+This ExecPlan (execution plan) is a living document. The sections `Constraints`,
+`Tolerances`, `Risks`, `Progress`, `Surprises & discoveries`, `Decision log`,
+`Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
+be kept up to date as work proceeds.
+
+Status: IN PROGRESS
+
+Branch: `issue-759-migrate-from-ortho-config-v0-10-0-to-v0-12-0`
+
+Roadmap item: none. GitHub issue
+[#759](https://github.com/leynos/mxd/issues/759).
+
+## Purpose / big picture
+
+Move every OrthoConfig dependency in the mxd workspace from published v0.10.0
+to published v0.12.0 without changing the application's observable
+configuration, command-line, localization, or generated-output contracts. After
+the change a user can still start `mxd`, `mxd-wireframe-server`, and the
+`create-user` subcommand with the same defaults, files, environment variables,
+and flags, and receives the same exit status and diagnostics for invalid
+configuration. The generated `mxd(1)` man page keeps the same flags and
+subcommand names.
+
+The migration also imports the v0.12.0 user's guide and the intervening v0.11.0
+and v0.12.0 migration guides byte-for-byte, so the repository records the
+contract it now follows.
+
+## Constraints
+
+- Preserve the configuration precedence contract: built-in defaults <
+  discovered files < environment < explicit command-line values, including an
+  explicit command-line value equal to its default.
+- Preserve discovery behaviour for `.mxd.toml`, `MXD_CONFIG_PATH`, and the
+  generated `--config-path` option. A non-empty explicit selector must load;
+  automatic discovery candidates remain optional.
+- Preserve the `create-user` subcommand namespace: `[cmds.create-user]` file
+  tables and `MXD_CMDS_CREATE_USER_*` environment keys.
+- Preserve the `password` field's exclusion from serialization and its
+  command-line override semantics.
+- Preserve man-page content, exit status, stdout, and stderr contracts.
+- Keep the imported upstream documents byte-for-byte equal to commit
+  `00d273c3bf3fa0b8009195c67be354df907c4a41`. Local notes belong in the
+  provenance document, this plan, or live mxd documentation.
+- Keep OrthoConfig's default features enabled and retain the repository's
+  intentional `toml`, `json5`, and `yaml` feature forwarding in both the root
+  package and `cli-defs`.
+- Keep changes at the configuration and CLI adapter boundary. Do not add an
+  application-owned configuration port, compatibility wrapper, or speculative
+  abstraction.
+- Do not modify `pg-embed-setup-unpriv` or vendor a replacement for it. Its
+  `ortho_config 0.9.0` copy is a documented transitive dependency of a
+  test-only helper; the dependency inventory records it rather than chasing it.
+- Do not retroactively edit the completed issue #669 ExecPlan; it is a
+  historical record.
+
+## Tolerances (exception triggers)
+
+Comparison base: the merge base of this branch, default-branch commit
+`a87ef7b935b36e161e0e106cfba7142d55b69587`. Counted changes exclude this
+ExecPlan file. Net lines means additions minus deletions; configuration,
+documentation, and code are counted independently. Code is production source,
+tests, and executable automation logic. Configuration is manifests, lockfiles,
+and CI configuration. Documentation is prose and guides.
+
+- Files: more than 15 non-ExecPlan files changed triggers escalation.
+- Code: more than 400 net lines changed triggers escalation.
+- Configuration: more than 150 net lines changed triggers escalation.
+- Documentation: more than 3,000 net lines changed triggers escalation. The
+  mandated byte-for-byte imports account for most of this budget: the new
+  user's guide is 3,402 lines and the two migration guides are 298 and 378
+  lines, replacing a 1,977-line guide.
+- Interface: any change to a public mxd API or to the CLI surface triggers
+  escalation.
+- Dependencies: any new direct dependency, or an update outside the
+  OrthoConfig family and the lockfile resolution it forces, triggers escalation.
+- Architecture: moving configuration policy out of the CLI adapter, or
+  introducing a process-global test seam, triggers escalation.
+- Iterations: more than four failed attempts at one gate or compile error
+  triggers escalation.
+- Time: a single milestone exceeding four hours triggers escalation.
+
+Historical budget evidence: the issue #669 plan changed the same adapter
+surface and repeatedly adjusted its budgets for the imported documentation and
+lockfile. This plan therefore separates documentation from configuration and
+gives the byte-for-byte import its own budget rather than inheriting one
+aggregate limit.
+
+## Risks
+
+- Risk: v0.12.0's fail-closed explicit selector changes an error path that
+  existing tests assert loosely. Severity: medium. Likelihood: medium.
+  Mitigation: run the existing source-injected discovery and file-error tests
+  first after the bump; tighten assertions only where the new contract is
+  intended.
+- Risk: `load_and_merge_subcommand_for*` now requires
+  `RequiredConfigSchema`; a generic wrapper or handwritten implementation
+  could fail to compile. Severity: low. Likelihood: low. Mitigation: the
+  `OrthoConfig` derive supplies the schema; compile the whole workspace in
+  every feature lane.
+- Risk: the lockfile keeps `ortho_config 0.9.0` through
+  `pg-embed-setup-unpriv 0.7.0`, so a naive duplicate-version check could fail
+  the acceptance criteria. Severity: low. Likelihood: high. Mitigation: record
+  the owning dependency and its test-only scope; verify the inverse tree with
+  Cargo rather than assuming every copy must disappear.
+- Risk: generated man-page output changes because Clap or metadata changes
+  between releases. Severity: low. Likelihood: low. Mitigation: keep the
+  existing `tests/cli_contracts.rs` man-page assertions and compare the
+  rendered page.
+- Risk: a host gate depends on unavailable infrastructure (embedded PostgreSQL
+  binaries, Docker, Kani). Severity: medium. Likelihood: medium. Mitigation:
+  record the baseline result for each lane and distinguish unavailable checks
+  from regressions.
+
+## Progress
+
+- [x] (2026-12-03) Reconnaissance: branch renamed, session linked to issue
+      #759, upstream docs downloaded and hashes matched.
+- [x] (2026-12-03) ExecPlan drafted and committed.
+- [ ] `EP-M1` Import v0.12.0 documentation and provenance; documentation gates
+      pass; CodeRabbit review cleared.
+- [ ] `EP-M2` Align dependency requirements and lockfile; compile and test every
+      supported feature lane; migration-guide applicability recorded; regression
+      tests added; full gates pass; CodeRabbit review cleared.
+- [ ] `EP-M3` Update live design, repository-layout, and index documentation;
+      final gates pass; draft PR opened; CodeRabbit review cleared.
+- [ ] `EP-M4` PR reaches equilibrium and is merged.
+
+## Surprises & discoveries
+
+- Observation: the v0.12.0 source commit's `docs/CHANGELOG.md` does not exist;
+  the changelog lives at the repository root as `CHANGELOG.md`. Evidence: the
+  first download returned HTTP 404 and the root path downloaded successfully
+  with SHA-256
+  `e900c3409a2533af6abe1e2082bd863e3b88b10d7e34c64213de13bfb3e9e591`. Impact:
+  provenance records the root path; the changelog is read, not imported.
+- Observation: the lockfile's second OrthoConfig line is `ortho_config 0.9.0`
+  owned by `pg-embed-setup-unpriv 0.7.0`, a dev-dependency enabled only by the
+  `postgres` feature of `test-util`. Evidence: `Cargo.lock` package entries and
+  `test-util/Cargo.toml`. Impact: the migration does not need to remove that
+  copy; the dependency inventory explains it.
+
+## Decision log
+
+- D1. Decision: import only the three documents named by the issue, using the
+  established `docs/ortho-config-*` names, and read the changelog without
+  importing it. Rationale: the issue names those three files and requires
+  SHA-256 evidence; importing the changelog would add unreviewed scope without
+  an archive requirement. Date/Author: 2026-12-03, implementation agent.
+- D2. Decision: keep `pg-embed-setup-unpriv 0.7.0` unchanged.
+  Rationale: it is a test-only helper whose `ortho_config 0.9.0` requirement is
+  internal to the helper. Upgrading it would import an unrelated helper
+  migration and risk the PostgreSQL lanes. The issue asks to identify the
+  owning dependency, not to eliminate every older copy. Date/Author:
+  2026-12-03, implementation agent.
+- D3. Decision: do not add replacement compatibility shims for any v0.12.0
+  breaking change. Rationale: mxd is a pre-1.0 application, every caller is in
+  this workspace, and the issue requires a focused migration. Update callers
+  together. Date/Author: 2026-12-03, implementation agent.
+- D4. Decision: proceed without a separate plan-approval pause; the task
+  explicitly authorizes end-to-end delivery through PR creation and merge.
+  Rationale: the ExecPlan skill's approval gate yields to standing instructions
+  that already authorize execution. Date/Author: 2026-12-03, implementation
+  agent.
+
+## Outcomes & retrospective
+
+Pending. To be completed at the final milestone.
+
+## Context and orientation
+
+mxd is a Rust workspace whose configuration adapter boundary is:
+
+- `cli-defs/src/lib.rs` — shared Clap and OrthoConfig types. `CreateUserArgs`
+  derives `Parser`, `OrthoConfig`, `Deserialize`, `Serialize`, `Default`,
+  `Debug`, and `Clone` with prefix `MXD_`. `AppConfig` derives `Args`,
+  `OrthoConfig`, `Serialize`, `Deserialize`, `Default`, `Debug`, and `Clone`
+  with prefix `MXD_` and `discovery(explicit_mode = "required_exclusive")`.
+  `Cli` flattens the derive-generated `__AppConfigCli` and adds the optional
+  `Commands` subcommand.
+- `src/server/cli.rs` — `load_cli` parses `Cli`, strips the subcommand with the
+  pure `config_args_from` scanner, then calls
+  `AppConfig::load_from_iter(config_args)`. The scanner and its tests are in
+  `src/server/cli_tests/argument_scanning.rs`.
+- `src/server/admin.rs` — `run_command` calls
+  `load_and_merge_subcommand_for::<CreateUserArgs>(&cli_args)`, then restores
+  the CLI password because `password` is skipped during serialization.
+- `src/server/cli_tests.rs` and `src/server/cli_tests/` — source-injected
+  loading tests using `MapEnv`, `SharedEnvSource`, `SharedScanEnvSource`,
+  `SubcommandFileContext`, `load_and_merge_subcommand_for_with_sources_at`, and
+  `load_config_file_as_chain`.
+- `tests/create_user_password_precedence.rs` — end-to-end credential
+  precedence: file, environment, explicit CLI, plus a child-process run of
+  `mxd-wireframe-server`.
+- `tests/cli_contracts.rs` — public CLI contracts, including the generated man
+  page.
+- `build.rs` — renders `mxd.1` from `cli_defs::Cli` with `clap_mangen`.
+
+The prior migration (issue #669) established the injected-source test style and
+the local documentation conventions. Its completed ExecPlan is
+`docs/execplans/issue-669-migrate-from-ortho-config-v0-3-0-to-v0-10-0.md` and
+is read-only historical evidence.
+
+Baseline revision and toolchain:
+
+- Base commit: `a87ef7b935b36e161e0e106cfba7142d55b69587`.
+- `rust-toolchain.toml`: `nightly-2026-12-01`.
+- Observed compiler: `rustc 1.102.0-nightly (75a3786af 2026-11-30)`,
+  `cargo 1.102.0-nightly (39eba940b 2026-11-27)`.
+- Test runner: `cargo-nextest 0.9.133`.
+- Feature lanes: SQLite (`sqlite test-support`), PostgreSQL
+  (`postgres test-support legacy-networking`), wireframe-only
+  (`sqlite toml test-support`), `cli-defs` and `test-util`, `mxd-verification`,
+  `fuzz`,
+  `mxd-concurrency`, rstest-bdd UI, documentation tests, validator lanes.
+- Upstream declares Rust 1.89.0; the local nightly is far above that floor, so
+  no toolchain change is expected.
+
+## Conformance basis
+
+Upstream sources inspected:
+
+- Issue [#759](https://github.com/leynos/mxd/issues/759) (requirements).
+- OrthoConfig annotated tag `v0.12.0`, object
+  `33317381aeab22b4639aa1733658b1c23e2baa2a`, peeled commit
+  `00d273c3bf3fa0b8009195c67be354df907c4a41`.
+- `docs/users-guide.md`, `docs/v0-11-0-migration-guide.md`,
+  `docs/v0-12-0-migration-guide.md`, and `CHANGELOG.md` at that commit.
+- mxd design document `docs/design.md` section "CLI, Environment, and File
+  Configuration (OrthoConfig)".
+- mxd user's guide, README, and developer's guide for the observable
+  configuration contract.
+
+Named requirements:
+
+- `REQ-deps`: every direct OrthoConfig requirement in the workspace resolves to
+  0.12.0, and the lockfile records the resolved graph.
+- `REQ-contract`: configuration precedence, discovery, subcommand namespaces,
+  password handling, diagnostics, exit status, and man-page output are
+  preserved.
+- `REQ-docs`: the three upstream documents are imported byte-for-byte with
+  SHA-256 evidence and link mappings, and historical guides are retained.
+- `REQ-applicability`: every section of both migration guides has a recorded
+  applicability decision with source-level evidence.
+- `REQ-tests`: happy and failure paths are exercised at the public CLI or
+  library boundary, and whole-repository gates pass.
+
+Named gaps:
+
+- `GAP-version`: root and `cli-defs` declare 0.10.0.
+- `GAP-lock`: the lockfile resolves OrthoConfig 0.10.0 and macros 0.10.0.
+- `GAP-docs`: no v0.11.0 or v0.12.0 documentation is present.
+
+Trace links:
+
+```plaintext
+REQ-deps -> GAP-version/GAP-lock -> EP-M2 -> cargo metadata + cargo tree evidence
+REQ-contract -> EP-M2 -> existing CLI/discovery/subcommand/man-page tests
+REQ-docs -> GAP-docs -> EP-M1 -> SHA-256 provenance + documentation gates
+REQ-applicability -> EP-M2 -> applicability matrix in this plan
+REQ-tests -> EP-M2/EP-M3 -> gate transcripts
+```
+
+## Verification plan
+
+### Abstract model
+
+A configuration load consumes four ordered layers: built-in defaults, files,
+environment, and explicit command-line values. Given a key and a set of layer
+values, the observable result is the highest-precedence supplied value; an
+explicit command-line value counts as supplied even when it equals the default.
+For a subcommand, file keys are nested under `[cmds.<name>]` and environment
+keys under `MXD_CMDS_<NAME>_`. Discovery additionally consumes an optional
+explicit selector; when the selector is non-empty it must load, otherwise
+loading fails.
+
+### Invariants and lemmas
+
+- `INV-precedence`: for every supported key, the loaded value equals the
+  highest-precedence supplied layer value.
+- `INV-explicit-default`: an explicit CLI value equal to the built-in default
+  still outranks file and environment values.
+- `INV-selector`: a non-empty `MXD_CONFIG_PATH` that is missing, unreadable,
+  malformed, or disabled fails the load; absent selectors permit automatic
+  discovery.
+- `INV-subcommand-scope`: `create-user` reads only `[cmds.create-user]` and
+  `MXD_CMDS_CREATE_USER_*`, and an explicit CLI password wins and is hashed.
+- `INV-manpage`: the generated man page retains the shared options and the
+  `create-user` subcommand.
+- `L-deps`: the only remaining OrthoConfig 0.9.0 copy is the one owned by
+  `pg-embed-setup-unpriv 0.7.0`.
+
+### Axioms (trusted, not verified here)
+
+- `AXIOM-ortho`: OrthoConfig's documented public API and migration guides at
+  commit `00d273c3bf3fa0b8009195c67be354df907c4a41` describe its released
+  behaviour. Third-party internals are not verified by this plan.
+- `AXIOM-cargo`: Cargo's resolver and lockfile represent the actual dependency
+  graph; `cargo metadata` and `cargo tree` report it faithfully.
+- `AXIOM-host`: the host provides the pinned nightly, `cargo-nextest`, an
+  embedded PostgreSQL capability, and network access to crates.io. Where a
+  lane's infrastructure is unavailable, the baseline and migrated results are
+  compared rather than assumed.
+
+### Methods per obligation
+
+- Obligation `INV-precedence`, `INV-explicit-default`: parameterized tests
+  already exist in `src/server/cli_tests.rs` and
+  `src/server/cli_tests/precedence.rs`. Method: example tests at the library
+  boundary with injected `MapEnv` and files. Evidence: `make test-sqlite` and
+  `make test-wireframe-only`. Non-vacuity: each test supplies a lower layer
+  value that differs from the expected winner, so a broken precedence order
+  fails.
+- Obligation `INV-selector`: file-error and disabled-format tests. Method:
+  example tests covering missing, malformed, unreadable, and disabled-format
+  selected files plus a no-selector default case. Evidence: same suites.
+  Non-vacuity: the missing-file test asserts `NotFound`; a fallback would
+  return defaults instead.
+- Obligation `INV-subcommand-scope`:
+  `subcommand_merge_preserves_file_environment_and_cli_precedence` and
+  `tests/create_user_password_precedence.rs`. Method: library-boundary tests
+  plus a child-process end-to-end test. Evidence: SQLite lane; the
+  child-process test isolates the environment with `env_clear`.
+- Obligation `INV-manpage`: `tests/cli_contracts.rs`. Method: example assertion
+  over the rendered page in `OUT_DIR`.
+- Obligation `L-deps`: `cargo tree -i ortho_config@0.9.0` and
+  `cargo tree -i ortho_config@0.12.0`. Method: dependency-graph inspection.
+- Obligation `REQ-docs`: SHA-256 comparison. Method: exact byte comparison of
+  downloaded and committed files.
+
+Formal verification decision: no new invariant, lemma, or axiom warrants model
+checking or formal proof. The migration is a dependency and adapter change
+whose obligations are finite and covered by existing example tests and
+dependency inspection. Stronger methods would not verify third-party behaviour
+and would add no value.
+
+### Suggested BDD features
+
+Existing rstest-bdd features already cover the behavioural boundary; this
+migration introduces no new user-visible behaviour and therefore proposes no
+new feature file. Existing scenarios continue to run in the SQLite and
+PostgreSQL lanes.
+
+## Plan of work
+
+### `EP-M1` Import release documentation
+
+Copy `docs/users-guide.md`, `docs/v0-11-0-migration-guide.md`, and
+`docs/v0-12-0-migration-guide.md` from commit
+`00d273c3bf3fa0b8009195c67be354df907c4a41` to
+`docs/ortho-config-users-guide.md`,
+`docs/ortho-config-v0-11-0-migration-guide.md`, and
+`docs/ortho-config-v0-12-0-migration-guide.md`. Verify each SHA-256 against the
+issue and the downloaded artefact. Add
+`docs/ortho-config-v0-12-0-provenance.md` recording source and destination
+paths, tag and commit objects, hashes, replaced-file history, relative-link
+mappings, and version-boundary notes. Update `docs/CONTENTS.md` and
+`docs/repository-layout.md` entries. Historical guides remain untouched.
+
+Acceptance: `sha256sum` matches all three hashes; `make check-fmt`,
+`make markdownlint`, and `make nixie` pass.
+
+### `EP-M2` Align dependencies and adapt callers
+
+Change `ortho_config = "0.10.0"` to `"0.12.0"` in `Cargo.toml` and
+`cli-defs/Cargo.toml`. Run a targeted
+`cargo update -p ortho_config -p ortho_config_macros -p ortho_l10n --precise`
+sequence (or let the resolver select 0.12.0 for the direct requirements) and
+inspect the lockfile. Compile the workspace in every feature lane. Fix any
+source break caused by the migration guides. Record the applicability matrix
+below. Add regression tests only where an existing contract lacks coverage of a
+changed v0.12.0 behaviour.
+
+Acceptance: `cargo metadata` shows 0.12.0 for direct requirements;
+`cargo tree -i ortho_config@0.9.0` shows only `pg-embed-setup-unpriv 0.7.0`;
+all code gates pass.
+
+### `EP-M3` Update live documentation and deliver
+
+Update `docs/design.md`, `docs/CONTENTS.md`, and `docs/repository-layout.md` to
+state v0.12.0. Run the complete gate sequence. Open a draft PR containing
+provenance, dependency graph, compiler/feature evidence, behavioural decisions,
+regression tests, and exact validation results. Request CodeRabbit review and
+clear findings.
+
+### `EP-M4` Merge
+
+Shepherd the PR through CI, CodeRabbit, and CodeScene to equilibrium, then
+merge with the authorized merge flow.
+
+## Milestones and plateaus
+
+- `EP-M1` documentation import.
+  Requirements: `REQ-docs`. Acceptance: SHA-256 match and documentation gates.
+  Recovery: re-download from the immutable commit. Remaining: dependency and
+  live-document updates. Compatibility: none; historical guides are retained.
+- `EP-M2` dependency and adapter migration.
+  Requirements: `REQ-deps`, `REQ-contract`, `REQ-applicability`, `REQ-tests`.
+  Acceptance: all feature lanes pass and the dependency inventory is recorded.
+  Recovery: revert the single commit and restore the lockfile. Remaining: live
+  documentation and delivery. Compatibility: none; all callers are in this
+  workspace.
+- `EP-M3` live documentation and PR delivery.
+  Requirements: `REQ-contract`, `REQ-tests`. Acceptance: full gates and a
+  reviewed draft PR. Compatibility: none.
+
+## Concrete steps
+
+Working directory: the repository worktree root.
+
+```plaintext
+Baseline (before changes):
+  make check-fmt
+  make lint
+  make test-sqlite
+  make test-postgres
+  make test-wireframe-only
+  make test-members
+  make test-verification
+  make test-concurrency
+  make test-doc
+  make markdownlint
+  make nixie
+```
+
+After each milestone, run the gates scoped to the change and then the full
+sequence before delivery. Capture long output with `tee` under `/tmp` using
+`set -o pipefail`.
+
+## Validation and acceptance
+
+The migration is accepted when:
+
+- `cargo metadata --locked` and `cargo tree` show OrthoConfig 0.12.0 for the
+  workspace's direct requirements.
+- The SQLite, PostgreSQL, and wireframe-only test lanes pass with the same
+  inventory as the baseline, except for explained differences.
+- `tests/cli_contracts.rs` passes, including the man-page assertions.
+- The imported documents' SHA-256 values match the issue.
+- `make check-fmt`, `make lint`, `make markdownlint`, and `make nixie` pass.
+- CodeRabbit reports no unresolved concerns.
+
+## Idempotence and recovery
+
+The documentation import and manifest edits are idempotent. The lockfile can be
+restored with `git checkout -- Cargo.lock` and re-resolved. Each milestone is a
+separate commit, so a failed milestone can be reverted without disturbing the
+others. No destructive operation is planned.
+
+## Artefacts and notes
+
+Baseline compiler and runner:
+
+```plaintext
+rustc 1.102.0-nightly (75a3786af 2026-11-30)
+cargo 1.102.0-nightly (39eba940b 2026-11-27)
+cargo-nextest 0.9.133 (65e806bd5 2026-04-14)
+```
+
+Upstream documentation hashes observed on 2026-12-03:
+
+```plaintext
+docs/users-guide.md             cf9bfb6f8d1b51a6153cca43d1c3b11d1ce9078a62e1163e7d889772bd5e7eaf
+docs/v0-11-0-migration-guide.md b19d19d05c644829585e5e78f7972d7d68487ff35501695890ea4fddad5f98da
+docs/v0-12-0-migration-guide.md 1df1d8a62835f0208af65ea88121fb4c6a8a2c174bfe1e8a679077a9d77447e1
+```
+
+## Interfaces and dependencies
+
+No new dependency is authorized. The only dependency changes are the
+OrthoConfig family's resolved versions. The adapter interfaces remain:
+
+- `cli_defs::AppConfig` and `cli_defs::CreateUserArgs` derive
+  `ortho_config::OrthoConfig`.
+- `src::server::cli::load_cli` continues to load `AppConfig` from process
+  arguments after subcommand removal.
+- `src::server::admin::run_command` continues to merge `CreateUserArgs` from
+  file, environment, and CLI sources.
+
+## Revision note
+
+- 2026-12-03: Initial draft.
