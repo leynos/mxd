@@ -149,10 +149,16 @@ aggregate limit.
       scalar/object environment conflicts needed application-boundary coverage,
       the `publish = false` removal was a stale-base artefact, and merge
       ownership needed reconciling with the session delegation.
-- [ ] (2026-12-03) Repair round: rebased onto live `main` (`322c45e`), added the
-      `extends` and environment-conflict tests, documented both contracts,
-      updated the delivery record, and will re-run all gates on the rebased
-      candidate before renewing the assessments.
+- [x] (2026-12-03) Repair round: rebased onto live `main` (`322c45e`), added the
+      `extends` and environment-conflict tests, documented both contracts, and
+      updated the delivery record. Full gates on HEAD `76d7b9a` passed with
+      PostgreSQL 546, SQLite 550, and wireframe-only 531 (exactly +7 new tests
+      per applicable lane), plus the unchanged auxiliary suites; the optional
+      `sqlite/json5/yaml` lane passed 554. One PostgreSQL BDD scenario panicked
+      during test-server startup after passing on the same head minutes before;
+      the isolated rerun and the full PostgreSQL lane then passed 546/546,
+      confirming a non-deterministic infrastructure flake rather than a
+      regression.
 - [ ] `EP-M4` PR reaches equilibrium and is merged under the maintainer's
       session delegation; release remains with the maintainer.
 
@@ -193,6 +199,13 @@ aggregate limit.
   `.github/workflows/dependabot-automerge.yml` guards the job with
   `github.actor == 'dependabot[bot]'`, and the run has no check row in the
   required set. Impact: it does not affect this PR's checks.
+- Observation:
+  `wireframe_routing_news_articles_are_listed_for_a_category` panicked once in
+  PostgreSQL test-server startup on the repaired head, after the same head
+  passed the PostgreSQL lane in full minutes earlier. Evidence: the isolated
+  rerun passed, and the subsequent `make test-postgres` passed 546/546. Impact:
+  recorded as a non-deterministic infrastructure flake, not a migration
+  regression; no code change was made for it.
 
 ## Decision log
 
@@ -628,6 +641,21 @@ focused repair tests: 13 passed (extends, env conflict, process scenarios)
 generated mxd.1 base vs head: identical
   SHA-256 4acf0c3659c9a96d4672fb10b82d3e70c4c4b90d37e575925b279ddd36a4b036
   1070 bytes
+```
+
+Full gate sequence on HEAD `76d7b9a`. The PostgreSQL lane was re-run after one
+non-deterministic test-server startup panic (see `Surprises & discoveries`):
+
+```plaintext
+check-fmt PASS; check-locked PASS; typecheck PASS; lint PASS
+test PASS:
+  PostgreSQL 546 passed; SQLite 550 passed; wireframe-only 531 passed
+  rstest-bdd UI 3; verification 69 passed / 1 skipped; fuzz 8
+  concurrency 7 passed + 7 doctests; members 28
+  documentation doctests 18 passed / 6 ignored
+markdownlint PASS (78 files); nixie PASS
+workflow contracts 290 passed; spelling gate 14 passed
+codescene boundary 89 passed; dependabot policy 21 passed
 ```
 
 ## Interfaces and dependencies
