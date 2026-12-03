@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: COMPLETE (merged as `5a6519c` on 2026-12-03)
 
 Branch: `issue-759-migrate-from-ortho-config-v0-10-0-to-v0-12-0`
 
@@ -206,8 +206,11 @@ aggregate limit.
       and an OrthoConfig reference bridge in `docs/users-guide.md`, without
       modifying any imported file. The provenance document records the
       convention.
-- [ ] `EP-M4` PR reaches equilibrium and is merged under the maintainer's
-      session delegation; release remains with the maintainer.
+- [x] (2026-12-03) `EP-M4` PR #762 reached equilibrium with all required and
+      non-required checks green, CodeScene clear, both review threads resolved,
+      both assessments clear, and CodeRabbit approval. It was squash-merged as
+      `5a6519c43836f70ee0685261f508547499a36288`, closing issue #759. Release
+      remains with the maintainer.
 
 ## Surprises & discoveries
 
@@ -369,7 +372,42 @@ aggregate limit.
 
 ## Outcomes & retrospective
 
-Pending. To be completed at the final milestone.
+Delivered and merged as squash commit
+`5a6519c43836f70ee0685261f508547499a36288` on 2026-12-03 (PR #762), closing
+issue #759.
+
+What shipped:
+
+- Both direct requirements and the lockfile resolve OrthoConfig 0.12.0; the
+  only remaining 0.9.0 copy belongs to the postgres-only test helper.
+- The v0.12.0 user's guide and the v0.11.0 and v0.12.0 migration guides are
+  byte-for-byte imports with SHA-256 provenance, alongside the retained
+  historical guides.
+- Production adapter code needed no source change. Tests now pin the changed
+  contracts: fail-closed explicit selectors, malformed YAML and JSON5 file
+  errors, the 64-file `extends` bound at the library and process boundaries,
+  sibling subcommand environment fields through the process provider, and the
+  scalar/object environment conflict.
+- The user's guide, design document, n+1 change guide, documentation indexes,
+  provenance record, and local-navigation landing pages document the upgrade
+  behaviour and migration actions.
+- Local gates passed with PostgreSQL 549, SQLite 554, and wireframe-only 533
+  tests, plus the unchanged auxiliary suites; the optional JSON5/YAML lane
+  passed 559. Hosted CI, CodeScene, Kani, coverage, and validator-sqlite
+  passed. The generated man page is byte-identical before and after.
+
+Lessons:
+
+- A dependency-only bump still needs behavioural boundary tests. The YAML
+  file-error category, the `extends` depth bound, and the environment conflict
+  were observable changes that the existing suite did not pin.
+- A stale base can present an unrelated removal in a two-dot review diff;
+  rebasing before review avoids that false finding.
+- Byte-for-byte imports need a navigation plan as well as checksums, because
+  relative links otherwise misroute; landing pages preserve the import contract.
+- The hosted assessment and approval loop surfaced documentation and evidence
+  gaps that deterministic gates cannot see. Candidate-bound follow-ups with
+  exact evidence resolved each round.
 
 ## Context and orientation
 
@@ -815,3 +853,5 @@ OrthoConfig family's resolved versions. The adapter interfaces remain:
 ## Revision note
 
 - 2026-12-03: Initial draft.
+- 2026-12-03: Marked complete after PR #762 merged as `5a6519c`; added the
+  outcomes and retrospective and checked off `EP-M4`.
