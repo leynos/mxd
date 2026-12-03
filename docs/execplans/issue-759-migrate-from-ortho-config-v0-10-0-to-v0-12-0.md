@@ -322,6 +322,16 @@ aggregate limit.
   The guide now states the 64-file bound, the flatten-before-upgrading advice,
   the missing-parent failure, and the conflict diagnostic. Date/Author:
   2026-12-03, implementation agent, after the third hosted reassessment.
+- D14. Decision: record maintainer acceptance of the v0.12.0 64-file `extends`
+  bound through the session-level delivery authorization for issue #759.
+  Rationale: the maintainer instructed this session to deliver the migration
+  and merge it once at equilibrium, which authorizes accepting the published
+  release's deliberate bound for repositories that do not maintain `extends`
+  chains. mxd documents no `extends` use, no tracked configuration uses it, and
+  the users' guide now states the limit and the flattening migration path. An
+  external user who relies on a longer chain must flatten it before upgrading.
+  Date/Author: 2026-12-03, implementation agent, after the fourth hosted
+  reassessment.
 
 ## Outcomes & retrospective
 
@@ -512,9 +522,11 @@ selector is non-empty it must load, otherwise loading fails.
   `environment_siblings_create_a_user_without_cli_values` in
   `tests/create_user_password_precedence.rs`. Method: library-boundary test
   plus child-process invocations with `env_clear`. Evidence: SQLite lane and
-  exit-status/stderr assertions. Non-vacuity: each scalar loads alone; only the
-  overlapping pair fails; and the sibling create-user case persists a user
-  whose hash verifies the environment password.
+  exit-status/stderr assertions. Non-vacuity: existing tests load `MXD_BIND`
+  alone, while the overlapping pair produces the conflict diagnostic.
+  `MXD_BIND__HOST` alone is not a valid configuration because it describes an
+  object path beneath the string-valued `bind` field. The sibling create-user
+  case persists a user whose hash verifies the environment password.
 - Obligation `L-deps`: `cargo tree -i ortho_config@0.9.0` and
   `cargo tree -i ortho_config@0.12.0`. Method: dependency-graph inspection.
 - Obligation `REQ-docs`: SHA-256 comparison. Method: exact byte comparison of
