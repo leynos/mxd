@@ -584,9 +584,9 @@ The application factory is the obstacle. Section 9.3 describes why it cannot
 run once per server. Moving the session, outbound connection, compatibility
 policies, and peer address to connection setup changes the production
 connection model and the transaction middleware that holds that state. That
-work needs its own issue and ExecPlan; no mxd issue or roadmap item tracks it
-yet. The exact prerelease pin and the two open upstream alpha trackers also
-argue for waiting until v0.4.0 settles.
+work needs its own ExecPlan; mxd issue 767 tracks it.[^2] The exact prerelease
+pin and the two open upstream alpha trackers also argue for waiting until
+v0.4.0 settles.
 
 ### 12.6. Accepted constraints
 
@@ -621,3 +621,6 @@ steps, the driver protocol, or the `rstest-bdd` context contract.
 
 [^1]: `rstest-bdd` issue 820, "Support multi-poll async steps in harness-driven
     Tokio scenarios": <https://github.com/leynos/rstest-bdd/issues/820>
+
+[^2]: mxd issue 767, "Migrate from wireframe v0.3.0 to v0.4.0":
+    <https://github.com/leynos/mxd/issues/767>
