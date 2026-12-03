@@ -190,6 +190,14 @@ aggregate limit.
       Extracting the conflict case into `build_scalar_object_conflict_case`
       restored local code health to 10.00, and `docs/users-guide.md` now
       documents both behaviours and the upgrade guidance.
+- [x] (2026-12-03) Formal-review pre-merge analysis raised one warning: the
+      n+1 change guide did not signpost the breaking changes. Added an
+      "OrthoConfig v0.12.0 compatibility changes" section to
+      `docs/mxd-v0-2-0-change-guide.md` with the `extends` limit, the
+      scalar/object conflict, and the malformed JSON5/YAML file-error change,
+      each with an action. Linked it from `docs/users-guide.md`, added the
+      JSON5/YAML file-error note there, and added a malformed-JSON5 file-error
+      test under the `json5` feature.
 - [ ] `EP-M4` PR reaches equilibrium and is merged under the maintainer's
       session delegation; release remains with the maintainer.
 
@@ -332,6 +340,15 @@ aggregate limit.
   external user who relies on a longer chain must flatten it before upgrading.
   Date/Author: 2026-12-03, implementation agent, after the fourth hosted
   reassessment.
+- D15. Decision: signpost the v0.12.0 behaviour changes in the mxd v0.2.0
+  change guide, not only in the user's guide and the upstream migration guide.
+  Rationale: the repository's documentation policy requires breaking changes in
+  the n+1 change guide, and `docs/mxd-v0-2-0-change-guide.md` is the
+  mxd-specific document for the 0.2.0 line. The new section states the
+  `extends` limit, the scalar/object conflict, and the malformed JSON5/YAML
+  file-error change with a concrete action for each; the user's guide links to
+  it. Date/Author: 2026-12-03, implementation agent, after the formal pre-merge
+  analysis.
 
 ## Outcomes & retrospective
 
@@ -726,7 +743,7 @@ cargo check --locked -p cli-defs --no-default-features --features yaml: PASS
 cargo check --locked -p cli-defs --all-features: PASS
 
 cargo nextest run --locked --features "sqlite test-support json5 yaml":
-  558 passed, 0 skipped
+  559 passed, 0 skipped (includes the malformed-JSON5 file-error case)
 
 cargo tree -e features -i cli-defs \
   --features "sqlite test-support json5 yaml":

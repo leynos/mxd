@@ -155,6 +155,11 @@ scalar and an object, such as `MXD_BIND` and `MXD_BIND__HOST`, is rejected with
 a conflict diagnostic rather than resolved by the order in which the platform
 enumerates the variables.
 
+A malformed JSON5 or YAML selected file is reported as a file error with the
+path attached, like malformed TOML. The
+[mxd v0.2.0 change guide](mxd-v0-2-0-change-guide.md#orthoconfig-v0120-compatibility-changes)
+records the upgrade actions for these changes.
+
 ## File metadata baseline
 
 Roadmap item 3.1.1 is an internal schema milestone rather than a new protocol

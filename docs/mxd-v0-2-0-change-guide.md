@@ -61,6 +61,42 @@ file becomes required:
 In every failure case startup exits non-zero, writes the diagnostic to standard
 error, and writes nothing to standard output.
 
+## OrthoConfig v0.12.0 compatibility changes
+
+The configuration library moved from OrthoConfig v0.10.0 to v0.12.0. Three
+changes can break a configuration that worked before.
+
+### `extends` chains are limited to 64 files
+
+A configuration file may name a parent with `extends`. The chain resolves
+ancestor-first and may contain at most 64 files, including the selected file. A
+longer chain fails startup with an error naming the limit and the resolved
+chain; a repeated file is reported as a cycle. A missing or malformed parent
+also fails startup.
+
+Action: flatten any `extends` chain that names more than 64 files before
+upgrading.
+
+### Scalar and object environment keys conflict
+
+Environment keys that share a parent are deep-merged. Setting one key as both a
+scalar and an object, such as `MXD_BIND` and `MXD_BIND__HOST`, fails with a
+conflict diagnostic rather than being resolved by the order in which the
+platform enumerates the variables.
+
+Action: remove one of the two keys, or rename one so the paths no longer
+overlap.
+
+### Malformed JSON5 and YAML files are file errors
+
+A malformed JSON5 or YAML selected file is now reported as a file error with
+the path attached, matching malformed TOML. The exit status and streams are
+unchanged: startup exits non-zero, writes the diagnostic to standard error, and
+writes nothing to standard output.
+
+Action: check any monitoring that matched the previous error category and match
+the file-error category instead.
+
 ## Global option placement
 
 Global options belong before a subcommand. `create-user` takes its username and
