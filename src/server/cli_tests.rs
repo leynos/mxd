@@ -342,6 +342,39 @@ fn subcommand_merge_preserves_file_environment_and_cli_precedence() -> Result<()
     Ok(())
 }
 
+/// Sibling environment variables under one subcommand namespace coexist.
+///
+/// v0.12.0 deep-merges nested environment keys. Both variables land in the
+/// same `cmds.create-user` object, so replacing rather than merging them
+/// would leave one field unset.
+#[rstest]
+fn subcommand_environment_siblings_merge_together() -> Result<()> {
+    let root = TempDir::new().context("create isolated config root")?;
+    let discovery = discovery_environment(&root);
+    let files = SubcommandFileContext::new(root.path(), &discovery);
+    let environment = Arc::new(
+        MapEnv::new()
+            .with_var("MXD_CMDS_CREATE_USER_USERNAME", "environment-user")
+            .with_var("MXD_CMDS_CREATE_USER_PASSWORD", "environment-password"),
+    );
+    let merged = load_and_merge_subcommand_for_with_sources_at::<CreateUserArgs>(
+        &CreateUserArgs::default(),
+        files,
+        environment,
+    )?;
+    ensure_equal!(
+        merged.username.as_deref(),
+        Some("environment-user"),
+        "sibling environment username",
+    )?;
+    ensure_equal!(
+        merged.password.as_deref(),
+        Some("environment-password"),
+        "sibling environment password",
+    )?;
+    Ok(())
+}
+
 #[cfg(any(feature = "json5", feature = "yaml"))]
 #[path = "cli_tests/formats.rs"]
 mod formats;

@@ -57,7 +57,12 @@ fn yaml_uses_yaml_12_boolean_scalars(#[case] scalar: &str, #[case] expected: boo
     Ok(())
 }
 
-/// Duplicate YAML keys fail with the offending key and file named.
+/// Duplicate YAML keys fail as a file error with the offending key and file
+/// named.
+///
+/// v0.12.0 reports malformed JSON5 and YAML files as `OrthoError::File`, with
+/// the path attached, instead of as `OrthoError::Merge`. This matches
+/// `load_first` and the existing TOML contract.
 #[cfg(feature = "yaml")]
 #[rstest]
 fn yaml_duplicate_keys_are_rejected() -> Result<()> {
@@ -66,9 +71,17 @@ fn yaml_duplicate_keys_are_rejected() -> Result<()> {
     let error = load_config(["mxd"], select_file(isolated_environment(&root)?, &path))
         .err()
         .ok_or_else(|| anyhow::anyhow!("duplicate YAML keys must fail"))?;
+    let OrthoError::File {
+        path: error_path, ..
+    } = error.as_ref()
+    else {
+        return Err(anyhow::anyhow!(
+            "malformed YAML must report a file error, received {error}"
+        ));
+    };
     anyhow::ensure!(
-        matches!(error.as_ref(), OrthoError::Merge { .. }),
-        "YAML provider errors remain merge errors: {error}"
+        error_path.is_absolute() && error_path.ends_with("duplicate.yaml"),
+        "expected the selected duplicate.yaml path, received {error_path:?}"
     );
     let diagnostic = error.to_string();
     anyhow::ensure!(

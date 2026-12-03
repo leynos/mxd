@@ -150,6 +150,15 @@ aggregate limit.
   `postgres` feature of `test-util`. Evidence: `Cargo.lock` package entries and
   `test-util/Cargo.toml`. Impact: the migration does not need to remove that
   copy; the dependency inventory explains it.
+- Observation: every mxd call into OrthoConfig compiled unchanged after the
+  bump. Evidence: `cargo check --workspace --all-targets` passed in the
+  PostgreSQL, SQLite, and wireframe-only lanes with no source edits. Impact:
+  the migration is confined to manifests, the lockfile, and tests.
+- Observation: malformed YAML now surfaces as `OrthoError::File` rather than
+  `OrthoError::Merge`, as the v0.12.0 changelog states for `compose_layers`.
+  Evidence: `yaml_duplicate_keys_are_rejected` failed until its expected
+  variant was updated; the diagnostic still names the duplicate key and file.
+  Impact: the contract test now pins the v0.12.0 behaviour.
 
 ## Decision log
 
@@ -173,6 +182,17 @@ aggregate limit.
   Rationale: the ExecPlan skill's approval gate yields to standing instructions
   that already authorize execution. Date/Author: 2026-12-03, implementation
   agent.
+- D5. Decision: update `yaml_duplicate_keys_are_rejected` to expect
+  `OrthoError::File`. Rationale: v0.12.0 deliberately aligns malformed JSON5
+  and YAML reporting with `load_first`; the test's old `Merge` expectation
+  encoded the pre-v0.12 contract. The assertion still checks the duplicate key
+  and the file path, so the diagnostic contract remains pinned. Date/Author:
+  2026-12-03, implementation agent.
+- D6. Decision: run a local `sqlite test-support json5 yaml` lane in addition
+  to the repository's three CI lanes. Rationale: CI never enables the optional
+  format features, so the YAML contract change would otherwise be invisible.
+  The lane compiles and tests the features the manifests intentionally forward.
+  Date/Author: 2026-12-03, implementation agent.
 
 ## Outcomes & retrospective
 
@@ -399,7 +419,40 @@ clear findings.
 Shepherd the PR through CI, CodeRabbit, and CodeScene to equilibrium, then
 merge with the authorized merge flow.
 
-## Milestones and plateaus
+## Migration-guide applicability
+
+### v0.11.0 guide
+
+| Section                                      | Decision                                                                                                                               |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Update dependency versions                   | Applied: both manifests now require 0.12.0 and the lockfile resolves the family at 0.12.0.                                             |
+| Name `renderer` in documentation-IR literals | Not applicable: no `DocMetadata` literals exist in the workspace.                                                                      |
+| Supply a renderer contract on `AgentCommand` | Not applicable: no `AgentCommand` literals exist.                                                                                      |
+| Review generated renderer metadata           | Not applicable: mxd generates no documentation IR or agent context.                                                                    |
+| Optionally declare how a command renders     | Not adopted: mxd declares no renderer metadata.                                                                                        |
+| Collect bridge-cache metrics from the CLI    | Not applicable: `cargo-orthohelp` is not a dependency.                                                                                 |
+| Run test subprocesses through shared helpers | Not adopted: the single child-process test uses `std::process::Command` with `env_clear`; a test-helper dependency is not warranted.   |
+| Replace the Figment Jail helpers             | Not applicable: no test uses `figment`; the installed OrthoConfig version is reached only through its public facade.                   |
+| Stop changing the process in tests           | Already satisfied: no test calls `set_var`, `remove_var`, or `set_current_dir`. `serial_test` guards wireframe state, not environment. |
+| Load with one injected environment           | Not adopted: the existing `_with_sources` entry points already inject discovery and merge sources separately.                          |
+
+### v0.12.0 guide
+
+| Section                                     | Decision                                                                                                                                               |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Update dependencies                         | Applied.                                                                                                                                               |
+| Check nested environment keys               | Nested object fields do not exist, so the scalar/object conflict is not expressible. Sibling subcommand keys are covered by the new merge test.        |
+| Review CLI and key precedence               | Covered by existing tests. No Serde aliases, append vectors, maps, or null-reset collections exist in the configuration types.                         |
+| Handle missing required values              | Not applicable: every configuration field is defaulted or `Option`, so no `MissingRequiredValues` path exists.                                         |
+| Update subcommand bounds                    | Satisfied: `CreateUserArgs` derives `OrthoConfig`, which supplies `RequiredConfigSchema`; all lanes compile.                                           |
+| Check explicit configuration selectors      | Pinned by the existing missing, malformed, unreadable, and disabled-format tests plus a new fail-closed test with a valid automatic candidate present. |
+| Review Windows path shapes                  | Not applicable to the repository's Linux-only CI and supported targets; recorded as unexercised.                                                       |
+| Optionally check very deep `extends` chains | Not applicable: mxd does not use `extends` files, and the chain helper reads one selected file.                                                        |
+| Correct nested `cli(...)` keys              | Not applicable: no `cli(...)` groups are declared.                                                                                                     |
+| Update metadata construction                | Not applicable: no metadata literals exist.                                                                                                            |
+| Update roff helper calls                    | Not applicable: no roff helpers are called.                                                                                                            |
+| Review generated documentation              | The man page is generated by `clap_mangen`, not `cargo-orthohelp`; its contract test passes. No agent-context snapshots exist.                         |
+| Adopt new capabilities                      | Not adopted: no Fluent catalogues, manual `CsvEnv`, profiles, skill manifests, or Cargo subcommand entry point exists to benefit.                      |
 
 - `EP-M1` documentation import.
   Requirements: `REQ-docs`. Acceptance: SHA-256 match and documentation gates.
