@@ -524,15 +524,19 @@ Table 2 lists what must be settled before the harness is built. The first four
 block the first implementation. The fifth blocks only the end state in which
 mxd deletes its local lifecycle wrapper.
 
-| No. | Blocker                                              | Blocks                     | Close by                                                                                                                         |
-| --- | ---------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Wireframe baseline is undecided                      | First implementation       | Confirming that the harness targets the v0.3.0 pin with the local lifecycle wrapper, as section 8 recommends.                    |
-| 2   | No shared server builder exists                      | First implementation       | Landing a behaviour-preserving refactor that extracts `build_server` from `WireframeBootstrap::run`, with the daemon calling it. |
-| 3   | The custom-harness macro contract is unproven in mxd | First implementation       | Adding `rstest-bdd-harness` as a direct dependency and a passing `tests/rstest-bdd-ui` case for a custom adapter.                |
-| 4   | Parallel in-process servers are unproven             | Suite migration            | A spike that runs two harness scenarios concurrently and asserts isolation.                                                      |
-| 5   | mxd cannot adopt Wireframe v0.4.0 as written         | Upstream lifecycle harness | A separate migration plan that moves per-connection state out of the application factory.                                        |
+| No. | Blocker                                              | Blocks                     | Close by                                                                                                                         | Tracked by    |
+| --- | ---------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| 1   | Wireframe baseline is undecided                      | First implementation       | Confirming that the harness targets the v0.3.0 pin with the local lifecycle wrapper, as section 8 recommends.                    | Roadmap 1.7.4 |
+| 2   | No shared server builder exists                      | First implementation       | Landing a behaviour-preserving refactor that extracts `build_server` from `WireframeBootstrap::run`, with the daemon calling it. | Issue 768     |
+| 3   | The custom-harness macro contract is unproven in mxd | First implementation       | Adding `rstest-bdd-harness` as a direct dependency and a passing `tests/rstest-bdd-ui` case for a custom adapter.                | Issue 769     |
+| 4   | Parallel in-process servers are unproven             | Suite migration            | A spike that runs two harness scenarios concurrently and asserts isolation.                                                      | Roadmap 1.7.4 |
+| 5   | mxd cannot adopt Wireframe v0.4.0 as written         | Upstream lifecycle harness | A separate migration plan that moves per-connection state out of the application factory.                                        | Issue 767     |
 
-_Table 2: Blockers for the planned harness, and how each is closed._
+_Table 2: Blockers for the planned harness, how each is closed, and where it is
+tracked._
+
+Roadmap task 1.7.4 carries the harness and lists these blockers as its
+sub-tasks.
 
 ### 12.1. Decide the Wireframe baseline
 
