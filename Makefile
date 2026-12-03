@@ -360,6 +360,9 @@ prepare-rstest-bdd-ui: | fetch ## Warm the nested trybuild build the rstest-bdd 
 
 prepare-nested-builds: prepare-rstest-bdd-ui ## Warm every nested build the tests start
 
+# The gate always warms under its own flags, whatever the caller's environment
+# says: only the delegated setup script may inherit the caller's.
+test-rstest-bdd-ui: override NESTED_WARMUP_INHERIT :=
 test-rstest-bdd-ui: prepare-nested-builds ## Run compile-time rstest-bdd scenario tests
 	# The `rstest-bdd-ui` profile raises the run-wide timeout, which an
 	# override cannot do. See "Compile-time scenario contracts" in the
