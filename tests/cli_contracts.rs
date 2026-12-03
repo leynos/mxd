@@ -216,6 +216,21 @@ fn build_extends_failure_case(
     }
 }
 
+/// Build the scalar/object environment conflict case.
+fn build_scalar_object_conflict_case(root: &TempDir) -> Result<CliFailureCase> {
+    let mut environment = isolated_discovery_environment(root)?;
+    environment.extend([
+        ("MXD_BIND".to_owned(), "127.0.0.1:5500".to_owned()),
+        ("MXD_BIND__HOST".to_owned(), "127.0.0.1".to_owned()),
+    ]);
+    Ok(CliFailureCase::new(
+        &[],
+        environment,
+        1,
+        &["load configuration", "conflicts"],
+    ))
+}
+
 /// Build the fixtures and expectations for `scenario`.
 fn build_failure_case(root: &TempDir, scenario: CliFailureScenario) -> Result<CliFailureCase> {
     let case = match scenario {
@@ -274,12 +289,7 @@ fn build_failure_case(root: &TempDir, scenario: CliFailureScenario) -> Result<Cl
             .in_directory(root.path())
         }
         CliFailureScenario::ScalarObjectEnvironmentConflict => {
-            let mut environment = isolated_discovery_environment(root)?;
-            environment.extend([
-                ("MXD_BIND".to_owned(), "127.0.0.1:5500".to_owned()),
-                ("MXD_BIND__HOST".to_owned(), "127.0.0.1".to_owned()),
-            ]);
-            CliFailureCase::new(&[], environment, 1, &["load configuration", "conflicts"])
+            return build_scalar_object_conflict_case(root);
         }
         CliFailureScenario::InvalidInheritedValue | CliFailureScenario::OverDeepExtendsChain => {
             return build_extends_failure_case(root, scenario);
