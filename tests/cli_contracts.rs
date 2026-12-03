@@ -112,6 +112,7 @@ enum CliFailureScenario {
     MissingCliConfig,
     MalformedExplicitConfig,
     MalformedProjectDotfile,
+    ScalarObjectEnvironmentConflict,
 }
 
 struct CliFailureCase {
@@ -206,6 +207,14 @@ fn build_failure_case(root: &TempDir, scenario: CliFailureScenario) -> Result<Cl
             )
             .in_directory(root.path())
         }
+        CliFailureScenario::ScalarObjectEnvironmentConflict => {
+            let mut environment = isolated_discovery_environment(root)?;
+            environment.extend([
+                ("MXD_BIND".to_owned(), "127.0.0.1:5500".to_owned()),
+                ("MXD_BIND__HOST".to_owned(), "127.0.0.1".to_owned()),
+            ]);
+            CliFailureCase::new(&[], environment, 1, &["load configuration", "conflicts"])
+        }
     };
 
     Ok(case)
@@ -219,6 +228,7 @@ fn build_failure_case(root: &TempDir, scenario: CliFailureScenario) -> Result<Cl
 #[case::missing_cli_config(CliFailureScenario::MissingCliConfig)]
 #[case::malformed_explicit_config(CliFailureScenario::MalformedExplicitConfig)]
 #[case::malformed_project_dotfile(CliFailureScenario::MalformedProjectDotfile)]
+#[case::scalar_object_environment_conflict(CliFailureScenario::ScalarObjectEnvironmentConflict)]
 fn cli_failure_scenarios_preserve_exit_and_stream_contracts(
     #[case] scenario: CliFailureScenario,
 ) -> Result<()> {

@@ -375,6 +375,13 @@ fn subcommand_environment_siblings_merge_together() -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "toml")]
+#[path = "cli_tests/extends.rs"]
+mod extends;
+
+#[path = "cli_tests/env_conflicts.rs"]
+mod env_conflicts;
+
 #[cfg(any(feature = "json5", feature = "yaml"))]
 #[path = "cli_tests/formats.rs"]
 mod formats;

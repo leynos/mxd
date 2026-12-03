@@ -943,12 +943,22 @@ distinguishable in source-injected tests and process-level checks of exit
 status and stderr. Malformed JSON5 and YAML selections are file errors, like
 malformed TOML.
 
+A configuration file may still name a parent with `extends`, even though mxd
+documents no such use. OrthoConfig v0.12.0 resolves the chain iteratively and
+bounds it to `MAX_EXTENDS_DEPTH` (64) files, including the selected file; a
+longer chain fails with `OrthoError::ExtendsDepthExceeded`, and a repeat among
+admitted files remains a cycle error. The CLI tests cover chains up to the
+limit, a missing parent, and the first file past the limit.
+
 Global configuration uses the field names directly, such as `bind` and
-`database`. Subcommand values are nested under the command namespace; for
-`create-user`, the file table is `[cmds.create-user]` and environment keys use
-the `MXD_CMDS_CREATE_USER_` prefix. The runtime merges file and environment
-values with parsed command-line arguments through OrthoConfig's subcommand
-loader.
+`database`. The environment provider splits keys on `__`, so a nested key such
+as `MXD_BIND__HOST` describes an object under the same path as the scalar
+`MXD_BIND`. Setting both is rejected with a conflict diagnostic instead of
+letting enumeration order decide. Subcommand values are nested under the
+command namespace; for `create-user`, the file table is `[cmds.create-user]`
+and environment keys use the `MXD_CMDS_CREATE_USER_` prefix. The runtime merges
+file and environment values with parsed command-line arguments through
+OrthoConfig's subcommand loader.
 
 Tests use OrthoConfig's injected source entry points with `MapEnv` and explicit
 file sources rather than changing the process environment. The optional `json5`

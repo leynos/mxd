@@ -140,9 +140,21 @@ aggregate limit.
       `sqlite/json5/yaml` lane passed 547 tests locally. CodeRabbit's minor
       finding on this plan was fixed, and its later finding on the YAML test
       was fixed by comparing the full selected path rather than a basename.
-- [ ] `EP-M3` Update live design, repository-layout, and index documentation;
-      final gates pass; draft PR opened; CodeRabbit review cleared.
-- [ ] `EP-M4` PR reaches equilibrium and is merged.
+- [x] (2026-12-03) `EP-M3` updated the live design, repository layout, and
+      documentation indexes; all 11 gates passed; draft PR #762 was opened and
+      CodeRabbit's local agent review reported zero findings.
+- [x] (2026-12-03) Hosted CI passed all required checks on `4e508be`; local
+      CodeScene delta reported no issues. The hosted ExecPlan and original-issue
+      assessments returned substantive findings: the `extends` bound and
+      scalar/object environment conflicts needed application-boundary coverage,
+      the `publish = false` removal was a stale-base artefact, and merge
+      ownership needed reconciling with the session delegation.
+- [ ] (2026-12-03) Repair round: rebased onto live `main` (`322c45e`), added the
+      `extends` and environment-conflict tests, documented both contracts,
+      updated the delivery record, and will re-run all gates on the rebased
+      candidate before renewing the assessments.
+- [ ] `EP-M4` PR reaches equilibrium and is merged under the maintainer's
+      session delegation; release remains with the maintainer.
 
 ## Surprises & discoveries
 
@@ -166,6 +178,21 @@ aggregate limit.
   Evidence: `yaml_duplicate_keys_are_rejected` failed until its expected
   variant was updated; the diagnostic still names the duplicate key and file.
   Impact: the contract test now pins the v0.12.0 behaviour.
+- Observation: the `extends` depth bound is reachable through mxd's derived
+  loader even though mxd documents no `extends` use. Evidence: the hosted
+  ExecPlan and issue assessments both identified the gap; a chain of 65 files
+  now fails through `AppConfig::load_from_iter_with_sources`. Impact: the
+  contract is documented and tested rather than dismissed as inapplicable.
+- Observation: the `publish = false` finding was a stale-base artefact.
+  Evidence: base `main` advanced to `322c45e` (commit #761) after this branch
+  started at `a87ef7b`; a two-dot comparison reported the setting as removed,
+  while the rebased branch retains it. Impact: the rebase removed the finding
+  without a policy change.
+- Observation: the hosted `dependabot-automerge` run reports `startup_failure`
+  on this human-authored PR. Evidence:
+  `.github/workflows/dependabot-automerge.yml` guards the job with
+  `github.actor == 'dependabot[bot]'`, and the run has no check row in the
+  required set. Impact: it does not affect this PR's checks.
 
 ## Decision log
 
@@ -199,6 +226,27 @@ aggregate limit.
   to the repository's three CI lanes. Rationale: CI never enables the optional
   format features, so the YAML contract change would otherwise be invisible.
   The lane compiles and tests the features the manifests intentionally forward.
+  Date/Author: 2026-12-03, implementation agent.
+- D7. Decision: treat `extends` inheritance as an applicable compatibility
+  surface and accept the v0.12.0 64-file bound. Rationale: although mxd
+  documents no `extends` use, the derived loader honours it for any selected
+  file, so a previously valid longer chain is now a depth error. No maintained
+  configuration uses a chain at all; the bound is documented in
+  `docs/design.md` and pinned at the application loader by
+  `src/server/cli_tests/extends.rs`. Date/Author: 2026-12-03, implementation
+  agent, after the hosted ExecPlan and issue assessments raised it.
+- D8. Decision: retain merge authority for this session while leaving release
+  to the maintainer. Rationale: issue #759 says to leave merge and release to
+  the maintainer, and the maintainer's session instruction for this assignment
+  explicitly delegates the merge once the PR reaches equilibrium. The
+  delegation is the maintainer's decision, so EP-M4 records merge as delegated
+  work and release as out of scope. Date/Author: 2026-12-03, implementation
+  agent, after the hosted issue assessment raised the apparent conflict.
+- D9. Decision: rebase the branch onto live `main` at `322c45e` before the next
+  candidate. Rationale: the base had advanced by the `publish = false` commit
+  (#761). A two-dot base-to-head comparison therefore showed the setting as
+  removed even though the merge result would keep it. Rebasing removes the
+  stale-base artefact and makes the candidate's diff and review scope exact.
   Date/Author: 2026-12-03, implementation agent.
 
 ## Outcomes & retrospective
@@ -241,7 +289,10 @@ is read-only historical evidence.
 
 Baseline revision and toolchain:
 
-- Base commit: `a87ef7b935b36e161e0e106cfba7142d55b69587`.
+- Baseline commit measured: `a87ef7b935b36e161e0e106cfba7142d55b69587`.
+  The branch was later rebased onto `322c45e7ad00aa6e390557416edf86a448740e54`,
+  whose only intervening change is the root `publish = false` setting; it does
+  not affect the measured tests.
 - `rust-toolchain.toml`: `nightly-2026-12-01`.
 - Observed compiler: `rustc 1.102.0-nightly (75a3786af 2026-11-30)`,
   `cargo 1.102.0-nightly (39eba940b 2026-11-27)`.
@@ -308,9 +359,12 @@ environment, and explicit command-line values. Given a key and a set of layer
 values, the observable result is the highest-precedence supplied value; an
 explicit command-line value counts as supplied even when it equals the default.
 For a subcommand, file keys are nested under `[cmds.<name>]` and environment
-keys under `MXD_CMDS_<NAME>_`. Discovery additionally consumes an optional
-explicit selector; when the selector is non-empty it must load, otherwise
-loading fails.
+keys under `MXD_CMDS_<NAME>_`. A file may additionally name one parent through
+`extends`, forming a linear ancestor-first chain bounded at 64 files. The
+environment provider splits keys on `__`, so a key and its nested members
+describe one path; supplying both shapes is a conflict rather than a layer.
+Discovery additionally consumes an optional explicit selector; when the
+selector is non-empty it must load, otherwise loading fails.
 
 ### Invariants and lemmas
 
@@ -325,6 +379,13 @@ loading fails.
   `MXD_CMDS_CREATE_USER_*`, and an explicit CLI password wins and is hashed.
 - `INV-manpage`: the generated man page retains the shared options and the
   `create-user` subcommand.
+- `INV-extends`: a selected file may extend at most `MAX_EXTENDS_DEPTH` (64)
+  files including itself; a chain within the bound loads with ancestor values
+  visible and the leaf winning, a missing parent fails as a file error, and the
+  first file past the bound fails with `ExtendsDepthExceeded`.
+- `INV-env-conflict`: a key set as both a scalar and an object through the
+  `__` split, such as `MXD_BIND` and `MXD_BIND__HOST`, fails the load with a
+  conflict diagnostic at both the injected and process boundaries.
 - `L-deps`: the only remaining OrthoConfig 0.9.0 copy is the one owned by
   `pg-embed-setup-unpriv 0.7.0`.
 
@@ -360,7 +421,19 @@ loading fails.
   plus a child-process end-to-end test. Evidence: SQLite lane; the
   child-process test isolates the environment with `env_clear`.
 - Obligation `INV-manpage`: `tests/cli_contracts.rs`. Method: example assertion
-  over the rendered page in `OUT_DIR`.
+  over the rendered page in `OUT_DIR`, plus a byte comparison of the complete
+  page rendered from the base and migrated trees.
+- Obligation `INV-extends`: `src/server/cli_tests/extends.rs`. Method:
+  parameterized example tests over 2-, 8-, and 64-file chains, a missing
+  parent, and a 65-file chain. Evidence: SQLite lane. Non-vacuity: the root
+  ancestor's unoverridden `bind` must appear in the loaded configuration, and
+  removing the parent must flip the result to a file error.
+- Obligation `INV-env-conflict`: `src/server/cli_tests/env_conflicts.rs` and
+  the `scalar_object_environment_conflict` scenario in
+  `tests/cli_contracts.rs`. Method: library-boundary test plus a child-process
+  invocation with `env_clear`. Evidence: SQLite lane and exit-status/stderr
+  assertions. Non-vacuity: each scalar loads alone; only the overlapping pair
+  fails.
 - Obligation `L-deps`: `cargo tree -i ortho_config@0.9.0` and
   `cargo tree -i ortho_config@0.12.0`. Method: dependency-graph inspection.
 - Obligation `REQ-docs`: SHA-256 comparison. Method: exact byte comparison of
@@ -444,21 +517,21 @@ merge with the authorized merge flow.
 
 ### v0.12.0 guide
 
-| Section                                     | Decision                                                                                                                                               |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Update dependencies                         | Applied.                                                                                                                                               |
-| Check nested environment keys               | Nested object fields do not exist, so the scalar/object conflict is not expressible. Sibling subcommand keys are covered by the new merge test.        |
-| Review CLI and key precedence               | Covered by existing tests. No Serde aliases, append vectors, maps, or null-reset collections exist in the configuration types.                         |
-| Handle missing required values              | Not applicable: every configuration field is defaulted or `Option`, so no `MissingRequiredValues` path exists.                                         |
-| Update subcommand bounds                    | Satisfied: `CreateUserArgs` derives `OrthoConfig`, which supplies `RequiredConfigSchema`; all lanes compile.                                           |
-| Check explicit configuration selectors      | Pinned by the existing missing, malformed, unreadable, and disabled-format tests plus a new fail-closed test with a valid automatic candidate present. |
-| Review Windows path shapes                  | Not applicable to the repository's Linux-only CI and supported targets; recorded as unexercised.                                                       |
-| Optionally check very deep `extends` chains | Not applicable: mxd does not use `extends` files, and the chain helper reads one selected file.                                                        |
-| Correct nested `cli(...)` keys              | Not applicable: no `cli(...)` groups are declared.                                                                                                     |
-| Update metadata construction                | Not applicable: no metadata literals exist.                                                                                                            |
-| Update roff helper calls                    | Not applicable: no roff helpers are called.                                                                                                            |
-| Review generated documentation              | The man page is generated by `clap_mangen`, not `cargo-orthohelp`; its contract test passes. No agent-context snapshots exist.                         |
-| Adopt new capabilities                      | Not adopted: no Fluent catalogues, manual `CsvEnv`, profiles, skill manifests, or Cargo subcommand entry point exists to benefit.                      |
+| Section                                     | Decision                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Update dependencies                         | Applied.                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Check nested environment keys               | Applicable: `MXD_BIND` and `MXD_BIND__HOST` describe one path as both a scalar and an object, and the loader rejects the conflict. Pinned by `src/server/cli_tests/env_conflicts.rs` and the `scalar_object_environment_conflict` process scenario.                                                                                                                                                                                             |
+| Review CLI and key precedence               | Covered by existing tests. No Serde aliases, append vectors, maps, or null-reset collections exist in the configuration types.                                                                                                                                                                                                                                                                                                                  |
+| Handle missing required values              | Not applicable: every configuration field is defaulted or `Option`, so no `MissingRequiredValues` path exists.                                                                                                                                                                                                                                                                                                                                  |
+| Update subcommand bounds                    | Satisfied: `CreateUserArgs` derives `OrthoConfig`, which supplies `RequiredConfigSchema`; all lanes compile.                                                                                                                                                                                                                                                                                                                                    |
+| Check explicit configuration selectors      | Pinned by the existing missing, malformed, unreadable, and disabled-format tests plus a new fail-closed test with a valid automatic candidate present.                                                                                                                                                                                                                                                                                          |
+| Review Windows path shapes                  | Not applicable to the repository's Linux-only CI and supported targets; recorded as unexercised.                                                                                                                                                                                                                                                                                                                                                |
+| Optionally check very deep `extends` chains | Applicable through the derived loader: mxd documents no `extends` use, but a selected file may still extend others. v0.12.0 bounds one chain to `MAX_EXTENDS_DEPTH` (64) files and reports `ExtendsDepthExceeded`. Documented in `docs/design.md` and pinned by `src/server/cli_tests/extends.rs` (2-, 8-, and 64-file chains, a missing parent, and a 65-file rejection). No maintained configuration uses `extends`, so none needs migration. |
+| Correct nested `cli(...)` keys              | Not applicable: no `cli(...)` groups are declared.                                                                                                                                                                                                                                                                                                                                                                                              |
+| Update metadata construction                | Not applicable: no metadata literals exist.                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Update roff helper calls                    | Not applicable: no roff helpers are called.                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Review generated documentation              | The man page is generated by `clap_mangen`, not `cargo-orthohelp`. The base (`322c45e`) and migrated renders are byte-identical (`4acf0c36…`, 1070 bytes), and the contract test passes. No agent-context snapshots exist.                                                                                                                                                                                                                      |
+| Adopt new capabilities                      | Not adopted: no Fluent catalogues, manual `CsvEnv`, profiles, skill manifests, or Cargo subcommand entry point exists to benefit.                                                                                                                                                                                                                                                                                                               |
 
 - `EP-M1` documentation import.
   Requirements: `REQ-docs`. Acceptance: SHA-256 match and documentation gates.
@@ -504,8 +577,11 @@ The migration is accepted when:
 - `cargo metadata --locked` and `cargo tree` show OrthoConfig 0.12.0 for the
   workspace's direct requirements.
 - The SQLite, PostgreSQL, and wireframe-only test lanes pass with the same
-  inventory as the baseline, except for explained differences.
-- `tests/cli_contracts.rs` passes, including the man-page assertions.
+  inventory as the baseline, except for the explained added tests.
+- The `extends` and environment-conflict contracts pass at the library and
+  process boundaries.
+- `tests/cli_contracts.rs` passes, and the complete man page rendered from the
+  base and migrated trees is byte-identical.
 - The imported documents' SHA-256 values match the issue.
 - `make check-fmt`, `make lint`, `make markdownlint`, and `make nixie` pass.
 - CodeRabbit reports no unresolved concerns.
@@ -533,6 +609,25 @@ Upstream documentation hashes observed on 2026-12-03:
 docs/users-guide.md             cf9bfb6f8d1b51a6153cca43d1c3b11d1ce9078a62e1163e7d889772bd5e7eaf
 docs/v0-11-0-migration-guide.md b19d19d05c644829585e5e78f7972d7d68487ff35501695890ea4fddad5f98da
 docs/v0-12-0-migration-guide.md 1df1d8a62835f0208af65ea88121fb4c6a8a2c174bfe1e8a679077a9d77447e1
+```
+
+Post-migration dependency, feature, and generated-output evidence (repaired
+candidate, base `322c45e`):
+
+```plaintext
+cargo metadata --locked: PASS
+cargo tree -i ortho_config@0.12.0: cli-defs -> mxd; mxd build-dependency
+cargo tree -i ortho_config@0.9.0 (postgres lane):
+  pg-embed-setup-unpriv 0.7.0 -> test-util [dev-dependencies]
+Cargo.lock base..head diff: only ortho_config, ortho_config_macros,
+  and ortho_l10n version resolution
+cli-defs cargo check: default, --no-default-features, toml, json5,
+  yaml, and --all-features all PASS
+optional lane sqlite+json5+yaml: 554 passed, 0 skipped
+focused repair tests: 13 passed (extends, env conflict, process scenarios)
+generated mxd.1 base vs head: identical
+  SHA-256 4acf0c3659c9a96d4672fb10b82d3e70c4c4b90d37e575925b279ddd36a4b036
+  1070 bytes
 ```
 
 ## Interfaces and dependencies
