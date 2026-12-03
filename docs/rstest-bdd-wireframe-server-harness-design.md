@@ -6,32 +6,45 @@ Audience: developers implementing mxd behavioural tests, reviewers of the
 `rstest-bdd` harness contract, and maintainers of `wireframe_testing`.
 
 Scope: design an in-process harness for behavioural tests of the mxd Wireframe
-server using `rstest-bdd` v0.6.0-beta3. This document does not implement the
-harness or change production server behaviour.
+server using `rstest-bdd` v0.6.0. This document does not implement the harness
+or change production server behaviour.
 
-Companion documents: [mxd design](design.md),
-[verification strategy](verification-strategy.md),
-[rstest-bdd user's guide](rstest-bdd-users-guide.md), and
-[Wireframe user's guide](wireframe-users-guide.md).
+Baseline: reviewed on 3 December 2026 against `rstest-bdd` v0.6.0, the mxd
+workspace pin of `wireframe` v0.3.0, and `leynos/wireframe` at commit
+`ebca7a3`, which declares v0.4.0-alpha1.
+
+Companion documents:
+
+- [mxd design](design.md)
+- [verification strategy](verification-strategy.md)
+- [rstest-bdd user's guide](rstest-bdd-users-guide.md)
+- [Wireframe user's guide](wireframe-users-guide.md)
 
 ## 1. Problem and context
 
-The current Wireframe behavioural suites launch the
-`mxd-wireframe-server` executable, release an ephemeral port before the child
-binds it, poll for readiness, and use blocking `TcpStream` helpers. This gives
-valuable black-box coverage, but every scenario pays for process startup,
-contains a port-allocation race, and reports failures far from the server task
-that caused them.
+The current Wireframe behavioural suites launch the `mxd-wireframe-server`
+executable, release an ephemeral port before the child binds it, poll for
+readiness, and use blocking `TcpStream` helpers. This gives valuable black-box
+coverage, but every scenario pays for process startup, contains a
+port-allocation race, and reports failures far from the server task that caused
+them.
 
 The bootstrap BDD module under `src/server/wireframe/` only validates bind
 address parsing and preparation. It does not run the server, exchange the
 Hotline preamble, route transactions, or exercise cleanup.
 
-`rstest-bdd` v0.6.0-beta3 provides `HarnessAdapter`, an associated context,
-`ScenarioRunRequest`, `ScenarioMetadata`, and the reserved
-`rstest_bdd_harness_context` fixture key. The Skyjoust Bevy design supplies the
-structural precedent: a `Default` adapter creates scenario-owned state, injects
-a cloneable context, and cleans up after success or panic.
+`rstest-bdd` v0.6.0 provides `HarnessAdapter`, an associated context,
+`ScenarioRunRequest`, `ScenarioMetadata`, and the `#[harness_context]` step
+parameter marker over the reserved `rstest_bdd_harness_context` fixture key.
+The Skyjoust Bevy design supplies the structural precedent: a `Default` adapter
+creates scenario-owned state, injects a cloneable context, and cleans up after
+success or panic.
+
+mxd already depends on `rstest-bdd`, `rstest-bdd-macros`, and
+`rstest-bdd-harness-tokio` at v0.6.0. The outbound messaging and transaction
+streaming suites use the first-party `TokioHarness`, but they drive in-memory
+components and never bind a listener. No suite yet runs the Wireframe server
+in-process.
 
 mxd additionally needs a continuously driven Tokio runtime, selectable database
 fixtures, a Hotline preamble, `HotlineFrameCodec`, and a real loopback
@@ -43,14 +56,15 @@ connection through framing, middleware, routing, and session state.
 
 - Add a project-specific `MxdWireframeHarness` in `test-util`.
 - Give each scenario a dedicated current-thread Tokio runtime and `LocalSet`.
-- Inject `MxdWireframeScenario` through the reserved context fixture.
+- Inject `MxdWireframeScenario` through the `#[harness_context]` marker.
 - Let a `Given` step seed the database before starting the server.
 - Bind a listener before spawning the server, removing the released-port race.
 - Run the production application factory in-process with one server worker.
 - Use a typed Hotline client backed by `HotlineCodec`.
 - Preserve feature path, scenario name, and line in diagnostics.
 - Clean up client, server, runtime thread, and database after success and panic.
-- Reuse `wireframe_testing` wherever its public API matches mxd.
+- Reuse `wireframe_testing` wherever its public API matches mxd, and adopt its
+  server lifecycle harness once mxd moves to Wireframe v0.4.0.
 - Retain a narrow subprocess suite for binary and CLI wiring.
 
 ### Non-goals
@@ -61,12 +75,15 @@ connection through framing, middleware, routing, and session state.
 - Do not duplicate the production route and middleware graph in `test-util`.
 - Do not enable global observability capture for every scenario.
 
-## 3. Constraints in `rstest-bdd` v0.6.0-beta3
+## 3. Constraints in `rstest-bdd` v0.6.0
 
 The adapter contract is synchronous. Scenario macros reject an `async fn`
-scenario when `harness = ...` is present. An async step called while a harness
-runtime is active receives only one poll; a network operation that returns
-`Pending` therefore fails instead of reaching completion.
+scenario when `harness = ...` is present. An async step called while a Tokio
+runtime is active on the scenario thread receives only one poll; a network
+operation that returns `Pending` fails with an `ExecutionError` instead of
+reaching completion. The stable release keeps this one-poll wrapper contract
+from the prereleases. Upstream tracks multi-poll support in `rstest-bdd` issue
+820, targeted at v0.6.1.[^1]
 
 This rules out the tempting design where `MxdWireframeHarness::run` enters a
 Tokio runtime and then invokes `request.run(context)`. Hotline handshake,
@@ -77,37 +94,53 @@ system thread. The scenario runner remains outside any Tokio runtime and talks
 to that thread through commands. Existing step definitions can stay
 synchronous, while the driver performs asynchronous work to completion.
 
-A second beta3 limitation affects failure reporting. `HarnessError` only has a
-runtime-construction variant. Server startup errors can remain ordinary step
-errors because startup is lazy, but cleanup errors cannot be represented
-faithfully through `HarnessResult`. Section 7 defines the temporary policy.
+A second limitation affects failure reporting. `HarnessError` remains a
+`#[non_exhaustive]` enum whose only variant is `RuntimeBuildFailed`. Server
+startup errors can remain ordinary step errors because startup is lazy, but
+cleanup errors cannot be represented faithfully through `HarnessResult`.
+Section 7 defines the temporary policy.
+
+Three v0.6.0 details shape the generated tests:
+
+- A custom harness named without `attributes = ...` receives the ordinary
+  synchronous `#[rstest::rstest]` attribute set. Only the first-party harnesses
+  infer their own policy. The design still names `DefaultAttributePolicy`
+  explicitly, so the choice is visible at the call site.
+- Steps should request the context with `#[harness_context]`. The
+  `#[from(rstest_bdd_harness_context)]` spelling still compiles, but the marker
+  hides the fixture key and reads as intent.
+- `rstest_bdd::skip!` raises a panic payload that the step wrapper intercepts.
+  A harness that wraps the runner in `catch_unwind` must resume any payload it
+  does catch unchanged, so skip requests and step panics keep their meaning.
 
 ## 4. Design decision
 
 The first implementation belongs under `test-util`, not in a new
 `rstest-bdd-harness-wireframe` workspace crate.
 
-A useful mxd scenario needs a Hotline preamble and codec, mxd database fixtures,
-mxd configuration, session state, and mxd transaction helpers. Hiding those
-behind associated types would create a nominally generic crate whose only
-useful implementation still belongs entirely to mxd. That is abstraction by
-fog machine.
+A useful mxd scenario needs a Hotline preamble and codec, mxd database
+fixtures, mxd configuration, session state, and mxd transaction helpers. Hiding
+those behind associated types would create a nominally generic crate whose only
+useful implementation still belongs entirely to mxd. That is abstraction by fog
+machine.
 
 The design separates two boundaries:
 
-1. `mxd::server::wireframe::test_support` exposes a thin in-process start and
-   shutdown seam using the production server builder.
+1. `mxd::server::wireframe::test_support` exposes the production server
+   builder as a configured, unbound `WireframeServer`.
 2. `test_util::wireframe_harness` owns the `rstest-bdd` adapter, driver thread,
-   database selection, Hotline client, and scenario command protocol.
+   server lifecycle, database fixture, Hotline client, and scenario command
+   protocol.
 
-Extraction should wait until `wireframe_testing` owns the generic server
-lifecycle and a second application validates the API.
+`wireframe_testing` v0.4.0-alpha1 now owns a protocol-agnostic server
+lifecycle, so the lifecycle part of the second boundary is temporary.
+Extracting the remaining mxd-specific adapter into a shared crate should still
+wait until a second application validates the API.
 
 ## 5. Architecture
 
 The public API centres on `MxdWireframeHarness`, its cloneable
-`MxdWireframeScenario` context, `ClientHandshake`, `StartOutcome`, and
-`MxdHarnessError`.
+`MxdWireframeScenario` context, `ClientHandshake`, and `MxdHarnessError`.
 
 `MxdWireframeHarness` implements `HarnessAdapter` with
 `type Context = MxdWireframeScenario`. Its `run` method starts one
@@ -120,9 +153,9 @@ The public API centres on `MxdWireframeHarness`, its cloneable
 - the typed Hotline client; and
 - the last decoded reply.
 
-The context contains `ScenarioMetadata` and a cloneable command sender. Steps do
-not borrow server or client objects directly. Each method sends one command and
-waits for a typed reply under a command timeout.
+The context contains `ScenarioMetadata` and a cloneable command sender. Steps
+do not borrow server or client objects directly. Each method sends one command
+and waits for a typed reply under a command timeout.
 
 ```text
 Scenario test thread                   Scenario driver thread
@@ -130,7 +163,7 @@ Scenario test thread                   Scenario driver thread
 request.run(context)                   Tokio runtime + LocalSet
         |                                      |
         +---- Start(setup) ------------------->| build database and server
-        <---- StartOutcome --------------------+
+        <---- Result --------------------------+
         +---- Exchange(transaction) ---------->| send, receive, decode
         <---- HotlineTransaction --------------+
         +---- Shutdown ------------------------>| stop server and release DB
@@ -140,10 +173,9 @@ request.run(context)                   Tokio runtime + LocalSet
 _Figure 1: The synchronous `rstest-bdd` runner communicates with a dedicated
 asynchronous scenario driver. The runner never enters the driver's runtime._
 
-The private state machine moves from `Created` to `Running`, `Unavailable`, or
-`Failed`; successful cleanup moves `Running` to `Stopped`. `Shutdown` is
-idempotent. Commands invalid for the current state return
-`MxdHarnessError::InvalidState`.
+The private state machine moves from `Created` to `Running` or `Failed`;
+successful cleanup moves `Running` to `Stopped`. `Shutdown` is idempotent.
+Commands invalid for the current state return `MxdHarnessError::InvalidState`.
 
 ## 6. Scenario context contract
 
@@ -153,7 +185,7 @@ The first API should remain synchronous and task-oriented:
 impl MxdWireframeScenario {
     pub fn metadata(&self) -> &ScenarioMetadata;
     pub fn set_handshake(&self, value: ClientHandshake) -> Result<(), MxdHarnessError>;
-    pub fn start(&self, setup: SetupFn) -> Result<StartOutcome, MxdHarnessError>;
+    pub fn start(&self, setup: SetupFn) -> Result<(), MxdHarnessError>;
     pub fn exchange(&self, request: HotlineTransaction)
         -> Result<HotlineTransaction, MxdHarnessError>;
     pub fn last_reply(&self)
@@ -173,18 +205,13 @@ performs the preamble exchange, and stores a typed client.
 stores a clone as `last_reply`, and returns the owned reply. No command exposes
 a mutex guard or a runtime-bound resource to a step.
 
-`StartOutcome` preserves optional PostgreSQL availability:
-
-```rust
-pub enum StartOutcome {
-    Running,
-    Unavailable { reason: String },
-}
-```
-
-Shared steps must emit the reason once and then no-op. Silent success is
-forbidden. A future dynamic-skip facility should replace this compatibility
-shape.
+`start` has no "unavailable" outcome. Every PostgreSQL test database now comes
+from an embedded cluster, and a cluster that cannot start is a failure to
+report, not a reason to skip. `build_test_db_async` returns `None` only when no
+database backend is compiled in; the driver maps that to
+`MxdHarnessError::NoDatabaseBackend`, so a misconfigured build fails loudly.
+The fixture already runs the synchronous `SetupFn` on its own thread when a
+runtime is active, so calling it from the driver does not nest runtimes.
 
 The command channel can use `tokio::sync::mpsc::UnboundedSender`; each command
 carries a bounded standard-library reply channel. `recv_timeout` gives a useful
@@ -200,11 +227,12 @@ of mutable state, so no cross-thread application locks are required.
 3. create `MxdWireframeScenario` from the command sender and metadata;
 4. run `request.run(scenario.clone())` inside `catch_unwind`;
 5. send `Shutdown` and join the driver thread regardless of outcome; and
-6. return the value or resume the original panic with scenario context.
+6. return the value or resume the original panic payload unchanged, after
+   logging the scenario context.
 
-Runtime construction failure maps to
-`HarnessError::RuntimeBuildFailed`. The driver startup handshake must complete
-before the scenario runner receives the context.
+Runtime construction failure maps to `HarnessError::RuntimeBuildFailed`. The
+driver startup handshake must complete before the scenario runner receives the
+context.
 
 Generated tests use the ordinary synchronous attribute policy:
 
@@ -223,40 +251,67 @@ protocol.
 
 Shutdown closes the client, signals the server, awaits its task under a bounded
 timeout, aborts only after timeout, drops the database guard, and then lets the
-runtime thread exit. A driver-thread `Drop` fallback may abort resources, but it
-must not replace explicit shutdown and join.
+runtime thread exit. A driver-thread `Drop` fallback may abort resources, but
+it must not replace explicit shutdown and join.
+
+The order matters on Wireframe v0.3.0, where a stopping server waits for every
+peer to disconnect. A client connection left open turns shutdown into a timeout
+and an abort. Wireframe v0.4.0 ends idle connections when the server stops, so
+the same order stays correct after the upgrade and the timeout becomes a
+backstop.
 
 The panic path logs cleanup failures and resumes the original panic. On the
-normal path, beta3 cannot return a semantic cleanup error through
+normal path, v0.6.0 cannot return a semantic cleanup error through
 `HarnessResult`; the harness should therefore panic with feature path, scenario
-name, line, cleanup stage, and source error. Mislabeling it as a runtime build
+name, line, cleanup stage, and source error. Mislabelling it as a runtime build
 failure would corrupt diagnostics.
 
 ## 8. Production server seam and client
 
 The harness must use the production application graph. The server module should
-extract common construction from `WireframeBootstrap::run` and expose a
-feature-gated entry point:
+extract common construction from `WireframeBootstrap::run` and expose it
+through a feature-gated entry point:
 
 ```rust
 #[cfg(feature = "test-support")]
 pub mod test_support {
-    pub async fn spawn_server(
-        config: Arc<AppConfig>,
+    /// The production server: application factory, Hotline preamble, and
+    /// handshake hooks installed, with no listener bound.
+    pub fn build_server(
+        config: &AppConfig,
         pool: DbPool,
-        listener: std::net::TcpListener,
-    ) -> Result<RunningWireframeServer>;
+    ) -> Result<UnboundHotlineServer<impl HotlineAppFactory>>;
 }
 ```
 
-`spawn_server` should build Argon2, fresh outbound and presence registries, the
+`build_server` should build Argon2, fresh outbound and presence registries, the
 production application factory, `HotlinePreamble`, and production handshake
-hooks. It should force one worker, bind the existing listener, attach readiness
-and shutdown channels, spawn the task, and await readiness before returning.
+hooks. It should validate the factory as the daemon does today. It should not
+bind, print status lines, or choose a worker count.
 
-Production startup and test startup must call the same private server builder.
-A separate test route graph would make the harness fast but untrustworthy.
-`RunningWireframeServer` exposes only `local_addr` and async `shutdown`.
+Production startup and test startup must call the same private builder. The
+daemon then binds its configured address and runs; the harness binds a listener
+it already owns. A separate test route graph would make the harness fast but
+untrustworthy.
+
+Returning the unbound server, instead of a running handle, matches the input
+that `wireframe_testing::spawn_wireframe_server_on` accepts in v0.4.0-alpha1.
+It also keeps `wireframe_testing` out of the dependencies of the `mxd` crate.
+
+The lifecycle lives in `test_util::wireframe_harness::server` and has two
+stages:
+
+1. On Wireframe v0.3.0, a local `RunningMxdServer` forces one worker, installs
+   a readiness sender, binds the reserved listener with
+   `bind_existing_listener`, spawns `run_with_shutdown` on the driver runtime,
+   and awaits readiness under a timeout. It exposes only `local_addr` and async
+   `shutdown`, mirroring the upstream handle.
+2. On Wireframe v0.4.0, `spawn_wireframe_server_on(server.workers(1), listener)`
+   replaces that wrapper, and `RunningWireframeServer` replaces the local type.
+   `ServerHarnessOptions` supplies the readiness and drain bounds, and
+   `ShutdownOutcome` distinguishes a clean drain, an abnormal termination, and
+   a timeout. The harness must not set `ready_signal` itself, because the
+   helper owns it.
 
 The driver owns a typed client:
 
@@ -277,64 +332,86 @@ lands.
 
 ## 9. `wireframe_testing` reuse and gaps
 
-Add `wireframe_testing = "0.3.0"` to `test-util` and reuse matching pieces.
+mxd pins `wireframe` v0.3.0, so the first implementation adds
+`wireframe_testing = "0.3.0"` to `test-util`. The companion crate must stay in
+step with the `wireframe` version in use. Table 1 lists what each version
+offers.
 
-| Capability | Decision | Rationale |
-| --- | --- | --- |
-| `unused_listener()` | Use | Binding before spawn removes the port race. |
-| Codec and fragment drivers | Use in component tests | They avoid duplicated malformed byte fixtures. |
-| `ObservabilityHandle` | Opt in | Global logger and thread-local metrics constrain parallel use. |
-| `WireframePair` | Do not use yet | Its client and builders cannot represent Hotline. |
-| Echo envelope and factory | Do not use | They test Wireframe, not mxd's application graph. |
+| Capability                 | v0.3.0              | v0.4.0-alpha1 (HEAD)                                                                         | Decision                                                               |
+| -------------------------- | ------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `unused_listener()`        | Present             | Present                                                                                      | Use now; binding before spawn removes the port race.                   |
+| Codec and fragment drivers | Present             | Present; decode helpers now borrow                                                           | Use in component tests.                                                |
+| `ObservabilityHandle`      | Present             | Present                                                                                      | Opt in; global logger and thread-local metrics constrain parallel use. |
+| Server lifecycle harness   | Absent              | `spawn_wireframe_server`, `spawn_wireframe_server_on`, `spawn_wireframe_server_with_options` | Adopt after mxd migrates to v0.4.0; use the local wrapper until then.  |
+| `WireframePair`            | Default client only | Default client only, delegating to the lifecycle harness                                     | Do not use; its client cannot speak Hotline.                           |
+| Echo envelope and factory  | Present             | Present                                                                                      | Do not use; they test Wireframe, not mxd's application graph.          |
 
-_Table 1: `wireframe_testing` capabilities selected for the mxd harness._
+_Table 1: `wireframe_testing` capabilities by version, and the decision for the
+mxd harness._
 
-The current pair harness has five blocking gaps:
+### 9.1. Gaps closed at Wireframe HEAD
 
-1. `WireframePair` stores a concrete default `WireframeClient` using the
-   length-delimited client codec; mxd needs `HotlineCodec`.
-2. Its closure accepts and returns
-   `WireframeClientBuilder<BincodeSerializer, (), ()>`. `with_preamble` changes
-   the preamble type, so the closure cannot configure Hotline.
-3. It offers no server configuration closure for `HotlinePreamble`, handshake
-   hooks, worker count, or other application settings.
-4. The pair is not generic over a caller-supplied client or async connector.
-5. No server-only running handle can be combined with a protocol-specific
+The earlier revision of this design proposed an upstream server lifecycle
+primitive. Wireframe has since shipped one as
+`wireframe_testing::server_harness`, present in the v0.4.0-alpha1 crate and at
+HEAD. It closes three of the five gaps recorded against the v0.3.0 pair harness:
+
+- **Server-only handle.** `RunningWireframeServer` is not generic over the
+  application or protocol types. It reports `local_addr()`, stops idempotently
+  through `shutdown().await`, records a `ShutdownOutcome`, and requests
+  shutdown when dropped.
+- **Server configuration.** The helpers accept a fully configured, unbound
+  `WireframeServer` of any serializer, codec, preamble, and worker count.
+  `HotlinePreamble`, the handshake hooks, and `HotlineFrameCodec` therefore
+  need no harness-specific injection point.
+- **Listener ownership.** `spawn_wireframe_server_on` takes a caller-supplied
+  listener, so the driver can know the address before the server starts.
+
+`WireframeServer::spawn` and `ServerShutdown` in the core crate carry the same
+lifecycle for callers that do not want the test crate.
+
+### 9.2. Gaps that remain
+
+Two client-side gaps remain at HEAD, and neither blocks mxd:
+
+1. `WireframeClient` still frames with Wireframe's length-delimited codec; mxd
+   needs `HotlineCodec`.
+2. `spawn_wireframe_pair` still accepts and returns
+   `WireframeClientBuilder<BincodeSerializer, (), ()>`, so its closure cannot
+   install a preamble, and the pair is not generic over a caller-supplied
    client.
 
-The smallest useful upstream extension is a server lifecycle primitive plus a
-generic client connector:
+The server-only handle makes a generic pair unnecessary for mxd. The driver
+combines the running server with its own `HotlineTestClient`. This design
+therefore withdraws the earlier proposal for a generic `WireframePair<C>` and
+client connector; it is a convenience that a second protocol could request
+later, not a dependency of this harness.
 
-```rust
-pub struct RunningWireframeServer;
+### 9.3. What stands between mxd and the upstream harness
 
-pub async fn spawn_wireframe_server_with<Start, Fut>(
-    start: Start,
-) -> TestResult<RunningWireframeServer>
-where
-    Start: FnOnce(ServerHarnessParts) -> Fut,
-    Fut: Future<Output = TestResult<()>> + Send + 'static;
+The lifecycle harness requires Wireframe v0.4.0, and that upgrade is not a
+version bump for mxd. Section 12 records it as a blocker for the end state. The
+changes that touch this design are:
 
-pub struct WireframePair<C> {
-    pub server: RunningWireframeServer,
-    pub client: C,
-}
-```
-
-`ServerHarnessParts` should carry an already-bound listener, readiness sender,
-and shutdown future. A second helper should accept an async client factory
-receiving the server address. The existing pair helper can remain a
-compatibility wrapper.
-
-After that API ships, mxd should delete its local server lifecycle wrapper while
-keeping the mxd-specific scenario, driver, and Hotline client.
+- **The application factory runs once.** `WireframeServer::new` now calls its
+  factory once per server run and shares one prepared application across every
+  connection. mxd's factory builds per-connection state: it takes the handshake
+  context for the current task, and creates the session, the outbound
+  connection, the compatibility policies, and the peer address. Under v0.4.0
+  that factory would run before any connection exists and fail at startup. The
+  state has to move to connection setup first.
+- **Preamble handling is stricter.** The preamble read has a ten-second
+  deadline by default, and a success callback that returns an error now closes
+  the connection.
+- **Shutdown ends idle connections**, as section 7 describes.
+- **The release is a prerelease.** Upstream recommends an exact
+  `=0.4.0-alpha1` pin, and release trackers for two further alphas are open.
 
 ## 10. Migration, layout, and verification
 
-Setup steps request `MxdWireframeScenario` through
-`#[from(rstest_bdd_harness_context)]` and call `start(setup_login_db)`.
-Transaction steps build `HotlineTransaction` values and call `exchange`.
-Assertions read `last_reply`. The wrapper worlds in
+Setup steps request `MxdWireframeScenario` through `#[harness_context]` and call
+`start(setup_login_db)`. Transaction steps build `HotlineTransaction` values
+and call `exchange`. Assertions read `last_reply`. The wrapper worlds in
 `wireframe_routing_bdd.rs`, `wireframe_login_compat.rs`, and
 `wireframe_xor_compat.rs` then disappear.
 
@@ -351,33 +428,37 @@ test-util/src/wireframe_harness/
 |-- driver.rs
 |-- error.rs
 |-- harness.rs
-`-- panic.rs
+|-- panic.rs
+`-- server.rs
 
 src/server/wireframe/
 |-- mod.rs
-|-- runtime.rs
+|-- builder.rs
 `-- test_support.rs
 ```
 
-The workspace should pin the complete BDD family to the requested prerelease:
+`src/server/wireframe/mod.rs` is already close to the 400-line limit, so the
+shared builder moves to `builder.rs` in the same change that introduces the
+seam.
+
+The workspace already pins `rstest-bdd`, `rstest-bdd-macros`, and
+`rstest-bdd-harness-tokio` at v0.6.0. A custom adapter implements a trait from
+`rstest-bdd-harness`, which mxd currently receives only transitively, so the
+workspace needs one direct addition:
 
 ```toml
 [workspace.dependencies]
-rstest-bdd = "0.6.0-beta3"
-rstest-bdd-harness = "0.6.0-beta3"
-rstest-bdd-macros = {
-    version = "0.6.0-beta3",
-    features = ["compile-time-validation"],
-}
+rstest-bdd-harness = "0.6.0"
 ```
 
-`test-util` also needs `wireframe_testing`, Tokio networking, synchronization,
-time, and I/O features, `tokio-util` with `codec`, and `futures-util`.
+`test-util` also needs `rstest-bdd-harness`, `wireframe_testing`, Tokio
+networking, synchronization, time, and I/O features, `tokio-util` with `codec`,
+and `futures-util`.
 
 Unit coverage should verify metadata injection, driver readiness, state
 transitions, handshake validation, command and operation timeouts, idempotent
-shutdown, cleanup after success and panic, driver panic propagation, and
-unavailable database reporting.
+shutdown, cleanup after success and panic, driver panic propagation, and the
+missing-backend error.
 
 Behavioural migration should start with unknown transaction routing and login,
 then add file, news, and sub-version/XOR scenarios. Parallel coverage should
@@ -385,8 +466,9 @@ prove distinct listeners, databases, registries, runtime threads, and sessions.
 Observability scenarios remain serialized.
 
 Macro coverage should prove a `Default` custom harness with `scenarios!`,
-`DefaultAttributePolicy`, synchronous steps, and reserved context injection
-under v0.6.0-beta3.
+`DefaultAttributePolicy`, synchronous steps, and `#[harness_context]` injection
+under v0.6.0. The existing `tests/rstest-bdd-ui` compile-time suite is the
+place for it.
 
 The implementation must pass:
 
@@ -398,8 +480,8 @@ cargo test --workspace --no-default-features --features sqlite,test-support
 cargo test --workspace --no-default-features --features postgres,test-support
 ```
 
-CI needs at least one lane where PostgreSQL scenarios actually run; an
-unavailable local backend must remain visible in output.
+`make test` already runs the PostgreSQL lane against the embedded cluster, so
+the migrated scenarios run on both backends without a separate opt-in.
 
 ## 11. Risks and rejected alternatives
 
@@ -416,9 +498,9 @@ subprocess parity scenario prevents a quiet fork.
 Wrapping the subprocess world in `HarnessAdapter` would preserve startup cost,
 blocking I/O, the port race, and weak task diagnostics.
 
-Entering a harness runtime around `request.run` would trigger beta3's one-poll
-async-step limitation. Repeatedly calling `Runtime::block_on` from steps would
-also risk nested-runtime panics as soon as an async step appears.
+Entering a harness runtime around `request.run` would trigger the one-poll
+async-step limitation in v0.6.0. Repeatedly calling `Runtime::block_on` from
+steps would also risk nested-runtime panics as soon as an async step appears.
 
 Starting the server before the runner would require metadata tags to select a
 database fixture. Lazy startup preserves the readable `Given` contract and
@@ -429,18 +511,113 @@ factory, database, configuration, and errors. That surface should emerge from
 two working applications, not speculative type parameters.
 
 A byte adapter cannot force `WireframePair` to fit because the mismatch occurs
-at transport codec, preamble typestate, and server configuration boundaries.
+at the client's transport codec and preamble typestate.
 
-## 12. Recommendation
+Waiting for mxd to adopt Wireframe v0.4.0 before building the harness would
+couple a test-infrastructure change to a production migration of the connection
+model. The local lifecycle wrapper is small, mirrors the upstream handle, and
+is deleted by the upgrade.
+
+## 12. Blockers to close before implementation
+
+Table 2 lists what must be settled before the harness is built. The first four
+block the first implementation. The fifth blocks only the end state in which
+mxd deletes its local lifecycle wrapper.
+
+| No. | Blocker                                              | Blocks                     | Close by                                                                                                                         |
+| --- | ---------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Wireframe baseline is undecided                      | First implementation       | Confirming that the harness targets the v0.3.0 pin with the local lifecycle wrapper, as section 8 recommends.                    |
+| 2   | No shared server builder exists                      | First implementation       | Landing a behaviour-preserving refactor that extracts `build_server` from `WireframeBootstrap::run`, with the daemon calling it. |
+| 3   | The custom-harness macro contract is unproven in mxd | First implementation       | Adding `rstest-bdd-harness` as a direct dependency and a passing `tests/rstest-bdd-ui` case for a custom adapter.                |
+| 4   | Parallel in-process servers are unproven             | Suite migration            | A spike that runs two harness scenarios concurrently and asserts isolation.                                                      |
+| 5   | mxd cannot adopt Wireframe v0.4.0 as written         | Upstream lifecycle harness | A separate migration plan that moves per-connection state out of the application factory.                                        |
+
+_Table 2: Blockers for the planned harness, and how each is closed._
+
+### 12.1. Decide the Wireframe baseline
+
+The lifecycle primitive this design wanted exists only in v0.4.0-alpha1. mxd
+pins v0.3.0. Building against v0.3.0 needs a local wrapper; building against
+v0.4.0 needs the migration in section 12.5 first. This document recommends
+v0.3.0, but the choice changes the first pull request and should be confirmed
+before work starts.
+
+### 12.2. Extract the shared server builder
+
+`WireframeBootstrap::run` currently establishes the pool, builds the factory,
+installs the preamble and handshake, binds, prints status lines, and runs, all
+in one function. Nothing returns an unbound server, so the seam in section 8
+cannot be feature-gated onto that shape.
+
+The refactor should land on its own, before any harness code, and the existing
+subprocess suites should pass unchanged across it.
+
+### 12.3. Prove the custom-harness contract
+
+mxd uses only the first-party `TokioHarness` today. The plan depends on four
+properties that no mxd test exercises: a `Default` custom adapter accepted by
+`scenarios!`, a non-unit context delivered through `#[harness_context]`, the
+explicit `DefaultAttributePolicy`, and a runner that stays outside any Tokio
+runtime. A compile-time case in `tests/rstest-bdd-ui` and one trivial runtime
+scenario close this.
+
+### 12.4. Prove parallel isolation
+
+Each scenario owns its listener, database, registries, and runtime thread, but
+some state is process-wide. The handshake connection-context registry is a
+process-wide map keyed by Tokio task identifier. Tokio allocates those
+identifiers from one process-wide counter, so concurrent in-process servers
+should not collide, but that reasoning needs a test. Tracing subscribers and
+metrics recorders are also global.
+
+The spike should start two scenarios with different handshake sub-versions at
+once and assert that each server sees its own client's metadata. It should also
+confirm that shutdown on v0.3.0 completes without reaching the abort path when
+the client has closed.
+
+### 12.5. Plan the Wireframe v0.4.0 migration
+
+This blocker does not stop the first implementation. It stops mxd from replacing
+`RunningMxdServer` with the upstream handle.
+
+The application factory is the obstacle. Section 9.3 describes why it cannot
+run once per server. Moving the session, outbound connection, compatibility
+policies, and peer address to connection setup changes the production
+connection model and the transaction middleware that holds that state. That
+work needs its own issue and ExecPlan; no mxd issue or roadmap item tracks it
+yet. The exact prerelease pin and the two open upstream alpha trackers also
+argue for waiting until v0.4.0 settles.
+
+### 12.6. Accepted constraints
+
+These limit the design but do not block it:
+
+- **One-poll async steps.** Server behavioural steps stay synchronous until
+  `rstest-bdd` issue 820 ships. The driver thread makes that sufficient.
+- **No cleanup variant in `HarnessError`.** Section 7's panic policy stands. An
+  upstream request for a cleanup or teardown variant would let the harness
+  return the error instead.
+- **No raw-byte client.** Malformed-frame and partial-write scenarios stay on
+  the existing raw tests until the follow-up client lands.
+- **No Hotline-capable `WireframeClient`.** mxd keeps its own typed client.
+
+## 13. Recommendation
 
 Implement `MxdWireframeHarness` in `test-util` as a synchronous scenario façade
-over a dedicated Tokio driver thread. Add the smallest feature-gated production
-spawn seam that reuses the real application factory. Reuse
-`wireframe_testing::unused_listener` immediately, and use its codec and
-observability tools where their constraints fit. Propose a generic server-only
-lifecycle and custom client connector upstream.
+over a dedicated Tokio driver thread, against `rstest-bdd` v0.6.0 and the
+current Wireframe v0.3.0 pin. First close blockers 1 to 3 in section 12:
+confirm the baseline, extract the shared unbound server builder, and prove the
+custom-harness macro contract. Then build the driver with a small local
+lifecycle wrapper shaped like the upstream `RunningWireframeServer`, and prove
+parallel isolation before migrating suites.
 
-This removes the slowest and least diagnostic plumbing without pretending that
-the current `WireframePair` speaks Hotline. When the upstream lifecycle API
-matures, mxd can delete its thin local wrapper without redesigning Gherkin
+Reuse `wireframe_testing::unused_listener` immediately, and use its codec and
+observability tools where their constraints fit. Do not use `WireframePair`,
+and do not propose a generic pair upstream on mxd's behalf.
+
+Plan the Wireframe v0.4.0 migration separately. When it lands, mxd swaps the
+local wrapper for `spawn_wireframe_server_on` without redesigning Gherkin
 steps, the driver protocol, or the `rstest-bdd` context contract.
+
+[^1]: `rstest-bdd` issue 820, "Support multi-poll async steps in harness-driven
+    Tokio scenarios": <https://github.com/leynos/rstest-bdd/issues/820>
