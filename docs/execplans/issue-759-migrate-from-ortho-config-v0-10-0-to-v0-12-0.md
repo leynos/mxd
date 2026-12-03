@@ -158,14 +158,14 @@ aggregate limit.
       contracts, and updated the delivery record. Full gates on HEAD `76d7b9a`
       passed with PostgreSQL 546, SQLite 550, and wireframe-only 531, plus the
       unchanged auxiliary suites; the optional `sqlite/json5/yaml` lane passed
-      554. Those counts are the pre-migration baseline plus 9, 9, and 8: two
-      tests came from the first migration round and seven from this repair.
-      Wireframe-only lacks the one `legacy-networking`-gated process scenario,
-      explaining its smaller increase. One PostgreSQL BDD scenario panicked
-      during test-server startup after passing on the same head minutes before;
-      the isolated rerun and the full PostgreSQL lane then passed 546/546,
-      confirming a non-deterministic infrastructure flake rather than a
-      regression.
+      554. Those intermediate counts were the pre-migration baseline plus 9, 9,
+      and 8: two tests came from the first migration round and seven from this
+      repair. Wireframe-only lacks the `legacy-networking`-gated process
+      scenarios, explaining its smaller increase. One PostgreSQL BDD scenario
+      panicked during test-server startup after passing on the same head
+      minutes before; the isolated rerun and the full PostgreSQL lane then
+      passed 546/546, confirming a non-deterministic infrastructure flake
+      rather than a regression.
 - [x] (2026-12-03) Second repair round, after the reassessment: added
       child-process `extends` cases (invalid inherited value and a 65-file
       chain), pinned the literal 64-file limit independently of
@@ -173,7 +173,17 @@ aggregate limit.
       both sibling environment fields with no positional values, corrected the
       sibling test explanation, recorded exact feature-matrix commands and the
       build-time feature graph, explained the test inventory, and revised the
-      file-count tolerance with its rationale.
+      file-count tolerance with its rationale. Moved the sibling test into
+      `src/server/cli_tests/env_conflicts.rs` to keep
+      `src/server/cli_tests.rs` (367 lines) under Whitaker's 400-line module
+      cap. All 11 gates passed on HEAD `ed790a6` with PostgreSQL 549, SQLite
+      554, and wireframe-only 533, and the optional lane passed 558.
+- [x] (2026-12-03) Final inventory reconciliation against the pre-migration
+      baseline: PostgreSQL +12 (2 first migration + 7 first repair + 3 second
+      repair), SQLite +13 (2 + 7 + 4), and wireframe-only +10 (2 + 6 + 2). The
+      differences come from feature gating: the two CLI-contract process cases
+      require `legacy-networking`, and the process-backed create-user test
+      requires `sqlite` and `toml`.
 - [ ] `EP-M4` PR reaches equilibrium and is merged under the maintainer's
       session delegation; release remains with the maintainer.
 
@@ -291,6 +301,13 @@ aggregate limit.
   a future constant change move the tested boundary without failing, even though
   `docs/design.md` promises 64 files. The extra assertion ties the constant to
   the documented number. Date/Author: 2026-12-03, implementation agent.
+- D12. Decision: move the sibling environment test from
+  `src/server/cli_tests.rs` into `src/server/cli_tests/env_conflicts.rs`.
+  Rationale: the second repair pushed the `tests` module file to 403 lines,
+  which Whitaker's `module-max-lines` rule rejects. The moved test shares the
+  environment-key boundary with the conflict test, so the destination is
+  cohesive; the two files are now 367 and 81 lines. Date/Author: 2026-12-03,
+  implementation agent.
 
 ## Outcomes & retrospective
 
@@ -661,32 +678,56 @@ docs/v0-11-0-migration-guide.md b19d19d05c644829585e5e78f7972d7d68487ff355016958
 docs/v0-12-0-migration-guide.md 1df1d8a62835f0208af65ea88121fb4c6a8a2c174bfe1e8a679077a9d77447e1
 ```
 
-Post-migration dependency, feature, and generated-output evidence (repaired
-candidate, base `322c45e`):
+Post-migration dependency, feature, and generated-output evidence (code tree at
+`ed790a6`, base `322c45e`; the commit after `ed790a6` changes only this
+ExecPlan and passes the documentation gates):
 
 ```plaintext
-cargo metadata --locked: PASS
-cargo tree -i ortho_config@0.12.0: cli-defs -> mxd; mxd build-dependency
-cargo tree -i ortho_config@0.9.0 (postgres lane):
+cargo metadata --locked --format-version 1: PASS
+cargo tree -i ortho_config@0.12.0 --locked:
+  cli-defs -> mxd; mxd build-dependency
+cargo tree -i ortho_config@0.9.0 --locked \
+  --no-default-features --features "postgres legacy-networking":
   pg-embed-setup-unpriv 0.7.0 -> test-util [dev-dependencies]
 Cargo.lock base..head diff: only ortho_config, ortho_config_macros,
-  and ortho_l10n version resolution
-cli-defs cargo check: default, --no-default-features, toml, json5,
-  yaml, and --all-features all PASS
-optional lane sqlite+json5+yaml: 554 passed, 0 skipped
-focused repair tests: 13 passed (extends, env conflict, process scenarios)
+  and ortho_l10n version resolution (9 insertions, 9 deletions)
+
+cargo check --locked -p cli-defs: PASS
+cargo check --locked -p cli-defs --no-default-features: PASS
+cargo check --locked -p cli-defs --no-default-features --features toml: PASS
+cargo check --locked -p cli-defs --no-default-features --features json5: PASS
+cargo check --locked -p cli-defs --no-default-features --features yaml: PASS
+cargo check --locked -p cli-defs --all-features: PASS
+
+cargo nextest run --locked --features "sqlite test-support json5 yaml":
+  558 passed, 0 skipped
+
+cargo tree -e features -i cli-defs \
+  --features "sqlite test-support json5 yaml":
+  cli-defs features default, json5, toml, yaml; [build-dependencies]
+  cli-defs feature default
+cargo tree -e features -i ortho_config \
+  --features "sqlite test-support json5 yaml":
+  ortho_config features default, json5, toml, yaml
+cargo tree -e build -p mxd --features "sqlite test-support":
+  cli-defs is a build-dependency
+
 generated mxd.1 base vs head: identical
   SHA-256 4acf0c3659c9a96d4672fb10b82d3e70c4c4b90d37e575925b279ddd36a4b036
   1070 bytes
 ```
 
-Full gate sequence on HEAD `76d7b9a`. The PostgreSQL lane was re-run after one
-non-deterministic test-server startup panic (see `Surprises & discoveries`):
+The build-dependency edge resolves `cli-defs` with its default `toml` feature.
+The build script only renders the man page from the Clap command definition, so
+it does not consume runtime format parsing; the runtime dependency resolves
+`default`, `toml`, `json5`, and `yaml` when those features are enabled.
+
+Full gate sequence on HEAD `ed790a6`, all eleven gates green:
 
 ```plaintext
 check-fmt PASS; check-locked PASS; typecheck PASS; lint PASS
 test PASS:
-  PostgreSQL 546 passed; SQLite 550 passed; wireframe-only 531 passed
+  PostgreSQL 549 passed; SQLite 554 passed; wireframe-only 533 passed
   rstest-bdd UI 3; verification 69 passed / 1 skipped; fuzz 8
   concurrency 7 passed + 7 doctests; members 28
   documentation doctests 18 passed / 6 ignored
@@ -694,6 +735,10 @@ markdownlint PASS (78 files); nixie PASS
 workflow contracts 290 passed; spelling gate 14 passed
 codescene boundary 89 passed; dependabot policy 21 passed
 ```
+
+An earlier PostgreSQL-lane run on `76d7b9a` hit one non-deterministic
+test-server startup panic; the isolated rerun and the full lane then passed
+546/546 (see `Surprises & discoveries`).
 
 ## Interfaces and dependencies
 
