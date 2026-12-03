@@ -130,9 +130,15 @@ aggregate limit.
       provenance document, and updated both documentation indexes.
       `make check-fmt`, `make markdownlint`, and `make nixie` pass, and the
       imported files remain byte-identical after the gates.
-- [ ] `EP-M2` Align dependency requirements and lockfile; compile and test every
-      supported feature lane; migration-guide applicability recorded; regression
-      tests added; full gates pass; CodeRabbit review cleared.
+- [x] (2026-12-03) `EP-M2` raised both direct requirements to 0.12.0 and
+      updated the lockfile. All 11 gates passed: PostgreSQL 539, SQLite 543,
+      wireframe-only 525 (each exactly the baseline plus the two new tests),
+      plus the unchanged auxiliary suites; lint and typecheck clean in all
+      feature lanes. The first `make test` attempt hit a transient embedded
+      PostgreSQL bootstrap failure while other agents ran database lanes; the
+      permitted single retry passed every suite. The optional
+      `sqlite/json5/yaml` lane passed 547 tests locally. CodeRabbit's one minor
+      finding on this plan was fixed.
 - [ ] `EP-M3` Update live design, repository-layout, and index documentation;
       final gates pass; draft PR opened; CodeRabbit review cleared.
 - [ ] `EP-M4` PR reaches equilibrium and is merged.
@@ -394,13 +400,12 @@ Acceptance: `sha256sum` matches all three hashes; `make check-fmt`,
 ### `EP-M2` Align dependencies and adapt callers
 
 Change `ortho_config = "0.10.0"` to `"0.12.0"` in `Cargo.toml` and
-`cli-defs/Cargo.toml`. Run a targeted
-`cargo update -p ortho_config -p ortho_config_macros -p ortho_l10n --precise`
-sequence (or let the resolver select 0.12.0 for the direct requirements) and
-inspect the lockfile. Compile the workspace in every feature lane. Fix any
-source break caused by the migration guides. Record the applicability matrix
-below. Add regression tests only where an existing contract lacks coverage of a
-changed v0.12.0 behaviour.
+`cli-defs/Cargo.toml`, then run `cargo update -p ortho_config@0.10.0`; the
+resolver updates `ortho_config_macros` and `ortho_l10n` with it. Inspect the
+lockfile. Compile the workspace in every feature lane. Fix any source break
+caused by the migration guides. Record the applicability matrix below. Add
+regression tests only where an existing contract lacks coverage of a changed
+v0.12.0 behaviour.
 
 Acceptance: `cargo metadata` shows 0.12.0 for direct requirements;
 `cargo tree -i ortho_config@0.9.0` shows only `pg-embed-setup-unpriv 0.7.0`;

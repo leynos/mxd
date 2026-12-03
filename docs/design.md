@@ -923,7 +923,7 @@ recorded by [ADR-0004](adrs/adr-0004-amend-adr-0002-status-summary.md).
 The shared CLI types live in `cli-defs/src/lib.rs`. Runtime binaries and the
 root `build.rs` use that crate, so the generated `mxd` man page and runtime
 arguments come from the same definitions. `AppConfig` and `CreateUserArgs`
-derive OrthoConfig with the `MXD_` prefix. OrthoConfig v0.10.0 is resolved from
+derive OrthoConfig with the `MXD_` prefix. OrthoConfig v0.12.0 is resolved from
 crates.io, and the workspace keeps its default features enabled.
 
 The configuration order is built-in defaults, discovered files, environment,
@@ -936,10 +936,12 @@ With the default TOML feature, OrthoConfig discovers `.mxd.toml` files
 according to its standard discovery rules. `MXD_CONFIG_PATH` or the generated
 `--config-path PATH` option selects a specific file. The derive opts into
 `explicit_mode = "required_exclusive"`: a selected file must load and does not
-fall through to automatic discovery, while absent optional discovery candidates
-are allowed. Missing, unreadable, and malformed selected files fail
-configuration loading and remain distinguishable in source-injected tests and
-process-level checks of exit status and stderr.
+fall through to automatic discovery, even when a valid automatic candidate
+exists, while absent optional discovery candidates are allowed. Missing,
+unreadable, and malformed selected files fail configuration loading and remain
+distinguishable in source-injected tests and process-level checks of exit
+status and stderr. Malformed JSON5 and YAML selections are file errors, like
+malformed TOML.
 
 Global configuration uses the field names directly, such as `bind` and
 `database`. Subcommand values are nested under the command namespace; for
