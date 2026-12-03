@@ -342,42 +342,6 @@ fn subcommand_merge_preserves_file_environment_and_cli_precedence() -> Result<()
     Ok(())
 }
 
-/// Sibling environment variables under one subcommand namespace coexist.
-///
-/// The selected-subcommand provider strips `MXD_CMDS_CREATE_USER_` and then
-/// reads these as two flat sibling fields, so the injected loader must retain
-/// both rather than letting one replace the other. Double-underscore nested
-/// merging is covered by `scalar_and_object_environment_keys_conflict`, and
-/// the process-backed provider is covered by
-/// `environment_siblings_create_a_user_without_cli_values`.
-#[rstest]
-fn subcommand_environment_siblings_merge_together() -> Result<()> {
-    let root = TempDir::new().context("create isolated config root")?;
-    let discovery = discovery_environment(&root);
-    let files = SubcommandFileContext::new(root.path(), &discovery);
-    let environment = Arc::new(
-        MapEnv::new()
-            .with_var("MXD_CMDS_CREATE_USER_USERNAME", "environment-user")
-            .with_var("MXD_CMDS_CREATE_USER_PASSWORD", "environment-password"),
-    );
-    let merged = load_and_merge_subcommand_for_with_sources_at::<CreateUserArgs>(
-        &CreateUserArgs::default(),
-        files,
-        environment,
-    )?;
-    ensure_equal!(
-        merged.username.as_deref(),
-        Some("environment-user"),
-        "sibling environment username",
-    )?;
-    ensure_equal!(
-        merged.password.as_deref(),
-        Some("environment-password"),
-        "sibling environment password",
-    )?;
-    Ok(())
-}
-
 #[cfg(feature = "toml")]
 #[path = "cli_tests/extends.rs"]
 mod extends;
