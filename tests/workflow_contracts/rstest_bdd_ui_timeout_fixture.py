@@ -243,6 +243,14 @@ def end_to_end_workspace(root: pathlib.Path, with_ceiling: bool) -> pathlib.Path
         encoding="utf-8",
     )
     member(root / UI_PACKAGE, UI_PACKAGE)
+    # The Make target warms the `ui` test target before it runs nextest, so the
+    # fixture supplies one. It holds no test, so nextest has nothing extra to
+    # run and the timing contracts read only the sleeping member's outcome.
+    (root / UI_PACKAGE / "tests").mkdir(exist_ok=True)
+    (root / UI_PACKAGE / "tests" / "ui.rs").write_text(
+        "//! Warm-up target the Make target builds before nextest runs.\n",
+        encoding="utf-8",
+    )
     (root / ".config").mkdir(exist_ok=True)
     if with_ceiling:
         profile_period, profile_ceiling = TIGHT_PROFILE_PERIOD, TIGHT_PROFILE_GLOBAL

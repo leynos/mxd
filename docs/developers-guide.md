@@ -410,6 +410,21 @@ profile raises the run-wide `global-timeout` to 30 minutes.
 `NEXTEST_PROFILE=rstest-bdd-ui`, because `global-timeout` is not one of the
 settings a per-package override can replace.
 
+The trybuild fixture dependency tree is not paid for inside any timed test or
+kill timer. `make prepare-nested-builds` (target `prepare-rstest-bdd-ui`) runs
+the `ui` test once, serially, with no wall-clock cap: on a host whose shared
+compile pool is saturated, the wait for a compile slot can outlast any fixed
+allowance, which cancels a whole run with no test executed when the build runs
+as a nextest setup script with `terminate-after`. The CI job ceiling bounds it
+instead, and a failing warm-up fails with its own error.
+`make test-rstest-bdd-ui` depends on the target and sets
+`NESTED_BUILDS_PREPARED`. A direct or coverage `cargo nextest run` of the
+package runs the `warm-rstest-bdd-ui` setup script, which delegates to the same
+target with `NESTED_WARMUP_INHERIT=1` (so the warm-up builds under exactly the
+caller's `RUSTFLAGS`) and carries no `terminate-after`. Such a run still pays
+for the delegated warm-up inside the run-wide `global-timeout`; that is the
+remaining limit, and `make test-rstest-bdd-ui` is not exposed to it.
+
 `tests/workflow_contracts/test_rstest_bdd_ui_gate.py` pins those three parts
 together. It runs the Make target for real, with `CARGO=<stub>` standing in for
 Cargo, and reads the profile from the environment of the process the recipe

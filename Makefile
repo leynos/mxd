@@ -1,4 +1,4 @@
-.PHONY: help all clean build release fetch test test-doc test-postgres test-sqlite test-wireframe-only test-verification test-fuzz-harness test-rstest-bdd-ui test-rstest-bdd-ui-timeouts validator-sqlite-server validator-postgres-server test-validator-sqlite test-validator-postgres lint lint-postgres lint-sqlite lint-wireframe-only typecheck typecheck-postgres typecheck-sqlite typecheck-wireframe-only fmt check-fmt markdownlint nixie audit rust-audit corpus sqlite postgres sqlite-release postgres-release tlc tlc-handshake spelling test-codescene-boundary test-spelling-gate test-workflow-contracts check-locked test-dependabot-policy test-concurrency test-members check-loom test-loom test-loom-runner warm-postgres interrogate install-kani kani
+.PHONY: help all clean build release fetch test test-doc test-postgres test-sqlite test-wireframe-only test-verification test-fuzz-harness test-rstest-bdd-ui test-rstest-bdd-ui-timeouts validator-sqlite-server validator-postgres-server test-validator-sqlite test-validator-postgres lint lint-postgres lint-sqlite lint-wireframe-only typecheck typecheck-postgres typecheck-sqlite typecheck-wireframe-only fmt check-fmt markdownlint nixie audit rust-audit corpus sqlite postgres sqlite-release postgres-release tlc tlc-handshake spelling test-codescene-boundary test-spelling-gate test-workflow-contracts check-locked test-dependabot-policy test-concurrency test-members check-loom test-loom test-loom-runner warm-postgres prepare-nested-builds prepare-rstest-bdd-ui interrogate install-kani kani
 
 export PATH := $(HOME)/.cargo/bin:$(HOME)/.local/bin:$(HOME)/.bun/bin:$(PATH)
 
@@ -345,11 +345,29 @@ test-sqlite: ## Run tests with the sqlite backend
 test-wireframe-only: ## Run tests with legacy networking disabled
 	RSTEST_TIMEOUT=$(RSTEST_TIMEOUT) $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) $(WIREFRAME_ONLY_FEATURES)
 
-test-rstest-bdd-ui: ## Run compile-time rstest-bdd scenario tests
+# Pay for the nested build the trybuild test starts, with no wall-clock cap, so
+# the timed test finds the fixture dependency tree built (see
+# `.config/nextest.toml`). `make test-rstest-bdd-ui` adds the gate's flags to
+# any inherited `RUSTFLAGS`; the nextest setup script that delegates here for a
+# direct or coverage run passes `NESTED_WARMUP_INHERIT=1`, so the warm-up builds
+# under exactly the flags the caller's nextest run will use (the environment is
+# left untouched, so an unset `RUSTFLAGS` stays unset and `.cargo/config.toml`
+# applies). A failing warm-up fails with its own error.
+WARMUP_ENV = $(if $(NESTED_WARMUP_INHERIT),,$(GATE_RUSTFLAGS) )
+
+prepare-rstest-bdd-ui: | fetch ## Warm the nested trybuild build the rstest-bdd UI test starts
+	$(WARMUP_ENV)$(CARGO) test --offline --locked -p rstest-bdd-ui-tests --test ui -- --test-threads=1
+
+prepare-nested-builds: prepare-rstest-bdd-ui ## Warm every nested build the tests start
+
+# The gate always warms under its own flags, whatever the caller's environment
+# says: only the delegated setup script may inherit the caller's.
+test-rstest-bdd-ui: override NESTED_WARMUP_INHERIT :=
+test-rstest-bdd-ui: prepare-nested-builds ## Run compile-time rstest-bdd scenario tests
 	# The `rstest-bdd-ui` profile raises the run-wide timeout, which an
 	# override cannot do. See "Compile-time scenario contracts" in the
 	# developers' guide.
-	NEXTEST_PROFILE=rstest-bdd-ui $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) -p rstest-bdd-ui-tests
+	NESTED_BUILDS_PREPARED=1 NEXTEST_PROFILE=rstest-bdd-ui $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) -p rstest-bdd-ui-tests
 
 test-rstest-bdd-ui-timeouts: ## Prove nextest enforces the UI gate's time budget
 	# Unlike `test-workflow-contracts`, this target never skips: it exists to
