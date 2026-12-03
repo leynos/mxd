@@ -29,6 +29,7 @@ rstest-bdd-harness-tokio = "0.6.0"
 name = "mxd"
 version = "0.1.0"
 edition = "2024"
+publish = false
 
 [[bin]]
 name = "mxd"
