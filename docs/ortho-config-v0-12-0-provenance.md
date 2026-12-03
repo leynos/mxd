@@ -75,6 +75,14 @@ following anchor mapping to the OrthoConfig user's guide instead.
 | `#use-one-environment-and-inject-the-working-directory`    | [Use one environment and inject the working directory](ortho-config-users-guide.md#use-one-environment-and-inject-the-working-directory)       |
 | `#validate-skill-manifests-against-commands`               | [Validate skill manifests against commands](ortho-config-users-guide.md#validate-skill-manifests-against-commands)                             |
 
+To keep local navigation working without altering the imported bytes, the
+repository provides landing pages at the upstream-relative migration-guide
+paths: `v0-9-0-migration-guide.md`, `v0-10-0-migration-guide.md`,
+`v0-11-0-migration-guide.md`, and `v0-12-0-migration-guide.md`. Each links to
+the corresponding `ortho-config-*` copy. Links to `users-guide.md` land on
+mxd's own user guide, which carries an OrthoConfig reference section with a
+bridge for the discovery example.
+
 The v0.11.0 guide's cross-reference to
 `v0-12-0-migration-guide.md#4-review-windows-path-shapes-on-an-injected-working-directory`
 maps to

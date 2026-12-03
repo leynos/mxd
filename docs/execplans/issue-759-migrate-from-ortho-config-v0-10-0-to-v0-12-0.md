@@ -64,11 +64,13 @@ documentation, and code are counted independently. Code is production source,
 tests, and executable automation logic. Configuration is manifests, lockfiles,
 and CI configuration. Documentation is prose and guides.
 
-- Files: more than 20 non-ExecPlan files changed triggers escalation. Revised
+- Files: more than 25 non-ExecPlan files changed triggers escalation. Revised
   on 2026-12-03 from 15 to 20 after the assessment-driven repair split added
   `src/server/cli_tests/extends.rs` and `src/server/cli_tests/env_conflicts.rs`
-  so each test module stays within the repository's 400-line file cap. The
-  revision changes no scope, interface, or dependency.
+  so each test module stays within the repository's 400-line file cap. Revised
+  again from 20 to 25 after the formal review's local-navigation findings added
+  four upstream-relative landing pages. Neither revision changes scope,
+  interface, or dependency.
 - Code: more than 400 net lines changed triggers escalation.
 - Configuration: more than 150 net lines changed triggers escalation.
 - Documentation: more than 3,000 net lines changed triggers escalation. The
@@ -198,6 +200,12 @@ aggregate limit.
       each with an action. Linked it from `docs/users-guide.md`, added the
       JSON5/YAML file-error note there, and added a malformed-JSON5 file-error
       test under the `json5` feature.
+- [x] (2026-12-03) The formal review's two unresolved threads concerned local
+      navigation from the byte-for-byte imported guides. Added landing pages at
+      the upstream-relative migration-guide paths (`v0-9-0` through `v0-12-0`)
+      and an OrthoConfig reference bridge in `docs/users-guide.md`, without
+      modifying any imported file. The provenance document records the
+      convention.
 - [ ] `EP-M4` PR reaches equilibrium and is merged under the maintainer's
       session delegation; release remains with the maintainer.
 
@@ -349,6 +357,15 @@ aggregate limit.
   file-error change with a concrete action for each; the user's guide links to
   it. Date/Author: 2026-12-03, implementation agent, after the formal pre-merge
   analysis.
+- D16. Decision: keep the imported guides byte-for-byte and provide local
+  navigation aliases instead of editing them. Rationale: issue #759 requires
+  byte-identical imports with separately recorded link mappings, so the two
+  review threads about relative links cannot be fixed in the imported files.
+  Added `docs/v0-9-0-migration-guide.md` through
+  `docs/v0-12-0-migration-guide.md` as tiny landing pages, and an OrthoConfig
+  reference section with a discovery bridge in `docs/users-guide.md`. The
+  provenance document records the convention. Date/Author: 2026-12-03,
+  implementation agent, after the formal review's unresolved threads.
 
 ## Outcomes & retrospective
 

@@ -160,6 +160,19 @@ path attached, like malformed TOML. The
 [mxd v0.2.0 change guide](mxd-v0-2-0-change-guide.md#orthoconfig-v0120-compatibility-changes)
 records the upgrade actions for these changes.
 
+### OrthoConfig reference
+
+The [OrthoConfig user's guide](ortho-config-users-guide.md) documents the
+library's embedding, localization, and testing APIs. Imported relative links
+from the upstream guides land here; use the provenance documents for the
+authoritative mapping.
+
+#### Resolve discovery and merging without process state
+
+See
+[resolve discovery and merging without process state](ortho-config-users-guide.md#resolve-discovery-and-merging-without-process-state)
+in the OrthoConfig user's guide for the injected-source pattern.
+
 ## File metadata baseline
 
 Roadmap item 3.1.1 is an internal schema milestone rather than a new protocol
