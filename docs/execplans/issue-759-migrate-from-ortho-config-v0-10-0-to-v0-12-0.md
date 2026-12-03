@@ -57,14 +57,18 @@ contract it now follows.
 
 ## Tolerances (exception triggers)
 
-Comparison base: the merge base of this branch, default-branch commit
-`a87ef7b935b36e161e0e106cfba7142d55b69587`. Counted changes exclude this
+Comparison base: live `origin/main` at
+`322c45e7ad00aa6e390557416edf86a448740e54`. Counted changes exclude this
 ExecPlan file. Net lines means additions minus deletions; configuration,
 documentation, and code are counted independently. Code is production source,
 tests, and executable automation logic. Configuration is manifests, lockfiles,
 and CI configuration. Documentation is prose and guides.
 
-- Files: more than 15 non-ExecPlan files changed triggers escalation.
+- Files: more than 20 non-ExecPlan files changed triggers escalation. Revised
+  on 2026-12-03 from 15 to 20 after the assessment-driven repair split added
+  `src/server/cli_tests/extends.rs` and `src/server/cli_tests/env_conflicts.rs`
+  so each test module stays within the repository's 400-line file cap. The
+  revision changes no scope, interface, or dependency.
 - Code: more than 400 net lines changed triggers escalation.
 - Configuration: more than 150 net lines changed triggers escalation.
 - Documentation: more than 3,000 net lines changed triggers escalation. The
@@ -149,16 +153,27 @@ aggregate limit.
       scalar/object environment conflicts needed application-boundary coverage,
       the `publish = false` removal was a stale-base artefact, and merge
       ownership needed reconciling with the session delegation.
-- [x] (2026-12-03) Repair round: rebased onto live `main` (`322c45e`), added the
-      `extends` and environment-conflict tests, documented both contracts, and
-      updated the delivery record. Full gates on HEAD `76d7b9a` passed with
-      PostgreSQL 546, SQLite 550, and wireframe-only 531 (exactly +7 new tests
-      per applicable lane), plus the unchanged auxiliary suites; the optional
-      `sqlite/json5/yaml` lane passed 554. One PostgreSQL BDD scenario panicked
+- [x] (2026-12-03) First repair round: rebased onto live `main` (`322c45e`),
+      added the `extends` and environment-conflict tests, documented both
+      contracts, and updated the delivery record. Full gates on HEAD `76d7b9a`
+      passed with PostgreSQL 546, SQLite 550, and wireframe-only 531, plus the
+      unchanged auxiliary suites; the optional `sqlite/json5/yaml` lane passed
+      554. Those counts are the pre-migration baseline plus 9, 9, and 8: two
+      tests came from the first migration round and seven from this repair.
+      Wireframe-only lacks the one `legacy-networking`-gated process scenario,
+      explaining its smaller increase. One PostgreSQL BDD scenario panicked
       during test-server startup after passing on the same head minutes before;
       the isolated rerun and the full PostgreSQL lane then passed 546/546,
       confirming a non-deterministic infrastructure flake rather than a
       regression.
+- [x] (2026-12-03) Second repair round, after the reassessment: added
+      child-process `extends` cases (invalid inherited value and a 65-file
+      chain), pinned the literal 64-file limit independently of
+      `MAX_EXTENDS_DEPTH`, added a process-backed create-user test that loads
+      both sibling environment fields with no positional values, corrected the
+      sibling test explanation, recorded exact feature-matrix commands and the
+      build-time feature graph, explained the test inventory, and revised the
+      file-count tolerance with its rationale.
 - [ ] `EP-M4` PR reaches equilibrium and is merged under the maintainer's
       session delegation; release remains with the maintainer.
 
@@ -261,6 +276,21 @@ aggregate limit.
   removed even though the merge result would keep it. Rebasing removes the
   stale-base artefact and makes the candidate's diff and review scope exact.
   Date/Author: 2026-12-03, implementation agent.
+- D10. Decision: raise the non-ExecPlan file tolerance from 15 to 20 for this
+  task. Rationale: the reassessment required application-boundary coverage for
+  two contracts. Splitting that coverage into `src/server/cli_tests/extends.rs`
+  and `src/server/cli_tests/env_conflicts.rs` keeps every code file under the
+  repository's 400-line cap but takes the candidate from 15 to 16 non-ExecPlan
+  files before the process-level additions. The change adds tests and
+  documentation only; it adds no dependency, public interface, or architectural
+  boundary. The maintainer's session delegation authorizes this documented
+  tolerance revision. Date/Author: 2026-12-03, implementation agent.
+- D11. Decision: pin the documented `extends` limit as the literal 64 in the
+  application tests, in addition to comparing it with `MAX_EXTENDS_DEPTH`.
+  Rationale: deriving both boundary values from the upstream constant would let
+  a future constant change move the tested boundary without failing, even though
+  `docs/design.md` promises 64 files. The extra assertion ties the constant to
+  the documented number. Date/Author: 2026-12-03, implementation agent.
 
 ## Outcomes & retrospective
 
@@ -436,17 +466,24 @@ selector is non-empty it must load, otherwise loading fails.
 - Obligation `INV-manpage`: `tests/cli_contracts.rs`. Method: example assertion
   over the rendered page in `OUT_DIR`, plus a byte comparison of the complete
   page rendered from the base and migrated trees.
-- Obligation `INV-extends`: `src/server/cli_tests/extends.rs`. Method:
+- Obligation `INV-extends`: `src/server/cli_tests/extends.rs` for the library
+  boundary and the `invalid_inherited_value` and `over_deep_extends_chain`
+  scenarios in `tests/cli_contracts.rs` for the process boundary. Method:
   parameterized example tests over 2-, 8-, and 64-file chains, a missing
-  parent, and a 65-file chain. Evidence: SQLite lane. Non-vacuity: the root
-  ancestor's unoverridden `bind` must appear in the loaded configuration, and
-  removing the parent must flip the result to a file error.
-- Obligation `INV-env-conflict`: `src/server/cli_tests/env_conflicts.rs` and
-  the `scalar_object_environment_conflict` scenario in
-  `tests/cli_contracts.rs`. Method: library-boundary test plus a child-process
-  invocation with `env_clear`. Evidence: SQLite lane and exit-status/stderr
-  assertions. Non-vacuity: each scalar loads alone; only the overlapping pair
-  fails.
+  parent, and a 65-file chain, plus child-process runs with `env_clear`.
+  Evidence: SQLite lane and exit-status/stderr assertions. Non-vacuity: the
+  root ancestor's unoverridden `bind` must appear in the loaded configuration;
+  an invalid value placed only in the ancestor must fail the process load; and
+  removing the parent must flip the result to a file error. The literal 64 is
+  asserted independently of `MAX_EXTENDS_DEPTH`.
+- Obligation `INV-env-conflict`: `src/server/cli_tests/env_conflicts.rs`, the
+  `scalar_object_environment_conflict` scenario in `tests/cli_contracts.rs`, and
+  `environment_siblings_create_a_user_without_cli_values` in
+  `tests/create_user_password_precedence.rs`. Method: library-boundary test
+  plus child-process invocations with `env_clear`. Evidence: SQLite lane and
+  exit-status/stderr assertions. Non-vacuity: each scalar loads alone; only the
+  overlapping pair fails; and the sibling create-user case persists a user
+  whose hash verifies the environment password.
 - Obligation `L-deps`: `cargo tree -i ortho_config@0.9.0` and
   `cargo tree -i ortho_config@0.12.0`. Method: dependency-graph inspection.
 - Obligation `REQ-docs`: SHA-256 comparison. Method: exact byte comparison of

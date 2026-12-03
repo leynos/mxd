@@ -26,8 +26,8 @@ const CLI_PASSWORD: &str = "command-line-password";
 const USERNAME: &str = "credential-precedence-user";
 const PASSWORD_ENV: &str = "MXD_CMDS_CREATE_USER_PASSWORD";
 
-/// Write a home-scoped `.mxd.toml` carrying the file password.
-fn write_config(root: &TempDir) -> Result<()> {
+/// Create the home and XDG directories confined under `root`.
+fn create_discovery_dirs(root: &TempDir) -> Result<()> {
     let directory = Dir::open_ambient_dir(root.path(), ambient_authority())
         .context("open isolated credential fixture")?;
     for name in ["home", "xdg-home", "xdg-dirs"] {
@@ -35,6 +35,14 @@ fn write_config(root: &TempDir) -> Result<()> {
             .create_dir(name)
             .with_context(|| format!("create isolated {name} directory"))?;
     }
+    Ok(())
+}
+
+/// Write a home-scoped `.mxd.toml` carrying the file password.
+fn write_config(root: &TempDir) -> Result<()> {
+    create_discovery_dirs(root)?;
+    let directory = Dir::open_ambient_dir(root.path(), ambient_authority())
+        .context("open isolated credential fixture")?;
     directory
         .write(
             ".mxd.toml",
@@ -74,6 +82,57 @@ fn verify_lower_priority_credentials(root: &TempDir) -> Result<()> {
     anyhow::ensure!(
         from_environment.password.as_deref() == Some(ENV_PASSWORD),
         "environment must override the file password"
+    );
+    Ok(())
+}
+
+/// Both subcommand fields load from sibling environment variables in a child
+/// process, with no positional values.
+///
+/// This exercises the process-backed subcommand provider, which differs from
+/// the injected test provider: the username and password must both survive
+/// under the `MXD_CMDS_CREATE_USER_` namespace for the user to be created.
+#[rstest]
+#[tokio::test]
+async fn environment_siblings_create_a_user_without_cli_values() -> Result<()> {
+    let root = TempDir::new().context("create isolated credential fixture")?;
+    create_discovery_dirs(&root)?;
+
+    let database_path = root.path().join("siblings.db");
+    let database = database_path
+        .to_str()
+        .context("database path must be UTF-8")?;
+    let output = Command::new(env!("CARGO_BIN_EXE_mxd-wireframe-server"))
+        .env_clear()
+        .env("HOME", root.path().join("home"))
+        .env("XDG_CONFIG_HOME", root.path().join("xdg-home"))
+        .env("XDG_CONFIG_DIRS", root.path().join("xdg-dirs"))
+        .env("MXD_CMDS_CREATE_USER_USERNAME", USERNAME)
+        .env("MXD_CMDS_CREATE_USER_PASSWORD", ENV_PASSWORD)
+        .current_dir(root.path())
+        .args(["--database", database, "create-user"])
+        .output()
+        .context("run create-user from environment siblings")?;
+    anyhow::ensure!(
+        output.status.success(),
+        "create-user from environment failed with {}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let mut connection = DbConnection::establish(database)
+        .await
+        .context("open disposable siblings database")?;
+    let user = get_user_by_name(&mut connection, USERNAME)
+        .await?
+        .ok_or_else(|| anyhow!("environment-created user was not persisted"))?;
+    let hash = PasswordHash::new(&user.password)
+        .map_err(|error| anyhow!("parse persisted Argon2 hash: {error}"))?;
+    anyhow::ensure!(
+        Argon2::default()
+            .verify_password(ENV_PASSWORD.as_bytes(), &hash)
+            .is_ok(),
+        "the stored hash must verify the environment password"
     );
     Ok(())
 }

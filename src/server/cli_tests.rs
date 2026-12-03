@@ -344,9 +344,12 @@ fn subcommand_merge_preserves_file_environment_and_cli_precedence() -> Result<()
 
 /// Sibling environment variables under one subcommand namespace coexist.
 ///
-/// v0.12.0 deep-merges nested environment keys. Both variables land in the
-/// same `cmds.create-user` object, so replacing rather than merging them
-/// would leave one field unset.
+/// The selected-subcommand provider strips `MXD_CMDS_CREATE_USER_` and then
+/// reads these as two flat sibling fields, so the injected loader must retain
+/// both rather than letting one replace the other. Double-underscore nested
+/// merging is covered by `scalar_and_object_environment_keys_conflict`, and
+/// the process-backed provider is covered by
+/// `environment_siblings_create_a_user_without_cli_values`.
 #[rstest]
 fn subcommand_environment_siblings_merge_together() -> Result<()> {
     let root = TempDir::new().context("create isolated config root")?;

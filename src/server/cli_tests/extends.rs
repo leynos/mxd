@@ -1,9 +1,10 @@
 //! Configuration inheritance through the `extends` key.
 //!
 //! `OrthoConfig` v0.12.0 resolves an `extends` chain iteratively and bounds it
-//! to [`MAX_EXTENDS_DEPTH`] files. These cases drive the application's derived
-//! loader, so they prove the behaviour survives discovery and the mxd adapter
-//! rather than only `OrthoConfig`'s file module.
+//! to 64 files. These cases drive the application's derived loader, so they
+//! prove the behaviour survives discovery and the mxd adapter rather than only
+//! `OrthoConfig`'s file module. The child-process counterpart lives in
+//! `tests/cli_contracts.rs`.
 
 use std::{fmt::Write as _, path::PathBuf};
 
@@ -13,6 +14,10 @@ use rstest::rstest;
 use tempfile::TempDir;
 
 use super::{discovery_environment, load_config, select_file, write_config};
+
+/// The limit the operation contract documents, independent of the upstream
+/// constant so a change to that constant cannot silently move the boundary.
+const DOCUMENTED_MAX_EXTENDS_DEPTH: usize = 64;
 
 /// Write a `depth`-file chain and return the entry file's path.
 ///
@@ -49,11 +54,20 @@ fn load_chain(
     load_config(["mxd"], select_file(discovery_environment(root), path))
 }
 
+/// The upstream constant still names the documented limit.
+#[rstest]
+fn documented_limit_matches_the_upstream_constant() {
+    assert_eq!(
+        MAX_EXTENDS_DEPTH, DOCUMENTED_MAX_EXTENDS_DEPTH,
+        "the documented extends limit and MAX_EXTENDS_DEPTH must agree"
+    );
+}
+
 /// Chains up to the limit load with the leaf winning and ancestors visible.
 #[rstest]
 #[case(2)]
 #[case(8)]
-#[case(MAX_EXTENDS_DEPTH)]
+#[case(DOCUMENTED_MAX_EXTENDS_DEPTH)]
 fn chains_up_to_the_limit_layer_ancestor_values(#[case] depth: usize) -> Result<()> {
     let root = TempDir::new().context("create isolated config root")?;
     let path = write_chain(&root, depth)?;
@@ -92,14 +106,14 @@ fn missing_extends_parent_fails_the_load() -> Result<()> {
 #[rstest]
 fn chain_beyond_the_limit_is_refused() -> Result<()> {
     let root = TempDir::new().context("create isolated config root")?;
-    let path = write_chain(&root, MAX_EXTENDS_DEPTH + 1)?;
+    let path = write_chain(&root, DOCUMENTED_MAX_EXTENDS_DEPTH + 1)?;
     let error = load_chain(&root, &path).expect_err("an over-deep chain must fail");
     let OrthoError::ExtendsDepthExceeded { limit, chain } = error.as_ref() else {
         return Err(anyhow!("expected ExtendsDepthExceeded, received {error}"));
     };
     anyhow::ensure!(
-        *limit == MAX_EXTENDS_DEPTH,
-        "expected the documented limit {MAX_EXTENDS_DEPTH}, received {limit}"
+        *limit == DOCUMENTED_MAX_EXTENDS_DEPTH,
+        "expected the documented limit {DOCUMENTED_MAX_EXTENDS_DEPTH}, received {limit}"
     );
     anyhow::ensure!(
         chain.contains("link_0.toml"),
