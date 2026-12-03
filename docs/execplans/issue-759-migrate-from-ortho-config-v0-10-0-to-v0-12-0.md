@@ -137,8 +137,9 @@ aggregate limit.
       feature lanes. The first `make test` attempt hit a transient embedded
       PostgreSQL bootstrap failure while other agents ran database lanes; the
       permitted single retry passed every suite. The optional
-      `sqlite/json5/yaml` lane passed 547 tests locally. CodeRabbit's one minor
-      finding on this plan was fixed.
+      `sqlite/json5/yaml` lane passed 547 tests locally. CodeRabbit's minor
+      finding on this plan was fixed, and its later finding on the YAML test
+      was fixed by comparing the full selected path rather than a basename.
 - [ ] `EP-M3` Update live design, repository-layout, and index documentation;
       final gates pass; draft PR opened; CodeRabbit review cleared.
 - [ ] `EP-M4` PR reaches equilibrium and is merged.

@@ -80,8 +80,8 @@ fn yaml_duplicate_keys_are_rejected() -> Result<()> {
         ));
     };
     anyhow::ensure!(
-        error_path.is_absolute() && error_path.ends_with("duplicate.yaml"),
-        "expected the selected duplicate.yaml path, received {error_path:?}"
+        error_path.is_absolute() && error_path == &path,
+        "expected selected path {path:?}, received {error_path:?}"
     );
     let diagnostic = error.to_string();
     anyhow::ensure!(
