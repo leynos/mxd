@@ -1209,14 +1209,14 @@ in the same table as every other ceiling and records the reasoning there.
 
 Each of those four lanes ends with a `Record the lane's placement` step, under
 `always()` so a failing lane is recorded too. It writes the lane, the runner
-and its environment, the event, the fork flag, the status so far and whether
-the lane's cache had an exact hit (`cache-hit`; a partial restore reports
-`false`) to the job summary.
+and its environment, the event, the fork flag and the status so far to the job
+summary, plus, for the three lanes with a Rust cache, whether that cache had an
+exact hit (`cache-hit`; a partial restore reports `false`).
 `tests/workflow_contracts/test_lane_placement_record.py` holds the step, its
 condition, each input's exact expression, the cache step it reads and that
-step's action (`actions/cache` for `docs-tooling`, `Swatinem/rust-cache` for
-the others), and runs the script for a success with a cache hit, a failure with
-a miss and a cancelled job whose cache step never ran (rendered `n/a`). Queue
+step's action (`Swatinem/rust-cache`; `docs-tooling` has no cache and reports
+none), and runs the script for a success with a cache hit, a failure with a
+miss and a cancelled job whose cache step never ran (rendered `n/a`). Queue
 wait and duration are not knowable from inside a job, so read them from the
 API, as the placement pull requests did:
 
