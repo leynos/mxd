@@ -29,8 +29,7 @@ RECORDED_LANES: typ.Final = (
 )
 STEP_NAME: typ.Final = "Record the lane's placement"
 #: The exact expression each input must bind, for every lane. The cache input
-#: differs by lane: docs-tooling reports its Merman CLI cache, the others the
-#: Rust cache.
+#: belongs to the lanes with a Rust cache; docs-tooling has no cache to report.
 COMMON_ENV: typ.Final = {
     "LANE": "${{ github.job }}",
     "RUNNER_ENVIRONMENT": "${{ runner.environment }}",
@@ -39,8 +38,8 @@ COMMON_ENV: typ.Final = {
     "FORK": "${{ github.event.pull_request.head.repo.fork || false }}",
     "JOB_STATUS": "${{ job.status }}",
 }
-CACHE_STEP: typ.Final = {
-    "docs-tooling": "cache-merman-cli",
+CACHE_STEP: typ.Final[dict[str, str | None]] = {
+    "docs-tooling": None,
     "build-test": "rust-cache",
     "validator-sqlite": "rust-cache",
     "coverage": "rust-cache",
@@ -49,7 +48,6 @@ CACHE_STEP: typ.Final = {
 #: The action that owns each lane's cache step, so a reference to the cache id
 #: cannot quietly point at some other step that happens to carry the id.
 CACHE_ACTION: typ.Final = {
-    "docs-tooling": "actions/cache@",
     "build-test": "Swatinem/rust-cache@",
     "validator-sqlite": "Swatinem/rust-cache@",
     "coverage": "Swatinem/rust-cache@",
@@ -146,10 +144,9 @@ def _expected_env(lane: str) -> dict[str, str]:
     dict[str, str]
         Input name to the exact expression it must hold.
     """
-    expected = {
-        **COMMON_ENV,
-        "CACHE_HIT": f"${{{{ steps.{CACHE_STEP[lane]}.outputs.cache-hit }}}}",
-    }
+    expected = dict(COMMON_ENV)
+    if CACHE_STEP[lane] is not None:
+        expected["CACHE_HIT"] = f"${{{{ steps.{CACHE_STEP[lane]}.outputs.cache-hit }}}}"
     if lane == MATRIX_LANE:
         expected["MATRIX_LEG"] = MATRIX_LEG
     return expected
@@ -175,14 +172,16 @@ def test_each_input_binds_its_exact_expression(
     assert environment == _expected_env(lane), (
         f"{lane}: the record binds {environment}, expected {_expected_env(lane)}"
     )
-    cache = [s for s in _steps(lane, documents) if s.get("id") == CACHE_STEP[lane]]
-    assert len(cache) == 1, (
-        f"{lane}: the cache input reads step {CACHE_STEP[lane]!r}, found {len(cache)}"
-    )
-    assert str(cache[0].get("uses")).startswith(CACHE_ACTION[lane]), (
-        f"{lane}: step {CACHE_STEP[lane]!r} must be {CACHE_ACTION[lane]!r}, "
-        f"found {cache[0].get('uses')!r}"
-    )
+    if CACHE_STEP[lane] is not None:
+        cache = [s for s in _steps(lane, documents) if s.get("id") == CACHE_STEP[lane]]
+        assert len(cache) == 1, (
+            f"{lane}: the cache input reads step {CACHE_STEP[lane]!r}, "
+            f"found {len(cache)}"
+        )
+        assert str(cache[0].get("uses")).startswith(CACHE_ACTION[lane]), (
+            f"{lane}: step {CACHE_STEP[lane]!r} must be {CACHE_ACTION[lane]!r}, "
+            f"found {cache[0].get('uses')!r}"
+        )
     script = str(_last_step(lane, documents).get("run"))
     unused = [
         name
@@ -256,11 +255,18 @@ def test_the_record_renders_every_field_into_the_summary(
         f"lane: {lane}",
         "runner-7 (self-hosted)",
         "event: pull_request, fork: false",
-        f"exact cache hit: {cache_text}\n",
         f"status so far: {status}",
     ):
         assert fragment in rendered, (
             f"{lane}: the summary lacks {fragment!r}:\n{rendered}"
+        )
+    if CACHE_STEP[lane] is not None:
+        assert f"exact cache hit: {cache_text}\n" in rendered, (
+            f"{lane}: the summary lacks its cache line:\n{rendered}"
+        )
+    else:
+        assert "exact cache hit" not in rendered, (
+            f"{lane}: the summary reports a cache the lane no longer has"
         )
     if lane == MATRIX_LANE:
         assert "(sqlite)" in rendered, f"{lane}: the summary omits its matrix leg"

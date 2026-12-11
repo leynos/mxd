@@ -43,19 +43,11 @@ jobs:
           python-version: '3.14'
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - name: Set up Rust for Merman
-        run: rustup toolchain install 1.95.0
-      - name: Cache Merman CLI
-        id: cache-merman-cli
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v4.3.0
+      - name: Install Nixie and Merman
+        uses: leynos/shared-actions/.github/actions/install-nixie@f6d2b0791f42678d5e7d0061e110dc1320f67566
         with:
-          path: ~/.cargo/bin/merman-cli
-          key: merman-cli-${{ runner.os }}-${{ runner.arch }}-${{ env.MERMAN_CLI_VERSION }}
-      - name: Install Merman CLI
-        if: steps.cache-merman-cli.outputs.cache-hit != 'true'
-        run: cargo +1.95.0 install merman-cli --version "=${MERMAN_CLI_VERSION}" --locked
-      - name: Install Nixie
-        run: uv tool install nixie-cli==1.1.0
+          nixie-version: '1.1.0'
+          merman-version: ${{ env.MERMAN_CLI_VERSION }}
       # This workflow lints Rust per feature set instead of through `make lint`,
       # so the docstring gate that `make lint` also reaches runs here, after
       # `Set up uv` above.
@@ -93,13 +85,12 @@ jobs:
           EVENT: ${{ github.event_name }}
           FORK: ${{ github.event.pull_request.head.repo.fork || false }}
           JOB_STATUS: ${{ job.status }}
-          CACHE_HIT: ${{ steps.cache-merman-cli.outputs.cache-hit }}
         run: |
           {
             printf '### Lane placement\n\n'
             printf -- '- lane: %s\n- runner: %s (%s)\n' "${LANE}" "${RUNNER_LABEL}" "${RUNNER_ENVIRONMENT}"
             printf -- '- event: %s, fork: %s\n' "${EVENT}" "${FORK}"
-            printf -- '- exact cache hit: %s\n- status so far: %s\n' "${CACHE_HIT:-n/a}" "${JOB_STATUS}"
+            printf -- '- status so far: %s\n' "${JOB_STATUS}"
           } >> "${GITHUB_STEP_SUMMARY}"
 
   build-test:
