@@ -242,11 +242,20 @@ def test_the_serial_test_ignore_still_has_its_reason() -> None:
     )
 
 
-# Estate Dependabot policy (2026-09-24): every entry runs daily, one catch-all
+# Estate Dependabot policy (2026-09-24): every entry runs daily, except the
+# rust-toolchain entry, which runs weekly on Thursday so the pin moves only to
+# Thursday-dated nightlies (the Thursday nightly is published by about 01:15
+# UTC, so 09:00 UTC leaves hours of margin). One catch-all
 # group per ecosystem batches minor and patch bumps, and majors stay ungrouped
 # except for a named lockstep family, which must precede the catch-all because
 # Dependabot assigns a dependency to the first group that matches it.
 ECOSYSTEMS: typ.Final = ("github-actions", "cargo", "rust-toolchain")
+THURSDAY_SCHEDULE: typ.Final = {
+    "interval": "weekly",
+    "day": "thursday",
+    "time": "09:00",
+    "timezone": "Etc/UTC",
+}
 CATCH_ALL_UPDATE_TYPES: typ.Final = frozenset({"minor", "patch"})
 # rstest-bdd and rstest-bdd-macros release together; Cargo counts a 0.x minor
 # as a major, which the catch-all leaves ungrouped, so the pair would split.
@@ -361,15 +370,26 @@ def test_every_ecosystem_is_under_the_policy(configuration: dict[str, object]) -
     )
 
 
-@pytest.mark.parametrize("ecosystem", ECOSYSTEMS)
-def test_every_entry_runs_daily(
+@pytest.mark.parametrize("ecosystem", ("github-actions", "cargo"))
+def test_every_other_entry_runs_daily(
     configuration: dict[str, object], ecosystem: str
 ) -> None:
-    """Each ecosystem is checked for updates every day."""
+    """Each ecosystem but the toolchain is checked for updates every day."""
     schedule = _entry(configuration, ecosystem).get("schedule")
     assert isinstance(schedule, dict) and schedule.get("interval") == "daily", (
         f"{ecosystem} must run daily; found {schedule!r}"
     )
+
+
+def test_the_toolchain_entry_runs_weekly_on_thursday(
+    configuration: dict[str, object],
+) -> None:
+    """The pin moves only to Thursday-dated nightlies, so the entry runs then."""
+    entry = _entry(configuration, "rust-toolchain")
+    assert entry.get("schedule") == THURSDAY_SCHEDULE, (
+        f"rust-toolchain must run weekly on Thursday; found {entry.get('schedule')!r}"
+    )
+    assert "cooldown" not in entry, "a weekly entry needs no cooldown"
 
 
 @pytest.mark.parametrize("ecosystem", ECOSYSTEMS)
