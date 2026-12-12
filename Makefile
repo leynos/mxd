@@ -140,6 +140,8 @@ check-fmt: ## Verify formatting for Rust and Markdown sources
 check-locked: ## Refuse a lockfile the manifest does not admit
 	$(CARGO) metadata --locked --format-version 1 >/dev/null
 
+# Serial: 177 contract tests in 7 s in CI (jobs API, run 48788452287), so xdist's
+# worker start-up would cost more than it saves.
 test-workflow-contracts: ## Assert the CI workflows place and gate what they claim
 	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) format --isolated --target-version py313 --check $(WORKFLOW_CONTRACT_SRCS)
 	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) check --isolated --target-version py313 $(WORKFLOW_CONTRACT_SRCS)
@@ -231,6 +233,8 @@ spelling: ## Enforce en-GB-oxendict in tracked text
 
 SPELLING_GATE_SRCS := $(wildcard tests/spelling_gate/*.py)
 
+# Serial: 5 tests in 8 s in CI (run 48788452287), so xdist's worker start-up
+# would cost more than it saves.
 test-spelling-gate: ## Prove the spelling gate rejects a prohibited phrase
 	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) format --isolated \
 		--target-version py313 --check $(SPELLING_GATE_SRCS)
@@ -243,6 +247,8 @@ test-spelling-gate: ## Prove the spelling gate rejects a prohibited phrase
 
 CODESCENE_BOUNDARY_SRCS := $(wildcard tests/codescene_boundary/*.py)
 
+# Serial: 35 tests in 6 s in CI (run 48788452287), so xdist's worker start-up
+# would cost more than it saves.
 test-codescene-boundary: ## Assert CodeScene coverage stays owned by main
 	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) format --isolated \
 		--target-version py313 --check $(CODESCENE_BOUNDARY_SRCS)
@@ -254,6 +260,8 @@ test-codescene-boundary: ## Assert CodeScene coverage stays owned by main
 
 DEPENDABOT_POLICY_SRCS := $(wildcard tests/dependabot_policy/*.py)
 
+# Serial: a one-second suite in CI (run 48788452287), so xdist's worker start-up
+# would cost more than it saves.
 test-dependabot-policy: ## Assert the Dependabot configuration holds what it must
 	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) format --isolated \
 		--target-version py313 --check $(DEPENDABOT_POLICY_SRCS)
@@ -369,6 +377,9 @@ test-rstest-bdd-ui: prepare-nested-builds ## Run compile-time rstest-bdd scenari
 	# developers' guide.
 	NESTED_BUILDS_PREPARED=1 NEXTEST_PROFILE=rstest-bdd-ui $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) -p rstest-bdd-ui-tests
 
+# Serial: the 85 s in CI (run 48788452287) is the real nextest runs these tests
+# launch, which already use the runner's cores; more pytest workers would only
+# contend with them (wireframe measured that loss on two vCPUs).
 test-rstest-bdd-ui-timeouts: ## Prove nextest enforces the UI gate's time budget
 	# Unlike `test-workflow-contracts`, this target never skips: it exists to
 	# show that a real nextest acts on the configured budgets, so a lane without
@@ -412,6 +423,8 @@ check-loom: ## Lint and compile the Loom models without running them
 test-loom: ## Run the Loom models and require every expected model to pass
 	LOOM_MAX_PREEMPTIONS=$(LOOM_MAX_PREEMPTIONS) RUSTFLAGS="--cfg loom -D warnings" $(UV_ENV) $(UV) run --script scripts/run_loom_models.py --expected $(LOOM_EXPECTED) -- $(CARGO) test -p mxd-concurrency --release $(LOOM_TARGETS)
 
+# Serial: 9 tests in 8 s in CI (jobs API, run 48707954828), so xdist's worker
+# start-up would cost more than it saves.
 test-loom-runner: ## Test the Loom model runner script
 	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) format --isolated --target-version py313 --check $(LOOM_RUNNER_SRCS)
 	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) check --isolated --target-version py313 $(LOOM_RUNNER_SRCS)
