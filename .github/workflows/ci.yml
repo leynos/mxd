@@ -42,7 +42,7 @@ jobs:
         with:
           python-version: '3.14'
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install Nixie and Merman
         uses: leynos/shared-actions/.github/actions/install-nixie@f6d2b0791f42678d5e7d0061e110dc1320f67566
         with:
@@ -394,7 +394,7 @@ jobs:
         run: cargo fetch --locked
       - name: Build wireframe server for coverage
         run: make validator-sqlite-server validator-postgres-server
-      - uses: taiki-e/install-action@v2.90.8
+      - uses: taiki-e/install-action@v2.90.14
         with:
           tool: cargo-llvm-cov
       - uses: oven-sh/setup-bun@v2
