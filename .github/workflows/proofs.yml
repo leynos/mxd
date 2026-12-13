@@ -46,12 +46,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The shared action installs Kani through the pinned rust-prover-tools,
-      # which owns the archive digests. tools/kani/VERSION names the release.
+      # The shared action installs Kani through the pinned rust-prover-tools.
+      # tools/kani/snapshot.toml names the reviewed snapshot, whose release
+      # attestation the installer verifies.
       - name: Install Kani
-        uses: leynos/shared-actions/.github/actions/install-prover-tools@88ac795de687eda016db24983f87a25d6db49fdb
+        uses: leynos/shared-actions/.github/actions/install-prover-tools@831023f415c857e92987183505719ad8bf618b42
         with:
           tools: kani
+          prover-tools-sha: 26174b916775f2054f2c6f6be895f378623dc0f8
+          kani-snapshot: 'true'
           runner-image: ubuntu2404
       - name: Run the Kani harnesses
         run: make kani

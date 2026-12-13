@@ -20,6 +20,8 @@
     ".vtcode/**",
     ".terraform/**",
     ".uv-cache/**",
+    // Installed Kani snapshots carry the Rust toolchain's own documentation.
+    ".kani-snapshots/**",
     "memories/**",
     "CRUSH.md",
     // Byte-for-byte upstream copies, validated by provenance checksums.

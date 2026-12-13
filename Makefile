@@ -435,27 +435,25 @@ test-loom-runner: ## Test the Loom model runner script
 
 # The shared rust-prover-tools package owns Kani acquisition. CI installs it
 # through the shared install-prover-tools action; `install-kani` is the local
-# equivalent. The package revision is read from one file, and the Kani release
-# from tools/kani/VERSION.
+# equivalent. The package revision is read from one file, and the Kani build
+# from the reviewed pin in tools/kani/snapshot.toml. The snapshot installs under
+# `.kani-snapshots` and covers Linux x86_64 only.
 override PROVER_TOOLS_REF := $(strip $(shell awk '/^ref:/ { print $$2; exit }' tools/rust-prover-tools/REF))
 PROVER_TOOLS ?= $(UV) tool run --python 3.14 \
 	--from git+https://github.com/leynos/rust-prover-tools@$(PROVER_TOOLS_REF) prover-tools
-# The prebuilt Kani covers Linux x86_64 only, so any other host builds it.
-KANI_HOST_KERNEL := $(shell uname -s)
-KANI_HOST_MACHINE := $(shell uname -m)
-KANI_INSTALL_FLAGS ?= $(if $(and $(filter Linux,$(KANI_HOST_KERNEL)),$(filter x86_64,$(KANI_HOST_MACHINE))),,--compile)
-# Kani drives `rustc` through its own bundled toolchain, so the repository's
+KANI_SNAPSHOT_PIN ?= tools/kani/snapshot.toml
+# Kani drives `rustc` through the snapshot's own toolchain, so the repository's
 # nightly flags (`-Zthreads`, `mold`) neither apply nor are honoured there.
-# Naming the front-end directly keeps `rustup` from installing the
-# repository's own toolchain first.
-KANI ?= cargo-kani
+# `kani run` selects that toolchain, so `rustup` never installs the
+# repository's own first. The command after `--` is the snapshot's `kani`.
 KANI_FLAGS ?= -p mxd
 
-install-kani: ## Install the pinned Kani release (front-end in CARGO_HOME/bin, bundle in KANI_HOME)
-	$(PROVER_TOOLS) kani install --repo-root . $(KANI_INSTALL_FLAGS)
+install-kani: ## Install the pinned Kani snapshot (verified against its attestation)
+	$(PROVER_TOOLS) kani snapshot install --repo-root .
 
-kani: ## Run the Kani proof harnesses on an installed Kani
-	RUSTFLAGS="-D warnings" $(KANI) kani $(KANI_FLAGS)
+kani: ## Run the Kani proof harnesses on the installed Kani snapshot
+	RUSTFLAGS="-D warnings" $(PROVER_TOOLS) kani run --repo-root . \
+		--snapshot-pin $(KANI_SNAPSHOT_PIN) -- kani $(KANI_FLAGS)
 
 # nextest does not execute doctests; run them separately with the
 # default (sqlite) backend, mirroring the template's split.
