@@ -449,7 +449,7 @@ KANI_SNAPSHOT_PIN ?= tools/kani/snapshot.toml
 KANI_FLAGS ?= -p mxd
 
 install-kani: ## Install the pinned Kani snapshot (verified against its attestation)
-	$(PROVER_TOOLS) kani snapshot install --repo-root .
+	$(PROVER_TOOLS) kani snapshot install --repo-root . --pin $(KANI_SNAPSHOT_PIN)
 
 kani: ## Run the Kani proof harnesses on the installed Kani snapshot
 	RUSTFLAGS="-D warnings" $(PROVER_TOOLS) kani run --repo-root . \
