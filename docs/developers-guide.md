@@ -1942,16 +1942,24 @@ the model targets with `--test` and never runs the doctests under Loom.
 The `kani.rs` modules under `src/` (header validation, transaction reading, the
 Wireframe codec, compatibility and compatibility policy) hold nine
 `#[kani::proof]` harnesses, compiled only under `cfg(kani)`. `make kani` runs
-them with `cargo-kani -p mxd` and fails if any harness does not verify.
-`.github/workflows/proofs.yml` runs the same target on pull requests that touch
-the code, the Kani pin or the workflow, and weekly.
+them with `cargo-kani -p mxd`, through `prover-tools kani run`, and fails if
+any harness does not verify. `.github/workflows/proofs.yml` runs the same
+target on pull requests that touch the code, the Kani pin or the workflow, and
+weekly.
 
 Kani comes from the shared `rust-prover-tools` package. The package revision is
-in `tools/rust-prover-tools/REF` and the Kani release in `tools/kani/VERSION`;
-CI installs it with the shared `install-prover-tools` action, and
-`make install-kani` does the same on a developer host. Kani compiles the crate
-with its own bundled toolchain, which is older than the repository's nightly,
-so the workspace declares no `rust-version`: Cargo would otherwise refuse the
+in `tools/rust-prover-tools/REF` and the Kani build is the reviewed snapshot
+that `tools/kani/snapshot.toml` pins by tag, commits and manifest digest. CI
+installs it with the shared `install-prover-tools` action, which verifies the
+release attestation, and `make install-kani` does the same on a developer host
+(Linux x86_64 only, several gigabytes under `.kani-snapshots`). The installer
+runs `gh attestation verify`, so the GitHub CLI (`gh`) must be on a trusted
+`PATH`; install it from <https://cli.github.com> and run `gh auth login` first.
+Attestation verification cannot be turned off. To move to a new snapshot,
+replace the pin with the new release's identity and its manifest digest, which
+the release's `SHA256SUMS` also lists. Kani compiles the crate with the
+snapshot's own toolchain, which can differ from the repository's nightly, so
+the workspace declares no `rust-version`: Cargo would otherwise refuse the
 package before Kani compiled anything. Verification takes about ten seconds;
 most of a run is the compile.
 
