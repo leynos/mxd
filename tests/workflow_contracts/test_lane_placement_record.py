@@ -20,7 +20,8 @@ import typing as typ
 import pytest
 from ci_workflow_reader import repository_documents
 
-#: The ``ci.yml`` lanes that run on Ubicloud and so record their placement.
+#: The ``ci.yml`` lanes that record their placement (``docs-tooling`` now runs
+#: hosted but keeps the step).
 RECORDED_LANES: typ.Final = (
     "docs-tooling",
     "build-test",

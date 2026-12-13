@@ -1163,9 +1163,12 @@ reads on Ubicloud (the compiler cache and the llvm-cov archive);
 `coverage-baseline` writes the ratchet baseline. None of the three has a fork
 arm: they run on push only.
 
-`ci.yml`'s `docs-tooling`, `build-test`, `validator-sqlite` and `coverage` run
-on `ubicloud-standard-2`; `build-test-result`, a trivial aggregate, stays
-hosted. `runs-on` selects it with the runner-selection expression:
+`ci.yml`'s `build-test`, `validator-sqlite` and `coverage` run on
+`ubicloud-standard-2`; `docs-tooling`, which runs about a minute of Python and
+Markdown gates and reads no cache, and `build-test-result`, a trivial
+aggregate, stay hosted. `docs-tooling` is not a required check, so a hosted
+queue delays only its own result. `runs-on` selects Ubicloud for the other
+three with the runner-selection expression:
 
 ```yaml
 runs-on: >-

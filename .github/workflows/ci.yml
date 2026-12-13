@@ -14,16 +14,12 @@ concurrency:
 
 jobs:
   docs-tooling:
-    # Ubicloud, to avoid the hosted queue. A pull request from a fork cannot
-    # obtain an Ubicloud runner, so it falls back to the hosted pool. Main's
-    # Ubicloud coverage-upload writes the cache scope this reads.
-    # Dependabot pull requests run on the hosted pool too (free on a public
-    # repository). The author is tested, not the actor, which changes when
-    # someone else pushes to the branch.
-    runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
-      || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
+    # GitHub-hosted for every pull request: hosted minutes cost nothing on a
+    # public repository, and this lane only runs Python and Markdown gates
+    # that take about a minute. It reads no cache, so it runs the same on a
+    # clean checkout. It is not a required check, so the hosted queue delays
+    # only its own result.
+    runs-on: ubuntu-latest
     # Ceiling: twice the slowest observed run, rounded up to 5 (5 min, run 36971925629 on
     # this lane's first Ubicloud run). Provisional: the run restored the cargo registry
     # cache but found no compiled-artefact cache, so it is close to a cold build, and
