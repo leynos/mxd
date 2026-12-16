@@ -52,6 +52,8 @@ __pycache__/
 .uv-tools/
 .vtcode/
 .claude/
+# Per-machine tool state (for example the GitHub CLI device identifier)
+.local/
 *.swp
 *.swo
 *~
