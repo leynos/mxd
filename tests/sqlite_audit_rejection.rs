@@ -57,110 +57,25 @@ const AUDIT_FAILURE_ENV: &str = "MXD_TEST_FAIL_NEXT_SQLITE_AUDIT";
 /// The context every entry point attaches to an audit failure.
 const AUDIT_CONTEXT: &str = "SQLite capability audit failed";
 
-/// Create-user must reject every capability through the real command.
+/// Create-user must reject every capability through the real command, and
+/// leave the database without a schema or a user.
 ///
 /// Each of the three capabilities is exercised, so a failure attributed to only
 /// the first probe would be caught. The expected description is part of the
 /// case rather than derived from the label, so the assertion states what the
 /// operator should read.
+///
+/// The schema check queries the file rather than trusting the exit status: the
+/// command opens the connection before auditing, and opening a `SQLite`
+/// connection creates the file, so the file's existence proves nothing. The
+/// schema is what the audit must have prevented. A plain `#[test]` with an
+/// explicit runtime, rather than `#[tokio::test]`, because the subprocess call
+/// blocks and would otherwise stall the runtime's worker thread.
 #[rstest]
 #[case("version", "sqlite version")]
 #[case("json1_json_each", "SQLite JSON1 json_each")]
 #[case("recursive_cte", "SQLite recursive CTE")]
 fn create_user_reports_rejection(#[case] capability: &str, #[case] expected: &str) -> Result<()> {
-    let temp_dir = TempDir::new().context("create temporary directory")?;
-    let database = temp_dir.path().join("rejected.mxd.db");
-
-    let output = run_create_user(&database, capability)?;
-    assert_audit_rejected(&output, expected)
-}
-
-/// The Wireframe server must exit non-zero without binding its listener.
-///
-/// Its `main` reports failure through `ExitCode` rather than by returning an
-/// error, so this also checks that the conversion preserves a non-zero status.
-/// The address is already occupied by this test, so a run that bound before
-/// auditing would fail with a bind error instead; asserting the *absence* of
-/// that message is what makes the ordering observable from outside.
-#[test]
-fn wireframe_server_fails_before_binding() -> Result<()> {
-    let temp_dir = TempDir::new().context("create temporary directory")?;
-    let database = temp_dir.path().join("rejected.mxd.db");
-    let (occupied, bind_addr) = occupy_local_port()?;
-
-    let output = Command::new(env!("CARGO_BIN_EXE_mxd-wireframe-server"))
-        .env_clear()
-        .env(AUDIT_FAILURE_ENV, "json1_json_each")
-        .env("MXD_BIND", bind_addr)
-        .env("MXD_DATABASE", &database)
-        .output()
-        .context("run the wireframe server")?;
-    drop(occupied);
-
-    assert_audit_rejected(&output, "SQLite JSON1 json_each")?;
-    ensure!(
-        !stderr(&output).contains("failed to bind wireframe server"),
-        "the audit must run before the listener binds; stderr was:\n{}",
-        stderr(&output)
-    );
-    ensure!(
-        !stdout(&output).contains("mxd-wireframe-server listening on"),
-        "the server must not announce readiness after a failed audit; stdout was:\n{}",
-        stdout(&output)
-    );
-    Ok(())
-}
-
-/// The legacy server must exit non-zero without binding its listener.
-///
-/// Gated on `legacy-networking` because the `mxd` binary declares that feature
-/// as required: in the Wireframe-only lane it is not built, so
-/// `CARGO_BIN_EXE_mxd` is not defined and the test could not run.
-#[cfg(feature = "legacy-networking")]
-#[test]
-fn legacy_server_fails_before_binding() -> Result<()> {
-    let temp_dir = TempDir::new().context("create temporary directory")?;
-    let database = temp_dir.path().join("rejected.mxd.db");
-    let (occupied, bind_addr) = occupy_local_port()?;
-
-    let output = Command::new(env!("CARGO_BIN_EXE_mxd"))
-        .env_clear()
-        .env(AUDIT_FAILURE_ENV, "version")
-        .env("MXD_BIND", bind_addr)
-        .env("MXD_DATABASE", &database)
-        .output()
-        .context("run the legacy server")?;
-    drop(occupied);
-
-    assert_audit_rejected(&output, "sqlite version")?;
-    ensure!(
-        !stderr(&output).contains("Address already in use"),
-        "the audit must run before the listener binds; stderr was:\n{}",
-        stderr(&output)
-    );
-    ensure!(
-        !stdout(&output).contains("mxd listening on"),
-        "the server must not announce readiness after a failed audit; stdout was:\n{}",
-        stdout(&output)
-    );
-    Ok(())
-}
-
-/// A rejected audit must leave the database without a schema or a user.
-///
-/// Checked by querying the file rather than by trusting the exit status: the
-/// command opens the connection before auditing, and opening a `SQLite`
-/// connection creates the file, so the file's existence proves nothing. The
-/// schema is what the audit must have prevented.
-///
-/// A plain `#[test]` with an explicit runtime, rather than a `#[tokio::test]`,
-/// because the subprocess call blocks; running it inside an async test would
-/// stall the runtime's worker thread for the whole child process.
-#[rstest]
-#[case("version", "sqlite version")]
-#[case("json1_json_each", "SQLite JSON1 json_each")]
-#[case("recursive_cte", "SQLite recursive CTE")]
-fn rejection_writes_no_schema(#[case] capability: &str, #[case] expected: &str) -> Result<()> {
     let temp_dir = TempDir::new().context("create temporary directory")?;
     let database = temp_dir.path().join("rejected.mxd.db");
 
@@ -173,6 +88,124 @@ fn rejection_writes_no_schema(#[case] capability: &str, #[case] expected: &str) 
         .context("build a runtime for the schema check")?;
     let tables = runtime.block_on(table_names(&database))?;
     assert_no_schema_written(&tables)
+}
+
+/// The Wireframe server must exit non-zero without binding its listener.
+///
+/// Its `main` reports failure through `ExitCode` rather than by returning an
+/// error, so this also checks that the conversion preserves a non-zero status.
+#[test]
+fn wireframe_server_fails_before_binding() -> Result<()> {
+    assert_server_fails_before_binding(&ServerRun {
+        server: Server::Wireframe,
+        capability: "json1_json_each",
+        expected: "SQLite JSON1 json_each",
+        bind_error: "failed to bind wireframe server",
+        readiness: "mxd-wireframe-server listening on",
+    })
+}
+
+/// The legacy server must exit non-zero without binding its listener.
+///
+/// Gated on `legacy-networking` because the `mxd` binary declares that feature
+/// as required: in the Wireframe-only lane it is not built, so
+/// `CARGO_BIN_EXE_mxd` is not defined and the test could not run.
+#[cfg(feature = "legacy-networking")]
+#[test]
+fn legacy_server_fails_before_binding() -> Result<()> {
+    assert_server_fails_before_binding(&ServerRun {
+        server: Server::Legacy,
+        capability: "version",
+        expected: "sqlite version",
+        bind_error: "Address already in use",
+        readiness: "mxd listening on",
+    })
+}
+
+/// The per-server facts a rejection run needs, named rather than positional.
+///
+/// Grouping the five strings keeps the two server tests to a single literal
+/// table each, so neither repeats the run-and-assert body.
+struct ServerRun {
+    /// Which server binary this run exercises.
+    server: Server,
+    /// The capability the audit is told to fail with.
+    capability: &'static str,
+    /// The description the audit's error must print.
+    expected: &'static str,
+    /// A bind-error marker the run must not print, proving audit-before-bind.
+    bind_error: &'static str,
+    /// The readiness line the run must not print.
+    readiness: &'static str,
+}
+
+/// Run the server described by `run` against an occupied port and assert the
+/// audit rejected it before binding.
+///
+/// The address is already occupied by this test, so a run that bound before
+/// auditing would fail with the bind error instead; asserting the *absence* of
+/// that marker, and of the readiness line, is what makes the ordering
+/// observable from outside.
+fn assert_server_fails_before_binding(run: &ServerRun) -> Result<()> {
+    let temp_dir = TempDir::new().context("create temporary directory")?;
+    let database = temp_dir.path().join("rejected.mxd.db");
+    let (occupied, bind_addr) = occupy_local_port()?;
+
+    let output = Command::new(run.server.path())
+        .env_clear()
+        .env(AUDIT_FAILURE_ENV, run.capability)
+        .env("MXD_BIND", bind_addr)
+        .env("MXD_DATABASE", &database)
+        .output()
+        .with_context(|| format!("run {}", run.server.name()))?;
+    drop(occupied);
+
+    assert_audit_rejected(&output, run.expected)?;
+    ensure!(
+        !stderr(&output).contains(run.bind_error),
+        "the audit must run before the listener binds; stderr was:\n{}",
+        stderr(&output)
+    );
+    ensure!(
+        !stdout(&output).contains(run.readiness),
+        "the server must not announce readiness after a failed audit; stdout was:\n{}",
+        stdout(&output)
+    );
+    Ok(())
+}
+
+/// Which of the two server binaries a rejection run exercises.
+///
+/// `mxd` requires `legacy-networking`, which the Wireframe-only lane disables,
+/// so the `Legacy` variant exists only where that binary is built; its test is
+/// gated on the same feature.
+#[derive(Clone, Copy)]
+enum Server {
+    /// The Wireframe runtime, always built.
+    Wireframe,
+    /// The legacy runtime, built only with `legacy-networking`.
+    #[cfg(feature = "legacy-networking")]
+    Legacy,
+}
+
+impl Server {
+    /// The binary's name, for a failure message.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Wireframe => "mxd-wireframe-server",
+            #[cfg(feature = "legacy-networking")]
+            Self::Legacy => "mxd",
+        }
+    }
+
+    /// Resolve the binary path the harness built for this feature set.
+    fn path(self) -> std::path::PathBuf {
+        match self {
+            Self::Wireframe => std::path::PathBuf::from(env!("CARGO_BIN_EXE_mxd-wireframe-server")),
+            #[cfg(feature = "legacy-networking")]
+            Self::Legacy => std::path::PathBuf::from(env!("CARGO_BIN_EXE_mxd")),
+        }
+    }
 }
 
 /// Assert that `tables` holds neither a migration table nor a user table.
