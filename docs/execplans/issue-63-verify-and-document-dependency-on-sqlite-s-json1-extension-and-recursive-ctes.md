@@ -296,6 +296,29 @@ Thresholds that trigger escalation when breached.
     `capability` field at each of the three entry points; and
     `capability_label` is pinned through the public error rather than the
     private enum alone.
+- [x] (2026-12-16) The first push of the round-six work surfaced three further
+  gate and platform results, all fixed:
+  - CodeScene flagged `tests/sqlite_audit_rejection.rs` (9.10) for Code
+    Duplication between the two server tests and for String Heavy Function
+    Arguments. The two tests now share one `assert_server_fails_before_binding`
+    parameterized by a `ServerRun` literal; the binary is a `Server` enum rather
+    than a `&'static str`; and `rejection_writes_no_schema` folded into
+    `create_user_reports_rejection` to drop a duplicated `#[rstest]` table.
+    `cs review` reports 10.0.
+  - `make test` aborts in `test-rstest-bdd-ui` on a 300s nextest timeout even
+    though the nested compile finishes in 232s; 49 compile-slot waits on the
+    saturated shared pool push it over. This is the pre-existing defect fixed by
+    `ff8df8d` (#765), which is on `main` but not on this branch's older base —
+    the reason the branch is merged with `origin/main` next.
+  - The branch had drifted 60 commits behind `main` and reported CONFLICTING;
+    `main` had also rewritten `test-util/src/server/mod.rs`, deleting the
+    `launch_server_process` this work had adjusted for `whitaker`. The branch is
+    merged with `origin/main`, resolving that one file to `main`'s version (a
+    rewrite that already satisfies the lint) and bringing in the `#765` UI
+    warm-up fix. `git merge` reported the merge clean apart from that file.
+  - Post-merge, `cargo check --all-targets`, `make check-fmt`, and the full
+    `make lint` and `make test` are re-run; the per-run outcomes are recorded as
+    they complete.
 
 ## Surprises & discoveries
 
