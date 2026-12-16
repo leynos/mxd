@@ -9,6 +9,11 @@
 //! The expected rows live here rather than beside the validators so that the
 //! validators, which are the audit's decision logic, stay readable without the
 //! query text interleaved between them.
+//!
+//! Each fetch helper carries a span named for its storage boundary, so the
+//! audit's queries appear in a trace with the rest of the database work. The
+//! span carries only the capability label, which is bounded; no probe rows or
+//! connection strings are recorded.
 
 use diesel::{
     QueryableByName,
@@ -17,8 +22,12 @@ use diesel::{
     sql_types::{Integer, Text},
 };
 use diesel_async::RunQueryDsl;
+use tracing::instrument;
 
-use super::{Capability, DbConnection, probe_failure};
+use super::{
+    DbConnection,
+    error::{Capability, probe_failure},
+};
 
 /// Probe that exercises the JSON1 `json_each` table-valued function.
 ///
@@ -64,6 +73,11 @@ struct RecursiveCteRow {
 /// drive an incorrect result set through the validator that consumes it. The
 /// read happens before the query is awaited and stays on the caller's thread
 /// when the test runtime is current-thread.
+#[instrument(
+    name = "sqlite_capability_audit.json_each",
+    skip_all,
+    fields(capability = "json1_json_each")
+)]
 pub(super) async fn fetch_json_each_rows(
     conn: &mut DbConnection,
 ) -> Result<Vec<(i32, String)>, DieselError> {
@@ -83,6 +97,11 @@ pub(super) async fn fetch_json_each_rows(
 ///
 /// As with the JSON1 fetch, a test result injection can stand in for the query
 /// so the validator downstream of it can be exercised through the public audit.
+#[instrument(
+    name = "sqlite_capability_audit.recursive_cte",
+    skip_all,
+    fields(capability = "recursive_cte")
+)]
 pub(super) async fn fetch_recursive_cte_rows(
     conn: &mut DbConnection,
 ) -> Result<Vec<i32>, DieselError> {

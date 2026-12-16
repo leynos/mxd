@@ -85,11 +85,13 @@ async fn run_create_user(args: CreateUserArgs, cfg: &AppConfig) -> Result<()> {
     };
     let mut conn = DbConnection::establish(&cfg.database).await?;
     // Audit before migrating or writing, so an incompatible library fails
-    // before it can touch the database.
+    // before it can touch the database. The failure is reported here rather
+    // than inside the audit, so this boundary owns the event an operator sees.
     #[cfg(feature = "sqlite")]
-    crate::db::audit_sqlite_features(&mut conn)
-        .await
-        .context("SQLite capability audit failed")?;
+    if let Err(error) = crate::db::audit_sqlite_features(&mut conn).await {
+        return Err(super::audit_report::report_sqlite_audit_failure(error)
+            .context(super::audit_report::SQLITE_AUDIT_CONTEXT));
+    }
     apply_migrations(&mut conn, &cfg.database, cfg.migration_timeout_secs).await?;
     create_user(&mut conn, &new_user)
         .await
@@ -242,6 +244,74 @@ mod tests {
             count_rows(&mut conn, "users").await,
             None,
             "no user table may exist when the audit fails"
+        );
+    }
+
+    /// The `create-user` boundary reports the failure as a structured warning.
+    ///
+    /// `create_user_aborts_before_writing_when_the_audit_fails` asserts the
+    /// returned error and the untouched database, so the warning could be
+    /// deleted or its label hard-coded and it would still pass. This captures
+    /// the event and pins its level, message and capability field.
+    #[cfg(feature = "sqlite")]
+    #[rstest]
+    #[case::version(crate::db::TestCapability::Version, "version")]
+    #[case::json1(crate::db::TestCapability::Json1JsonEach, "json1_json_each")]
+    #[case::recursive_cte(crate::db::TestCapability::RecursiveCte, "recursive_cte")]
+    fn create_user_reports_the_failure_at_its_boundary(
+        #[case] injected: crate::db::TestCapability,
+        #[case] expected_label: &str,
+    ) {
+        use crate::wireframe::test_helpers::tracing::RecordingSubscriber;
+
+        let temp_dir = TempDir::new().expect("temporary directory must be created");
+        let cfg = AppConfig {
+            database: temp_dir
+                .path()
+                .join("audited.mxd.db")
+                .to_string_lossy()
+                .into_owned(),
+            argon2_m_cost: 1024,
+            argon2_t_cost: 1,
+            argon2_p_cost: 1,
+            ..AppConfig::default()
+        };
+        let args = CreateUserArgs {
+            username: Some("reported".to_owned()),
+            password: Some("secret".to_owned()),
+        };
+        let subscriber = RecordingSubscriber::default();
+        let dispatch = tracing::Dispatch::new(subscriber.clone());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("current-thread runtime must build");
+
+        let error = tracing::dispatcher::with_default(&dispatch, || {
+            let _injection = crate::db::inject_audit_failure(injected);
+            runtime
+                .block_on(run_create_user(args, &cfg))
+                .expect_err("an audit failure must abort the command")
+        });
+
+        assert!(
+            format!("{error:#}").contains(crate::server::audit_report::SQLITE_AUDIT_CONTEXT),
+            "the boundary must attach the audit context: {error:#}"
+        );
+
+        let events = subscriber.take_events();
+        let warning = events
+            .iter()
+            .find(|event| event.level() == tracing::Level::WARN)
+            .unwrap_or_else(|| panic!("the boundary must emit a warning; events: {events:?}"));
+        assert_eq!(
+            warning.field("capability"),
+            Some(expected_label),
+            "the warning must name the failing capability"
+        );
+        assert_eq!(
+            warning.message(),
+            Some(crate::server::audit_report::SQLITE_AUDIT_CONTEXT)
         );
     }
 }

@@ -48,10 +48,14 @@ explicitly.
 Hard invariants that must hold throughout implementation. Violation requires
 escalation, not a workaround.
 
-- `audit_sqlite_features` keeps the signature
-  `async fn audit_sqlite_features(conn: &mut DbConnection) -> QueryResult<()>`.
-  It already exists; this work extends it and does not introduce a second audit
-  mechanism.
+- `audit_sqlite_features` remains a single audit, and this work extends it
+  rather than introducing a second mechanism. Its return type was
+  `QueryResult<()>` when this plan was written; it is now
+  `Result<(), SqliteAuditError>`, so the failing capability travels as data
+  instead of being recoverable only from the message. That is a deliberate
+  change of one public signature, recorded in `Decision log` on 2026-12-15 and
+  made in response to the pre-merge `Unit Architecture` and `Testing (Overall)`
+  rows; it is the one place this plan's original hard constraint is superseded.
 - The PostgreSQL audit (`audit_postgres_features`) and all PostgreSQL behaviour
   are out of scope and must not change.
 - `establish_pool`, the migration connection handling, and the SQLite gating in
@@ -259,9 +263,54 @@ Thresholds that trigger escalation when breached.
   `assert_audit_rejects_naming`; `cs review` then reports 10.0, the focused
   `db::audit` suite is unchanged at 43 passed, `make lint-sqlite` is clean, and
   the hosted CodeScene check passes on `33296e3` with an approving review.
+- [x] (2026-12-15) Round six of the review converged at the thread level and
+  then failed the pre-merge gate on four rows, all of them substantively
+  correct against the source at `536088b`: `Testing (Overall)` (no test
+  observes the `warn!` the audit emits), `Testing (Unit And Behavioural)` (no
+  end-to-end rejection through a real binary), `Unit Architecture` (the audit
+  both decides and reports, and flattens the failing capability into a message
+  string), and an `Observability` warning (no spans on the new storage
+  queries). Each was repaired in this branch rather than rebutted:
+  - `src/db/audit/error.rs` is new. `SqliteAuditError` carries the failing
+    `Capability` as data and exposes it through `capability_label()`; its
+    `Display` delegates to the driver error, so operator-facing text and the
+    `anyhow` chain are unchanged. The audit's public signature is now
+    `Result<(), SqliteAuditError>`.
+  - The audit no longer emits any event. `report_sqlite_audit_failure` in the
+    new `src/server/audit_report.rs` owns the `warn!`, and all three entry
+    points call it, so the boundary that aborts is the one that reports. The
+    shared `SQLITE_AUDIT_CONTEXT` constant replaces three literal copies.
+  - `src/db/audit/probes.rs` and the version fetch carry `#[instrument]` spans
+    named `sqlite_capability_audit.*`, with the bounded capability label as the
+    only field.
+  - `tests/sqlite_audit_rejection.rs` runs the real `mxd` and
+    `mxd-wireframe-server` binaries and asserts a non-zero exit, the audit
+    context on stderr, no readiness line, and — for `create-user` — that no
+    migration table and no `users` table exist afterwards. A subprocess cannot
+    see the thread-local seam, so the failure is injected through
+    `MXD_TEST_FAIL_NEXT_SQLITE_AUDIT`, read only under the `test-support`
+    feature, which no release binary enables.
+  - New tests cover what the old ones could not observe:
+    `audit_emits_no_events` asserts the audit's silence on success and on each
+    injected failure; the boundary tests assert the `WARN` level, message and
+    `capability` field at each of the three entry points; and
+    `capability_label` is pinned through the public error rather than the
+    private enum alone.
 
 ## Surprises & discoveries
 
+- Observation: `make test-rstest-bdd-ui` times out locally (300s nextest kill
+  timer) even though its nested compile *succeeds* in 232s. Evidence: the
+  isolated run's stderr shows `Finished dev profile ... in 3m 52s` interleaved
+  with 49 `[build-limits] ... waiting for a compile slot` lines; the host's
+  shared compile-admission pool sat at 100–400 queued requests throughout. This
+  is the pre-existing defect fixed by `ff8df8d` ("Move the rstest-bdd UI
+  warm-up out of nextest's kill timer", #765), which moved the warm-up out of
+  the kill timer. That commit is on `origin/main` but the branch's base
+  predates it, so the fix is absent here. Impact: the UI sub-target's failure
+  is a local contention artefact of a known-and-fixed defect, not a fault in
+  this change, which touches nothing in the UI scenario path. CI runs on
+  dedicated runners without the shared admission queue and is green.
 - Observation: the remote branch
   `origin/issue-63-verify-and-document-dependency-on-sqlite-s-json1-extension-and-recursive-ctes`
   does not yet exist; `git ls-remote` returns nothing. Evidence:
@@ -307,6 +356,31 @@ Thresholds that trigger escalation when breached.
 
 ## Decision log
 
+- Decision: move event emission out of the audit and into a shared
+  `src/server/audit_report.rs` helper, and return `SqliteAuditError` carrying
+  the failing capability instead of a bare driver error. Rationale: the
+  pre-merge `Unit Architecture` row was right on both counts. An audit that
+  decides *and* logs has two reasons to change, its side effect is invisible in
+  its signature, and a test that asserts only the returned error cannot tell
+  the audit's event from the boundary's. Returning the capability as data also
+  stops callers re-deriving it from message text. The alternative — keep the
+  `warn!` in the audit and add a capture test there — would have satisfied the
+  `Testing (Overall)` row while leaving the architecture finding standing, so
+  the two findings are fixed by one change rather than two conflicting ones.
+  `Display` delegates to the driver error and `source()` skips it, so the
+  operator-facing message and the `anyhow` chain are byte-for-byte what they
+  were. Date/Author: 2026-12-15, agent.
+- Decision: reach the real binaries for the end-to-end tests through an
+  environment variable gated on `test-support`, not a wider test feature and not
+  `cfg(test)`. Rationale: `cfg(test)` does not exist in a binary compiled for
+  another crate to execute, so the seam had to move to a real feature; a
+  subprocess also cannot see a thread-local. `test-support` is already the
+  repository's flag for "compiled for tests", it is enabled by the existing
+  integration-test feature sets, and neither release binary enables it, so the
+  channel cannot act as a production backdoor. The variable names a capability
+  label and anything unrecognized injects nothing, so a stray value in a
+  developer's shell cannot turn a good binary into a failing one. Date/Author:
+  2026-12-15, agent.
 - Decision: enforce the 3.35.0 floor in Rust rather than relying on the
   `returning_clauses_for_sqlite_3_35` Cargo feature to fail the build.
   Rationale: the Cargo feature is a compile-time declaration of intent, and the
@@ -475,7 +549,20 @@ Thresholds that trigger escalation when breached.
   **not** recorded as fixed; it is stated as a known residual gap with its
   remediation deferred to a separate observability change covering both
   binaries and `create-user`. Date/Author: 2026-10-31, agent, in response to
-  review 5722131376.
+  review 5722131376. Superseded in part on 2026-12-15: the emission moved to
+  the boundary (see the next entry), so the audit itself now emits nothing and
+  the residual gap is the subscriber alone, still deferred to issue `#683`.
+- Decision: move the `warn!` out of the audit and into a shared boundary
+  helper, and return the failing capability as data. Rationale: the
+  `Observed-but-uncollected` framing above described the audit as emitting an
+  event nothing reads; the pre-merge `Unit Architecture` and
+  `Testing (Overall)` rows showed the sharper problem — an audit that decides
+  and logs has an invisible side effect, and no test could assert either its
+  presence or its absence. Splitting decision from reporting fixes both: the
+  audit is now silent by contract (`audit_emits_no_events`), the boundary owns
+  the one event, and `SqliteAuditError::capability_label` gives that event its
+  bounded label without parsing message text. The subscriber gap in issue
+  `#683` is unchanged and still open. Date/Author: 2026-12-15, agent.
 
 - Decision: give the seam two kinds of injection — an abort and a probe
   *result* — rather than one. Rationale: the abort returns from
@@ -927,6 +1014,34 @@ interface; that Diesel's `QueryableByName` maps `Integer` to `i32` and `Text` to
 propagates a pool error rather than panicking. The first is exercised at its
 boundary by V5 against a real library; the second is likewise exercised by V5.
 
+Obligation V7 (observable rejection through the shipped command): *each entry
+point, run as a real process against an incompatible library, exits non-zero
+with the audit's context on standard error and never reaches its readiness line
+or its first write.* Method: subprocess tests in
+`tests/sqlite_audit_rejection.rs` running the `mxd` and `mxd-wireframe-server`
+binaries the test harness builds. Rationale: V6 drives the run functions
+in-process with a thread-local seam, so it cannot observe the exit status, the
+stderr an operator sees, or a `main` that swallowed the error. Domain: the
+three entry points and all three capabilities. Artefact:
+`tests/sqlite_audit_rejection.rs`. Evidence: the tests pass under
+`make test-sqlite` and the Wireframe-only lane. Non-vacuity: each test asserts
+the exit status, the context, and the absence of the readiness line, plus — for
+`create-user` — that no migration table and no `users` table exist, so a
+command that failed for an unrelated reason, or one that wrote before failing,
+fails the test.
+
+Obligation V8 (reporting boundary): *the audit emits no events, and each entry
+point emits exactly one structured warning naming the failing capability.*
+Method: `audit_emits_no_events` in `src/db/audit/tests.rs`, which asserts an
+empty capture on success and on each injected failure, plus a boundary test at
+each entry point that captures the emitted event and asserts its level, message
+and `capability` field. Rationale: the pre-merge review found that no test
+observed the warning, and that an audit which both decides and reports cannot
+be tested for silence. Domain: success and the three capabilities. Artefact:
+those four tests. Evidence: they pass under `make test-sqlite`. Non-vacuity:
+`audit_emits_no_events` fails if any event is emitted, and each boundary test
+fails if the warning is deleted or its label hard-coded.
+
 ## Plan of work
 
 Work proceeds in four stages. Each stage ends with a validation step; do not
@@ -1356,9 +1471,12 @@ fn validate_json_each_rows(rows: &[(i32, String)]) -> Result<(), DieselError>;
 fn validate_recursive_cte_rows(rows: &[i32]) -> Result<(), DieselError>;
 ```
 
-`audit_sqlite_features` keeps its public signature. The three helpers are
-private to the module and exist so that the failure paths can be tested without
-a broken SQLite library. No new public type, trait, or dependency is introduced.
+At the time this stage was written, `audit_sqlite_features` kept its public
+signature. It no longer does: on 2026-12-15 the return type changed to
+`Result<(), SqliteAuditError>` so the failing capability is carried as data (see
+`Decision log`). The three helpers shown remain private to the module and
+exist so that the failure paths can be tested without a broken SQLite library.
+No dependency is added by any of this.
 
 No new crate is added. The work uses `diesel`, `diesel_async`, `rstest`, and
 `proptest`, all already present; `proptest` is a workspace dev-dependency

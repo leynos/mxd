@@ -10,10 +10,11 @@
 //! The bootstrap process:
 //!
 //! 1. Establishes a database connection pool
-//! 2. Creates a shared Argon2 instance for password hashing
-//! 3. Builds a `WireframeServer` with Hotline preamble hooks
-//! 4. Registers the Hotline frame codec and routes
-//! 5. Binds and runs the server
+//! 2. Audits the linked `SQLite` library, when that feature is enabled
+//! 3. Creates a shared Argon2 instance for password hashing
+//! 4. Builds a `WireframeServer` with Hotline preamble hooks
+//! 5. Registers the Hotline frame codec and routes
+//! 6. Binds and runs the server
 //!
 //! [`HotlineFrameCodec`]: crate::wireframe::codec::HotlineFrameCodec
 
@@ -149,12 +150,17 @@ impl WireframeBootstrap {
             .context("failed to establish database pool")?;
         // Audit the linked SQLite library before binding the listener, so an
         // incompatible library fails the startup rather than the first query.
+        // Reporting belongs here rather than inside the audit, so the warning
+        // an operator sees is attributable to this entry point.
         #[cfg(feature = "sqlite")]
         {
             let mut conn = pool.get().await.context("failed to get db connection")?;
-            crate::db::audit_sqlite_features(&mut conn)
-                .await
-                .context("SQLite capability audit failed")?;
+            if let Err(error) = crate::db::audit_sqlite_features(&mut conn).await {
+                return Err(
+                    crate::server::audit_report::report_sqlite_audit_failure(error)
+                        .context(crate::server::audit_report::SQLITE_AUDIT_CONTEXT),
+                );
+            }
         }
         let argon2 = Arc::new(admin::argon2_from_config(&config)?);
 

@@ -227,3 +227,79 @@ fn app_factory_wraps_build_application_errors() {
         "wrapped error should preserve the wireframe failure details"
     );
 }
+
+/// The Wireframe boundary reports an audit failure as a structured warning
+/// naming the failing capability, and still returns the audit error.
+///
+/// `run_audits_before_binding_the_listener` checks ordering but not reporting:
+/// the warning could be deleted, or its `capability` field set to a constant,
+/// and that test would still pass. This one captures the event the boundary
+/// emits and pins its level, message and label.
+///
+/// The audit runs on a current-thread runtime inside the captured scope, so the
+/// event is recorded on the thread that installed the dispatcher.
+#[cfg(feature = "sqlite")]
+#[rstest]
+#[case::version(crate::db::TestCapability::Version, "version")]
+#[case::json1(crate::db::TestCapability::Json1JsonEach, "json1_json_each")]
+#[case::recursive_cte(crate::db::TestCapability::RecursiveCte, "recursive_cte")]
+fn audit_failure_is_reported_at_the_boundary(
+    #[case] injected: crate::db::TestCapability,
+    #[case] expected_label: &str,
+) {
+    use crate::wireframe::test_helpers::tracing::RecordingSubscriber;
+
+    let subscriber = RecordingSubscriber::default();
+    let dispatch = tracing::Dispatch::new(subscriber.clone());
+    let occupied = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .expect("occupying listener must bind");
+    let bind_addr = occupied
+        .local_addr()
+        .expect("occupied address must resolve");
+    let temp_dir = TempDir::new().expect("temporary directory must be created");
+    let config = AppConfig {
+        bind: bind_addr.to_string(),
+        database: temp_dir
+            .path()
+            .join("audited.mxd.db")
+            .to_string_lossy()
+            .into_owned(),
+        argon2_m_cost: 1024,
+        argon2_t_cost: 1,
+        argon2_p_cost: 1,
+        ..AppConfig::default()
+    };
+    let bootstrap = WireframeBootstrap::prepare(config).expect("bootstrap must prepare");
+    let runtime = Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("current-thread runtime must build");
+
+    let error = tracing::dispatcher::with_default(&dispatch, || {
+        let _injection = crate::db::inject_audit_failure(injected);
+        runtime
+            .block_on(bootstrap.run())
+            .expect_err("an audit failure must abort startup")
+    });
+
+    let chain = format!("{error:#}");
+    assert!(
+        chain.contains(crate::server::audit_report::SQLITE_AUDIT_CONTEXT),
+        "the boundary must attach the audit context: {chain}"
+    );
+
+    let events = subscriber.take_events();
+    let warning = events
+        .iter()
+        .find(|event| event.level() == tracing::Level::WARN)
+        .unwrap_or_else(|| panic!("the boundary must emit a warning; events: {events:?}"));
+    assert_eq!(
+        warning.field("capability"),
+        Some(expected_label),
+        "the warning must name the failing capability"
+    );
+    assert_eq!(
+        warning.message(),
+        Some(crate::server::audit_report::SQLITE_AUDIT_CONTEXT)
+    );
+}

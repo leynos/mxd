@@ -29,6 +29,14 @@
 //! listener binds. All three reach it through the re-export at `src/db/mod.rs`,
 //! as does the `PostgreSQL` entry point.
 //!
+//! Reporting is a boundary responsibility, not an audit one. The audit returns
+//! [`SqliteAuditError`], which carries the failing capability as data; each
+//! boundary emits the structured warning and attaches its own context. Keeping
+//! the event out of this module is what lets the audit be tested for silence:
+//! an audit that logged on its own would make a boundary's event impossible to
+//! attribute, and a test that only checked the returned error could not tell
+//! the two apart.
+//!
 //! Probe text and its expected rows live in the private `probes` submodule,
 //! which keeps a query and the answer it must produce next to each other.
 //! Testing this module needs a way to fail an audit on demand, which the pure
@@ -45,18 +53,32 @@
 use diesel::QueryableByName;
 #[cfg(feature = "sqlite")]
 use diesel::result::Error as DieselError;
+#[cfg(feature = "postgres")]
 use diesel::result::QueryResult;
 use diesel_async::RunQueryDsl;
 #[cfg(feature = "sqlite")]
-use tracing::{debug, warn};
+use tracing::instrument;
 
 #[cfg(feature = "sqlite")]
 use super::connection::DbConnection;
 
 #[cfg(feature = "sqlite")]
+mod error;
+#[cfg(feature = "sqlite")]
 mod probes;
 
+#[cfg(feature = "sqlite")]
+pub use self::error::SqliteAuditError;
+#[cfg(feature = "sqlite")]
+use self::error::{Capability, probe_failure};
 #[cfg(all(test, feature = "sqlite"))]
+pub(crate) use self::error::{Capability as TestCapability, probe_failure_for_tests};
+
+// The seam exists for unit tests and for integration tests, which run the real
+// binary and so need a channel that crosses a process boundary. `test-support`
+// is what makes that channel exist; neither shipped release binary enables it,
+// so production builds contain neither the module nor its call site.
+#[cfg(all(any(test, feature = "test-support"), feature = "sqlite"))]
 pub(crate) mod test_seam;
 
 /// Minimum `SQLite` version the application requires.
@@ -66,44 +88,6 @@ pub(crate) mod test_seam;
 /// older libraries reject at run time.
 #[cfg(feature = "sqlite")]
 const MINIMUM_SQLITE_VERSION: (u32, u32, u32) = (3, 35, 0);
-
-/// The fixed set of capabilities the audit probes.
-///
-/// The variants double as low-cardinality telemetry labels. Keep the set
-/// closed: a capability derived from runtime input would make the emitted
-/// labels unbounded. The displayed names are the ones an operator sees in the
-/// startup error, so they name the user-facing feature rather than the probe.
-#[cfg(feature = "sqlite")]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Capability {
-    /// The linked library reports a supported version.
-    Version,
-    /// The JSON1 `json_each` table-valued function answers usefully.
-    Json1JsonEach,
-    /// A recursive common table expression answers usefully.
-    RecursiveCte,
-}
-
-#[cfg(feature = "sqlite")]
-impl Capability {
-    /// Describe the capability as it appears in an operator-facing message.
-    const fn describe(self) -> &'static str {
-        match self {
-            Self::Version => "sqlite version",
-            Self::Json1JsonEach => "SQLite JSON1 json_each",
-            Self::RecursiveCte => "SQLite recursive CTE",
-        }
-    }
-
-    /// Name the capability as a stable, low-cardinality telemetry label.
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Version => "version",
-            Self::Json1JsonEach => "json1_json_each",
-            Self::RecursiveCte => "recursive_cte",
-        }
-    }
-}
 
 /// Verify that `SQLite` supports features required by the application.
 ///
@@ -115,61 +99,59 @@ impl Capability {
 ///
 /// Each check runs a query and inspects its result, so that a library which
 /// accepts the syntax but computes the wrong answer is still rejected.
-/// A failing check returns an error naming the capability at fault.
+///
+/// The audit emits no events. Reporting is the caller's job: each entry-point
+/// boundary turns the returned error into a structured warning and its own
+/// context, so an operator sees one event per failed start-up rather than one
+/// from each layer. [`SqliteAuditError::capability_label`] supplies the
+/// bounded label for that event.
 ///
 /// # Errors
-/// Returns an error if any capability is missing, if a probe query fails, or
-/// if a probe returns rows other than the expected ones.
+/// Returns [`SqliteAuditError`] if any capability is missing, if a probe query
+/// fails, or if a probe returns rows other than the expected ones. The error's
+/// display text names the capability at fault, and
+/// [`SqliteAuditError::capability_label`] names it as a telemetry field.
+///
+/// # Examples
+///
+/// A caller reports the failure without inspecting its message:
+///
+/// ```ignore
+/// if let Err(error) = audit_sqlite_features(&mut conn).await {
+///     tracing::warn!(
+///         capability = error.capability_label(),
+///         %error,
+///         "SQLite capability audit failed"
+///     );
+///     return Err(error.into());
+/// }
+/// ```
 #[cfg(feature = "sqlite")]
 #[must_use = "handle the result"]
-pub async fn audit_sqlite_features(conn: &mut DbConnection) -> QueryResult<()> {
-    run_sqlite_probes(conn)
-        .await
-        .inspect(|()| debug!("SQLite capability audit passed"))
-        .map_err(|(capability, error)| report_probe_failure(capability, error))
-}
-
-/// Log a failed probe and pass its error through unchanged.
-///
-/// The caller already wraps this error with an entry-point context. Emitting the
-/// capability as its own field keeps the failure machine-filterable without
-/// parsing the message.
-///
-/// This event copies the whole error into the `error` field, so whatever the
-/// error's `Display` produces reaches the log. The row validators therefore
-/// keep queried rows out of their errors and report only a row count; the
-/// driver errors raised by the fetch helpers describe the failure itself and
-/// are safe to include.
-#[cfg(feature = "sqlite")]
-fn report_probe_failure(capability: Capability, error: DieselError) -> DieselError {
-    warn!(
-        capability = capability.label(),
-        %error,
-        "SQLite capability audit failed"
-    );
-    error
+pub async fn audit_sqlite_features(conn: &mut DbConnection) -> Result<(), SqliteAuditError> {
+    run_sqlite_probes(conn).await
 }
 
 /// Run the three probes in order, stopping at the first failure.
 ///
-/// Returns the failing capability alongside the error so the caller can emit
-/// it as a telemetry label without re-deriving it from error text. The label is
-/// deliberately separate from the error: `probe_failure` is the only place
-/// that knows which probe ran, and threading the pair keeps that knowledge
-/// local rather than re-parsed downstream.
+/// Each failing step is labelled with the capability it proves, so the caller
+/// can report that label without re-deriving it from error text.
+/// `probe_failure` is the only place that knows which probe ran, and attaching
+/// the label there keeps that knowledge local rather than re-parsed downstream.
 ///
 /// # Errors
 ///
-/// Returns the first failing [`Capability`] paired with its [`DieselError`],
-/// and does not run the remaining probes. A version below the documented floor
-/// or an unparsable version string fails the version probe; a query the linked
+/// Returns the first failing [`Capability`] and its driver error, and does not
+/// run the remaining probes. A version below the documented floor or an
+/// unparsable version string fails the version probe; a query the linked
 /// library cannot execute fails that query's probe; and rows that differ from
 /// the expected constant fail the corresponding row validator.
 #[cfg(feature = "sqlite")]
-async fn run_sqlite_probes(conn: &mut DbConnection) -> Result<(), (Capability, DieselError)> {
-    // Read before the first `await`: the seam is thread-local, and everything
-    // below this point may resume on a blocking-pool thread.
-    #[cfg(test)]
+async fn run_sqlite_probes(conn: &mut DbConnection) -> Result<(), SqliteAuditError> {
+    // Read before the first `await`: the thread-local half of the seam belongs
+    // to the installing thread, and everything below this point may resume on a
+    // blocking-pool thread.
+    #[cfg(any(test, feature = "test-support"))]
     if let Some(failure) = test_seam::injected_failure() {
         return Err(failure);
     }
@@ -177,46 +159,57 @@ async fn run_sqlite_probes(conn: &mut DbConnection) -> Result<(), (Capability, D
     fetch_sqlite_version(conn)
         .await
         .and_then(|version| ensure_supported_sqlite_version(&version))
-        .map_err(|error| (Capability::Version, error))?;
+        .map_err(|error| SqliteAuditError::new(Capability::Version, error))?;
 
     probes::fetch_json_each_rows(conn)
         .await
         .and_then(|rows| validate_json_each_rows(&rows))
-        .map_err(|error| (Capability::Json1JsonEach, error))?;
+        .map_err(|error| SqliteAuditError::new(Capability::Json1JsonEach, error))?;
 
     probes::fetch_recursive_cte_rows(conn)
         .await
         .and_then(|rows| validate_recursive_cte_rows(&rows))
-        .map_err(|error| (Capability::RecursiveCte, error))
-}
-
-/// Build the error reported when a capability check fails.
-#[cfg(feature = "sqlite")]
-fn probe_failure(capability: Capability, detail: &str) -> DieselError {
-    DieselError::QueryBuilderError(Box::new(std::io::Error::other(format!(
-        "{} probe failed: {detail}",
-        capability.describe()
-    ))))
+        .map_err(|error| SqliteAuditError::new(Capability::RecursiveCte, error))
 }
 
 /// Read the version string reported by the linked `SQLite` library.
+///
+/// The span names the storage boundary this crosses, so a slow or failing
+/// audit is visible in a trace alongside the rest of the database work rather
+/// than only as an error after the fact.
 #[cfg(feature = "sqlite")]
 async fn fetch_sqlite_version(conn: &mut DbConnection) -> Result<String, DieselError> {
+    // Read before the query is awaited, and before any `.await` at all, so the
+    // thread-local override stays on the thread that installed it. A result
+    // injection is only ever installed in-process, so `cfg(test)` is the whole
+    // predicate; the environment channel carries aborts, not results.
+    #[cfg(test)]
+    if let Some(version) = test_seam::injected_sqlite_version() {
+        return Ok(version);
+    }
+
+    traced_sqlite_version(conn).await
+}
+
+/// The audited half of [`fetch_sqlite_version`], behind a span.
+///
+/// The span is on this helper rather than the caller because `#[instrument]`
+/// expands to statements before the body, and the caller declares its row type
+/// inside the body; `clippy::items_after_statements` rejects that ordering.
+/// Splitting keeps both rules satisfied without an allowance.
+#[cfg(feature = "sqlite")]
+#[instrument(
+    name = "sqlite_capability_audit.version",
+    skip_all,
+    fields(capability = "version")
+)]
+async fn traced_sqlite_version(conn: &mut DbConnection) -> Result<String, DieselError> {
     use diesel::{sql_query, sql_types::Text};
 
     #[derive(QueryableByName)]
     struct SqliteVersion {
         #[diesel(sql_type = Text)]
         version: String,
-    }
-
-    // Read before the query is awaited, and before any `.await` at all, so the
-    // thread-local override stays on the thread that installed it. It sits
-    // after the row type because `clippy::items_after_statements` forbids
-    // declaring an item below the first statement in a block.
-    #[cfg(test)]
-    if let Some(version) = test_seam::injected_sqlite_version() {
-        return Ok(version);
     }
 
     sql_query("SELECT sqlite_version() AS version")
@@ -278,11 +271,11 @@ fn json_each_rows_match(rows: &[(i32, String)]) -> bool {
 
 /// Describe a row mismatch without disclosing the rows.
 ///
-/// `report_probe_failure` copies this text into a `warn!` field, so anything
-/// returned here is written to whatever sink the subscriber uses. The expected
-/// output is a compile-time constant in this module and safe to name; the
-/// rows actually read from the database are not, so only their count is
-/// reported and the contents are described rather than reproduced.
+/// The detail is copied into the returned error, which a boundary writes to
+/// whatever sink its subscriber uses. The expected output is a compile-time
+/// constant in this module and safe to name; the rows actually read from the
+/// database are not, so only their count is reported and the contents are
+/// described rather than reproduced.
 #[cfg(feature = "sqlite")]
 fn row_mismatch_detail(observed: usize, expected: usize) -> String {
     if observed == expected {

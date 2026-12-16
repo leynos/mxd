@@ -77,8 +77,8 @@ fn recursive_cte_rejects_unexpected_rows(#[case] rows: &[i32]) {
 
 /// A rejected row set must not have its rows copied into the error text.
 ///
-/// `report_probe_failure` puts the whole error into a `warn!` field, so any row
-/// value present here would be written to the log. The probe rows are a
+/// The boundary reporting helper puts the whole error into a `warn!` field, so
+/// any row value present here would be written to the log. The probe rows are a
 /// fixed constant today, but the contract is that this module never treats
 /// database output as log-safe, and a future probe over real data would
 /// otherwise inherit the leak silently. Distinctive sentinel values prove the
@@ -114,9 +114,10 @@ fn rejected_recursive_cte_rows_are_not_echoed(#[case] rows: &[i32]) {
 /// Declared as data rather than spelled inline so the two views of the same
 /// capability cannot drift apart, and so the table is the single place a
 /// maintainer edits when the set changes. Both the label and the description
-/// are observable outside this crate — the label is a `tracing` field value
-/// and the description is the tail of the user-visible start-up error — which
-/// is why both are pinned rather than derived.
+/// are observable outside this crate — the label is the `capability` field a
+/// reporting boundary emits and the description is the tail of the
+/// user-visible start-up error — which is why both are pinned rather than
+/// derived.
 const CAPABILITY_CONTRACT: &[(Capability, &str, &str)] = &[
     (Capability::Version, "version", "sqlite version"),
     (
@@ -159,6 +160,36 @@ fn capability_labels_are_distinct() {
     assert_eq!(labels.len(), total, "two capabilities share a label");
 }
 
+/// The public audit exposes the failing capability without parsing its text.
+///
+/// `capability_contract_is_pinned` pins the private enum's label, but a public
+/// error that dropped the capability — or mapped every failure onto one label
+/// — would leave it passing. This drives the public audit through the seam and
+/// asserts the label the caller actually receives.
+#[rstest]
+#[case(Capability::Version)]
+#[case(Capability::Json1JsonEach)]
+#[case(Capability::RecursiveCte)]
+#[tokio::test]
+async fn audit_error_carries_the_failing_capability(#[case] capability: Capability) {
+    let mut conn = DbConnection::establish(":memory:")
+        .await
+        .expect("in-memory connection must open");
+
+    let error = {
+        let _injection = test_seam::inject_failure(capability);
+        audit_sqlite_features(&mut conn)
+            .await
+            .expect_err("an injected failure must reach the caller")
+    };
+
+    assert_eq!(
+        error.capability_label(),
+        capability.label(),
+        "the public error must carry the failing capability"
+    );
+}
+
 /// Run the three probe queries against a real library.
 ///
 /// The validator tests above supply their own rows, so they cannot show
@@ -190,12 +221,13 @@ async fn probes_execute_against_the_linked_library() {
     validate_recursive_cte_rows(&cte_rows).expect("recursive CTE must return the expected rows");
 }
 
-/// The audit reports an injected failure through its public signature.
+/// A failed audit must reach the caller with its capability intact.
 ///
 /// `probes_execute_against_the_linked_library` asserts only success, so
 /// `audit_sqlite_features` could stop calling `run_sqlite_probes` entirely and
 /// still pass. This test is the negative control: a failure that only the
-/// probes can observe must reach the caller, naming the capability.
+/// probes can observe must reach the caller, naming the capability both in its
+/// message and in its label.
 ///
 /// The seam is read before the first `await` and is thread-local, so this test
 /// needs no serialization against the success test above.
@@ -225,17 +257,72 @@ async fn audit_reports_injected_probe_failure(#[case] capability: Capability) {
     );
 }
 
-/// The audit rejects an incorrect JSON1 result, not just an aborted probe.
+/// The audit emits no events of its own, on either outcome.
 ///
-/// `audit_reports_injected_probe_failure` injects an abort, which returns from
-/// `run_sqlite_probes` before any fetch runs, so no validator is ever reached
-/// through the public audit. A `run_sqlite_probes` that fetched the rows but
-/// stopped checking them would leave that test and the direct validator tests
-/// above all passing. Here the fetch helper answers with a result set the
-/// audit must reject, and only the validator the public audit still has to
-/// call can reject it.
+/// Reporting moved to the entry-point boundary, and this test is what keeps it
+/// there. A `warn!` or `debug!` reinstated inside the audit would make a
+/// boundary's event indistinguishable from the audit's, and an operator would
+/// see one failure reported twice. The capture harness asserts the recorded
+/// list is empty, so a single stray log call fails the test.
+///
+/// Both a passing run and a failing one are covered: an audit that logged only
+/// on success would slip past a failure-only test, and vice versa. The
+/// three abort injections stand for the three probes, so a message added to
+/// only one of them is also caught.
+///
+/// This is a plain `#[test]` rather than a `#[tokio::test]` because the
+/// dispatcher is installed for a thread, not a task: the runtime is built
+/// inside the captured scope so the audit's poll, and any event it emitted
+/// synchronously, both happen on the recorded thread.
+#[rstest]
+#[case(None)]
+#[case(Some(Capability::Version))]
+#[case(Some(Capability::Json1JsonEach))]
+#[case(Some(Capability::RecursiveCte))]
+fn audit_emits_no_events(#[case] injected: Option<Capability>) {
+    use crate::wireframe::test_helpers::tracing::RecordingSubscriber;
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("current-thread runtime must build");
+    // Open the connection outside the captured scope: this test is about the
+    // audit's silence, and the driver or the runtime emitting an event while
+    // opening a connection would be neither the audit's doing nor something
+    // this test should fail on.
+    let mut conn = runtime
+        .block_on(DbConnection::establish(":memory:"))
+        .expect("in-memory connection must open");
+
+    let subscriber = RecordingSubscriber::default();
+    let dispatch = tracing::Dispatch::new(subscriber.clone());
+    let _injection = injected.map(test_seam::inject_failure);
+    let outcome = tracing::dispatcher::with_default(&dispatch, || {
+        runtime.block_on(audit_sqlite_features(&mut conn))
+    });
+
+    assert_eq!(
+        outcome.is_ok(),
+        injected.is_none(),
+        "the audit's verdict must follow the injection"
+    );
+    let events = subscriber.take_events();
+    assert!(
+        events.is_empty(),
+        "the audit must emit no events; it emitted: {events:?}"
+    );
+}
+
 /// Run the public audit on a fresh in-memory connection and assert it rejected
 /// the result that `injection` arranged for, naming `capability`.
+///
+/// This is the shared body of the two rejection tests below. An *abort*
+/// injection returns from `run_sqlite_probes` before any fetch runs, so no
+/// validator is ever reached through the public audit; a *result* injection
+/// instead answers the fetch, leaving the validator the audit still has to
+/// call as the only thing that can reject it. If `run_sqlite_probes` stopped
+/// calling a validator, the abort tests and the direct validator tests would
+/// both still pass, and only these tests would fail.
 ///
 /// The guard drops when this block ends, so a leaked override cannot affect a
 /// later test on the same thread.
@@ -244,12 +331,23 @@ async fn assert_audit_rejects_naming(injection: test_seam::InjectionGuard, capab
         .await
         .expect("in-memory connection must open");
 
-    let result = {
+    let error = {
         let _injection = injection;
-        audit_sqlite_features(&mut conn).await
+        audit_sqlite_features(&mut conn)
+            .await
+            .expect_err("an incorrect result must be rejected")
     };
 
-    assert_rejected_naming(result, capability);
+    assert_eq!(
+        error.capability_label(),
+        capability.label(),
+        "the failure must be attributed to the right capability"
+    );
+    assert!(
+        error.to_string().contains(capability.describe()),
+        "error must name {}: {error}",
+        capability.describe()
+    );
 }
 
 #[rstest]

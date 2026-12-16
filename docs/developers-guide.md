@@ -823,26 +823,45 @@ The module is split so that each file has one reason to change:
   support the probe syntax. `audit_postgres_features` covers the PostgreSQL
   backend. `MINIMUM_SQLITE_VERSION` is `(3, 35, 0)` because the `sqlite`
   feature enables Diesel's `returning_clauses_for_sqlite_3_35`, which emits
-  `RETURNING` clauses older libraries reject at run time. `Capability`
-  enumerates what is probed and pairs each variant with the operator-facing
-  `describe()` and `label()` text; `report_probe_failure` is the single place
-  that emits the structured warning.
+  `RETURNING` clauses older libraries reject at run time.
+- `error.rs` — `Capability`, the closed set of probed capabilities, and
+  `SqliteAuditError`, which pairs the failing capability with the driver error.
+  The error's `Display` delegates to the driver error, so the operator-facing
+  message is unchanged, and `capability_label()` supplies the bounded label a
+  boundary emits. Nothing in this module logs.
 - `probes.rs` — the row-returning probe text and the constant rows each probe
   must produce. Query text and expectation sit together so a change to one is
   made against the other. The probes read no table, which is why they cannot be
-  made to fail from database state.
-- `test_seam.rs` — test-only failure injection, compiled only under
-  `#[cfg(all(test, feature = "sqlite"))]`. It exists because those pure probes
-  cannot be made to fail on demand; without it the audit's failure path could
-  not be exercised at all. The combined attribute form is fine here; it is the
-  test modules below that must not use it. Because `audit` is a private module,
+  made to fail from database state. Each fetch helper carries an
+  `#[instrument]` span named `sqlite_capability_audit.*`, whose only field is
+  the bounded capability label.
+- `test_seam.rs` — test-only failure injection. It exists because those pure
+  probes cannot be made to fail on demand; without it the audit's failure path
+  could not be exercised at all. It has two channels: thread-local overrides
+  for in-process tests, and the `MXD_TEST_FAIL_NEXT_SQLITE_AUDIT` environment
+  variable for the integration tests that run a real binary. The environment
+  channel compiles only under the `test-support` feature, which the integration
+  tests enable and neither release binary does; the thread-local overrides
+  compile only under `cfg(test)`. Because `audit` is a private module,
   `src/db/mod.rs` re-exports `fail_next_audit` for entry points that need to
   drive their own failure path without widening the audit's surface. Every
-  injection is a thread-local whose guard resets on drop, so a test that uses
-  one must run on a current-thread runtime — `#[tokio::test]`'s default — or
-  the read and the drop can land on different polling threads.
-- `tests.rs` — probe and validator tests. `version_tests.rs` — the version floor
-  and its `version_contract` property.
+  thread-local injection's guard resets on drop, so a test that uses one must
+  run on a current-thread runtime — `#[tokio::test]`'s default — or the read
+  and the drop can land on different polling threads.
+- `tests.rs` — probe and validator tests, including `audit_emits_no_events`,
+  which asserts the audit's silence. `version_tests.rs` — the version floor and
+  its `version_contract` property.
+
+Reporting lives at the boundary, not in the audit. `src/server/audit_report.rs`
+holds `report_sqlite_audit_failure`, which emits the single structured `warn!`
+(a `capability` field plus the error) and returns the error for the caller to
+contextualize, and `SQLITE_AUDIT_CONTEXT`, the context string all three entry
+points attach. Keeping those in one place is what lets a test assert the
+event's level, message and label without three copies of the call; it also
+means a boundary that reports is distinguishable from the audit, which never
+does. `tests/sqlite_audit_rejection.rs` exercises the real binaries end to end,
+so the shipped exit status and stderr are covered as well as the in-process
+ordering.
 
 The test seam offers two kinds of injection, and the distinction matters when
 adding a test. An *abort* injection (`fail_next_audit`, `inject_failure`) stops

@@ -72,13 +72,17 @@ async fn audit_rejects_a_version_below_the_floor(#[case] version: &str) {
             .expect_err("an unsupported version must be rejected")
     };
 
+    assert_eq!(
+        error.capability_label(),
+        Capability::Version.label(),
+        "the failure must be attributed to the version capability"
+    );
     assert!(
         error.to_string().contains(Capability::Version.describe()),
         "the error must name the version capability: {error}"
     );
 }
 
-#[cfg(feature = "sqlite")]
 mod version_contract {
     //! Acceptance is exactly the comparison the audit claims to make.
     //!

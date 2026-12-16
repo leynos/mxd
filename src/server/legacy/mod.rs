@@ -157,10 +157,13 @@ async fn setup_database(database: &str, migration_timeout_secs: Option<u64>) -> 
     let pool: DbPool = create_pool(database).await?;
     {
         let mut conn = pool.get().await.context("failed to get db connection")?;
+        // Report at this boundary, not inside the audit, so the structured
+        // warning is attributable to the entry point that aborted.
         #[cfg(feature = "sqlite")]
-        crate::db::audit_sqlite_features(&mut conn)
-            .await
-            .context("SQLite capability audit failed")?;
+        if let Err(error) = crate::db::audit_sqlite_features(&mut conn).await {
+            return Err(super::audit_report::report_sqlite_audit_failure(error)
+                .context(super::audit_report::SQLITE_AUDIT_CONTEXT));
+        }
         #[cfg(all(feature = "postgres", not(feature = "sqlite")))]
         if is_postgres_url(database) {
             crate::db::audit_postgres_features(&mut conn).await?;

@@ -7,7 +7,10 @@ use anyhow::Result;
 use argon2::Argon2;
 #[cfg(feature = "sqlite")]
 use diesel_async::{AsyncConnection, RunQueryDsl};
-#[cfg(all(feature = "postgres", not(feature = "sqlite")))]
+// One import covers both lanes: the PostgreSQL-only tests use it without the
+// `sqlite` feature, and the audit-ordering tests use it with it. A separate
+// import per lane would collide when `lint` builds enable both backends.
+#[cfg(any(feature = "sqlite", feature = "postgres"))]
 use rstest::rstest;
 #[cfg(feature = "sqlite")]
 use tempfile::TempDir;
@@ -219,5 +222,75 @@ async fn run_daemon_audits_before_binding_the_listener() {
     assert!(
         !chain.contains("Address already in use"),
         "the audit must run before the listener binds: {chain}"
+    );
+}
+
+/// The legacy boundary reports the failure as a structured warning.
+///
+/// `run_daemon_audits_before_binding_the_listener` proves the ordering but not
+/// the reporting: the warning could be removed, or its label set to a
+/// constant, and it would still pass. This captures the event and pins its
+/// level, message and capability field.
+#[cfg(feature = "sqlite")]
+#[rstest]
+#[case::version(crate::db::TestCapability::Version, "version")]
+#[case::json1(crate::db::TestCapability::Json1JsonEach, "json1_json_each")]
+#[case::recursive_cte(crate::db::TestCapability::RecursiveCte, "recursive_cte")]
+fn audit_failure_is_reported_at_the_boundary(
+    #[case] injected: crate::db::TestCapability,
+    #[case] expected_label: &str,
+) {
+    use crate::wireframe::test_helpers::tracing::RecordingSubscriber;
+
+    let occupied = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .expect("occupying listener must bind");
+    let bind_addr = occupied
+        .local_addr()
+        .expect("occupied address must resolve");
+    let temp_dir = TempDir::new().expect("temporary directory must be created");
+    let cfg = crate::server::AppConfig {
+        bind: bind_addr.to_string(),
+        database: temp_dir
+            .path()
+            .join("audited.mxd.db")
+            .to_string_lossy()
+            .into_owned(),
+        argon2_m_cost: 1024,
+        argon2_t_cost: 1,
+        argon2_p_cost: 1,
+        ..crate::server::AppConfig::default()
+    };
+    let subscriber = RecordingSubscriber::default();
+    let dispatch = tracing::Dispatch::new(subscriber.clone());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("current-thread runtime must build");
+
+    let error = tracing::dispatcher::with_default(&dispatch, || {
+        let _injection = crate::db::inject_audit_failure(injected);
+        runtime
+            .block_on(super::run_daemon(cfg))
+            .expect_err("an audit failure must abort start-up")
+    });
+
+    assert!(
+        format!("{error:#}").contains(crate::server::audit_report::SQLITE_AUDIT_CONTEXT),
+        "the boundary must attach the audit context: {error:#}"
+    );
+
+    let events = subscriber.take_events();
+    let warning = events
+        .iter()
+        .find(|event| event.level() == tracing::Level::WARN)
+        .unwrap_or_else(|| panic!("the boundary must emit a warning; events: {events:?}"));
+    assert_eq!(
+        warning.field("capability"),
+        Some(expected_label),
+        "the warning must name the failing capability"
+    );
+    assert_eq!(
+        warning.message(),
+        Some(crate::server::audit_report::SQLITE_AUDIT_CONTEXT)
     );
 }
