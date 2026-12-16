@@ -316,9 +316,15 @@ Thresholds that trigger escalation when breached.
     merged with `origin/main`, resolving that one file to `main`'s version (a
     rewrite that already satisfies the lint) and bringing in the `#765` UI
     warm-up fix. `git merge` reported the merge clean apart from that file.
-  - Post-merge, `cargo check --all-targets`, `make check-fmt`, and the full
-    `make lint` and `make test` are re-run; the per-run outcomes are recorded as
-    they complete.
+  - Post-merge, all four required gates pass on the merged tree:
+    `cargo check --all-targets` finished clean; `make check-fmt`, `make lint`
+    (three feature lanes, Clippy and Whitaker), `make typecheck`, and
+    `make test` all exit 0. `make test` ran every sub-target green:
+    `test-postgres` 549, `test-sqlite` 633, `test-wireframe-only` 606,
+    `test-rstest-bdd-ui` 3 (the previously timed-out test now passes with
+    `#765`), `test-verification` 69, `test-fuzz-harness` 8,
+    `test-concurrency` 7, `test-doc` 28. `make markdownlint` (with spelling)
+    and `make nixie` also pass.
 
 ## Surprises & discoveries
 
