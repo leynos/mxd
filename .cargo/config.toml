@@ -1,12 +1,42 @@
+# Repository-wide Cargo defaults for the development build standard
+# (concordat rule `rust-build-defaults`).
+#
+# The parallel `rustc` frontend and, on Linux, the `mold` linker are the
+# defaults for every development, test, lint and typecheck build. Cargo
+# auto-discovers this file, so a bare `cargo build` gets them too.
+#
+# Cargo selects a single `rustflags` source rather than merging them: a
+# matching `[target.*]` table replaces `[build] rustflags` outright, and an
+# assigned `RUSTFLAGS` replaces both. Every flag is therefore repeated in each
+# source here, and the Makefile and the `build-test` job restate them wherever
+# they assign `RUSTFLAGS`. Coverage and release builds assign it without them
+# on purpose.
+[unstable]
+codegen-backend = true
+# The dev-build footprint standard (DF-003): from `nightly-2026-07-31` the
+# native key avoids duplicated metadata in the rlibs (Cargo still produces the
+# `.rmeta` files), replacing `no-embed-metadata`.
+embed-metadata = false
+
+[build]
+rustflags = ["-Zthreads=8"]
+
+# `mold` ships for Linux only, so the linker flag lives in a Linux-only table.
+# macOS and Windows fall through to `[build] rustflags` above and keep their
+# platform linker.
+[target.'cfg(target_os = "linux")']
+rustflags = ["-Zthreads=8", "-Clink-arg=-fuse-ld=mold"]
+
 [profile.dev]
+# Cranelift disabled estate-wide on 14 November 2026 (concordat ADR; review 14 May 2027). Uncomment to opt back in.
+# codegen-backend = "cranelift"
 opt-level = 1          # default is 0; 1 shrinks a bit without killing compile times
-debug = 1              # 2 is “full debuginfo”; 1 is usually enough
+debug = 0
 debug-assertions = true
 overflow-checks = true
-incremental = true
+incremental = false
 panic = "unwind"       # keep nice backtraces in normal dev builds
 strip = "none"         # don't strip by default for dev
 
 [check-cfg]
 features = ["json5", "yaml", "toml"]
-

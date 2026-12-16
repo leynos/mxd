@@ -1,4 +1,4 @@
-.PHONY: help all clean build release test test-doc test-postgres test-sqlite test-wireframe-only test-verification test-fuzz-harness validator-sqlite-server validator-postgres-server test-validator-sqlite test-validator-postgres lint lint-postgres lint-sqlite lint-wireframe-only typecheck typecheck-postgres typecheck-sqlite typecheck-wireframe-only fmt check-fmt markdownlint nixie audit rust-audit corpus sqlite postgres sqlite-release postgres-release tlc tlc-handshake spelling test-codescene-boundary test-spelling-gate test-workflow-contracts check-locked test-dependabot-policy test-concurrency check-loom test-loom test-loom-runner warm-postgres
+.PHONY: help all clean build release fetch test test-doc test-postgres test-sqlite test-wireframe-only test-verification test-fuzz-harness test-rstest-bdd-ui test-rstest-bdd-ui-timeouts validator-sqlite-server validator-postgres-server test-validator-sqlite test-validator-postgres lint lint-postgres lint-sqlite lint-wireframe-only typecheck typecheck-postgres typecheck-sqlite typecheck-wireframe-only fmt check-fmt markdownlint nixie audit rust-audit corpus sqlite postgres sqlite-release postgres-release tlc tlc-handshake spelling test-codescene-boundary test-spelling-gate test-workflow-contracts check-locked test-dependabot-policy test-concurrency test-members check-loom test-loom test-loom-runner warm-postgres prepare-nested-builds prepare-rstest-bdd-ui interrogate install-kani kani
 
 export PATH := $(HOME)/.cargo/bin:$(HOME)/.local/bin:$(HOME)/.bun/bin:$(PATH)
 
@@ -51,6 +51,11 @@ ifneq ($(wildcard $(MDLINT_FALLBACK)),)
 endif
 WHITAKER_BIN_DIR := $(if $(WHITAKER_PATH),$(dir $(WHITAKER_PATH)))
 TOOL_PATH_PREFIX := $(shell printf '%s\n' "$(CARGO_BIN_DIR)" "$(WHITAKER_BIN_DIR)" "$(LOCAL_BIN_DIR)" | awk 'NF { printf "%s%s", sep, $$0; sep=":" }')
+# Put the resolved Cargo, Whitaker and local tool directories ahead of the
+# caller's PATH for every recipe, so the Whitaker recipes need no `PATH=` prefix
+# of their own: the build-standard rule does not read a prefix with Make
+# functions in it as an isolated route.
+export PATH := $(TOOL_PATH_PREFIX)$(if $(TOOL_PATH_PREFIX),:)$(PATH)
 NIXIE ?= nixie
 UV ?= uv
 UV_ENV = UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools
@@ -67,6 +72,22 @@ WORKFLOW_CONTRACT_SRCS := $(wildcard tests/workflow_contracts/*.py)
 TLC_RUNNER ?= ./scripts/run-tlc.sh
 TLC_IMAGE ?= ghcr.io/leynos/mxd/mxd-tlc:latest
 RSTEST_TIMEOUT ?= 20
+# The build standard (Concordat `rust-build-defaults`): the parallel `rustc`
+# frontend and, on Linux, the `mold` linker. An assigned `RUSTFLAGS` replaces
+# every `rustflags` source in `.cargo/config.toml`, so each gate recipe that
+# assigns it restates both through `GATE_RUSTFLAGS`, keeping any inherited value
+# (CI's setup-rust exports one). The Whitaker recipes keep a bare
+# `-D warnings`: Whitaker builds its lint driver on another toolchain, which
+# must not inherit development flags.
+BUILD_HOST_OS := $(shell uname -s)
+STANDARD_RUSTFLAGS := -Zthreads=8$(if $(filter Linux,$(BUILD_HOST_OS)), -Clink-arg=-fuse-ld=mold)
+# The linker flag is chosen from the host, so a gate that compiles for another
+# target would get the wrong one. Refuse that rather than guess; run a
+# cross-compiling build with `cargo` directly.
+STANDARD_TARGET_GUARD = $(if $(strip $(CARGO_BUILD_TARGET)),$(error the build standard picks `mold` from the host; unset CARGO_BUILD_TARGET, or run cargo directly))
+# Cargo gives `CARGO_ENCODED_RUSTFLAGS` precedence over `RUSTFLAGS`, so a gate
+# removes it and lets the composed `RUSTFLAGS` govern.
+GATE_RUSTFLAGS = $(STANDARD_TARGET_GUARD)env -u CARGO_ENCODED_RUSTFLAGS RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }-D warnings $(STANDARD_RUSTFLAGS)"
 SQLITE_FEATURES := --features sqlite
 POSTGRES_FEATURES := --no-default-features --features "postgres legacy-networking"
 TEST_SQLITE_FEATURES := --features "sqlite test-support"
@@ -88,17 +109,6 @@ PG_WARM_DIR ?= $(CURDIR)/.pg-embedded/warm
 # directory left by one test process then refuses the next. A fixed password
 # for these throwaway local clusters keeps every process in agreement.
 PG_PASSWORD ?= mxd-embedded-test
-# Pin the PostgreSQL bundle, not just the harness. The October theseus rebuilds
-# express the time-zone aliases as tar hard links, and the postgresql_archive
-# that pg-embed-setup-unpriv 0.6.3 depends on skips hard links, so
-# share/timezone/UTC never lands and every diesel connection fails with
-# `invalid value for parameter "TimeZone": "UTC"`. The August 18.6.0 asset was
-# built --with-system-tzdata and is still the original upload, so it is intact
-# and reproducible. The pin must be exact: the variable is parsed as a semver
-# requirement and the highest match wins, so a range would select 18.6.1 again.
-# Remove it once a pg-embed-setup-unpriv release can select
-# postgresql_archive 0.22.0 or newer, which extracts hard links.
-PG_VERSION_REQ ?= =18.6.0
 
 all: check-fmt typecheck lint test spelling
 
@@ -130,13 +140,22 @@ check-fmt: ## Verify formatting for Rust and Markdown sources
 check-locked: ## Refuse a lockfile the manifest does not admit
 	$(CARGO) metadata --locked --format-version 1 >/dev/null
 
+# Serial: 177 contract tests in 7 s in CI (jobs API, run 48788452287), so xdist's
+# worker start-up would cost more than it saves.
 test-workflow-contracts: ## Assert the CI workflows place and gate what they claim
 	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) format --isolated --target-version py313 --check $(WORKFLOW_CONTRACT_SRCS)
 	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) check --isolated --target-version py313 $(WORKFLOW_CONTRACT_SRCS)
+	# The `test_rstest_bdd_ui_timeout_*` modules drive a real nextest over
+	# generated fixtures and take minutes, so they belong to
+	# `test-rstest-bdd-ui-timeouts` rather than here. Without the exclusion this
+	# target would run them on any machine that happens to have nextest
+	# installed, which is neither fast nor Rust-free. The ruff checks above
+	# still lint them, because they are cheap.
 	@PYTHONPATH=tests/workflow_contracts $(UV_ENV) $(UV) run --no-project \
 		--python 3.14 --with pytest==9.0.2 --with pyyaml==$(PYYAML_VERSION) \
 		--with hypothesis==6.168.5 \
 		python -m pytest tests/workflow_contracts -c /dev/null --rootdir=. \
+		--ignore-glob='tests/workflow_contracts/test_rstest_bdd_ui_timeout_*.py' \
 		-p no:cacheprovider
 
 typecheck: typecheck-postgres typecheck-sqlite typecheck-wireframe-only ## Run cargo check for all feature sets
@@ -150,19 +169,61 @@ typecheck-sqlite: ## Run cargo check with the sqlite backend
 typecheck-wireframe-only: ## Run cargo check with legacy networking disabled
 	$(CARGO) check $(WIREFRAME_ONLY_FEATURES)
 
-lint: lint-postgres lint-sqlite lint-wireframe-only ## Run Clippy and Whitaker for all feature sets
+# Interrogate measures docstring presence over every Python file the repository
+# owns. Add a new Python directory to INTERROGATE_TARGETS. No `--python` pin: a
+# managed interpreter would be downloaded, and a PyO3 build could link it.
+INTERROGATE_VERSION ?= 1.7.0
+INTERROGATE_TARGETS ?= scripts tests
+# Level 2 prints a MISSED row per undocumented definition, which the
+# `interrogate` target fails on: the rounded percentage alone passes a lone gap.
+INTERROGATE_FLAGS ?= -vv --fail-under 100
+# Cargo target directories (build output, generated stubs and the scratch crates
+# of nested probes) are not owned by the repository. Interrogate 1.7.0 resolves
+# each `--exclude` to an absolute path and skips a file when its path matches
+# "<exclude>*" under fnmatch, where `*` also crosses `/`. A pattern must
+# therefore end in `/*`: a bare `target` would also skip `target_utils.py`.
+# `target/*` prunes the root directory and `*/target/*` a nested crate's.
+# `CARGO_TARGET_DIR` and `CARGO_BUILD_TARGET_DIR` are excluded too, with the
+# fnmatch metacharacters in their values escaped so that they match literally.
+# Limitation: owned Python under a directory literally named `target` would be
+# skipped by `*/target/*`, so the recipe fails if Git tracks any such file.
+fnmatch_escape = $(subst ?,[?],$(subst *,[*],$(subst [,[[],$(1))))
+INTERROGATE_EXCLUDES ?= --exclude 'target/*' --exclude '*/target/*' \
+	$(if $(CARGO_TARGET_DIR),--exclude '$(call fnmatch_escape,$(CARGO_TARGET_DIR))/*') \
+	$(if $(CARGO_BUILD_TARGET_DIR),--exclude '$(call fnmatch_escape,$(CARGO_BUILD_TARGET_DIR))/*')
+INTERROGATE = $(UV) tool run \
+	--from 'interrogate==$(INTERROGATE_VERSION)' interrogate
+
+# Interrogate rounds its percentage to one decimal, so `--fail-under 100` alone
+# passes a lone gap in a large repository; fail on any MISSED row as well.
+interrogate: ## Enforce complete Python docstring coverage
+	@owned="$$(git ls-files -- ':(glob)target/**/*.py' ':(glob)**/target/**/*.py' 2>/dev/null)"; \
+	  if [ -n "$$owned" ]; then \
+	    printf '%s\n' "interrogate: tracked Python under a target/ directory is excluded from the gate; move it:" "$$owned" >&2; \
+	    exit 1; \
+	  fi
+	@report="$$($(INTERROGATE) $(INTERROGATE_FLAGS) $(INTERROGATE_EXCLUDES) $(INTERROGATE_TARGETS))"; \
+	  status=$$?; \
+	  printf '%s\n' "$$report"; \
+	  test "$$status" -eq 0 || exit "$$status"; \
+	  if printf '%s\n' "$$report" | grep -q '| *MISSED *|'; then \
+	    printf '%s\n' 'interrogate: undocumented definitions remain; see the MISSED rows above' >&2; \
+	    exit 1; \
+	  fi
+
+lint: interrogate lint-postgres lint-sqlite lint-wireframe-only ## Run Clippy and Whitaker for all feature sets
 
 lint-postgres: ## Run Clippy and Whitaker with the postgres backend
 	$(CARGO) clippy $(TEST_POSTGRES_FEATURES) $(CLIPPY_FLAGS)
-	PATH="$(TOOL_PATH_PREFIX)$(if $(TOOL_PATH_PREFIX),:)$$PATH" RUSTFLAGS="-D warnings" $(WHITAKER) --all -- $(TEST_POSTGRES_FEATURES) --all-targets
+	env -u CARGO_ENCODED_RUSTFLAGS RUSTFLAGS="-D warnings" CARGO_UNSTABLE_CODEGEN_BACKEND=true CARGO_PROFILE_DEV_CODEGEN_BACKEND=llvm $(WHITAKER) --all -- --workspace $(TEST_POSTGRES_FEATURES) --all-targets
 
 lint-sqlite: ## Run Clippy and Whitaker with the sqlite backend
 	$(CARGO) clippy $(TEST_SQLITE_FEATURES) $(CLIPPY_FLAGS)
-	PATH="$(TOOL_PATH_PREFIX)$(if $(TOOL_PATH_PREFIX),:)$$PATH" RUSTFLAGS="-D warnings" $(WHITAKER) --all -- $(TEST_SQLITE_FEATURES) --all-targets
+	env -u CARGO_ENCODED_RUSTFLAGS RUSTFLAGS="-D warnings" CARGO_UNSTABLE_CODEGEN_BACKEND=true CARGO_PROFILE_DEV_CODEGEN_BACKEND=llvm $(WHITAKER) --all -- --workspace $(TEST_SQLITE_FEATURES) --all-targets
 
 lint-wireframe-only: ## Run Clippy and Whitaker with legacy networking disabled
 	$(CARGO) clippy $(WIREFRAME_ONLY_FEATURES) $(CLIPPY_FLAGS)
-	PATH="$(TOOL_PATH_PREFIX)$(if $(TOOL_PATH_PREFIX),:)$$PATH" RUSTFLAGS="-D warnings" $(WHITAKER) --all -- $(WIREFRAME_ONLY_FEATURES) --all-targets
+	env -u CARGO_ENCODED_RUSTFLAGS RUSTFLAGS="-D warnings" CARGO_UNSTABLE_CODEGEN_BACKEND=true CARGO_PROFILE_DEV_CODEGEN_BACKEND=llvm $(WHITAKER) --all -- --workspace $(WIREFRAME_ONLY_FEATURES) --all-targets
 
 markdownlint: spelling ## Lint Markdown files and enforce spelling
 	$(MDLINT) "**/*.md" "#.uv-cache" "#.uv-tools"
@@ -172,6 +233,8 @@ spelling: ## Enforce en-GB-oxendict in tracked text
 
 SPELLING_GATE_SRCS := $(wildcard tests/spelling_gate/*.py)
 
+# Serial: 5 tests in 8 s in CI (run 48788452287), so xdist's worker start-up
+# would cost more than it saves.
 test-spelling-gate: ## Prove the spelling gate rejects a prohibited phrase
 	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) format --isolated \
 		--target-version py313 --check $(SPELLING_GATE_SRCS)
@@ -184,6 +247,8 @@ test-spelling-gate: ## Prove the spelling gate rejects a prohibited phrase
 
 CODESCENE_BOUNDARY_SRCS := $(wildcard tests/codescene_boundary/*.py)
 
+# Serial: 35 tests in 6 s in CI (run 48788452287), so xdist's worker start-up
+# would cost more than it saves.
 test-codescene-boundary: ## Assert CodeScene coverage stays owned by main
 	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) format --isolated \
 		--target-version py313 --check $(CODESCENE_BOUNDARY_SRCS)
@@ -195,6 +260,8 @@ test-codescene-boundary: ## Assert CodeScene coverage stays owned by main
 
 DEPENDABOT_POLICY_SRCS := $(wildcard tests/dependabot_policy/*.py)
 
+# Serial: a one-second suite in CI (run 48788452287), so xdist's worker start-up
+# would cost more than it saves.
 test-dependabot-policy: ## Assert the Dependabot configuration holds what it must
 	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) format --isolated \
 		--target-version py313 --check $(DEPENDABOT_POLICY_SRCS)
@@ -243,7 +310,13 @@ tlc: tlc-handshake ## Run all TLA+ model checks
 tlc-handshake: ## Run TLC on handshake spec
 	TLC_IMAGE=$(TLC_IMAGE) $(TLC_RUNNER) crates/mxd-verification/tla/MxdHandshake.tla
 
-test: test-postgres test-sqlite test-wireframe-only test-rstest-bdd-ui test-verification test-fuzz-harness test-concurrency test-doc ## Run database, wireframe-only, rstest-bdd UI, verification, fuzz-harness, concurrency-kernel, and doc suites
+fetch: ## Download the locked dependencies once, so nested cargo runs offline
+	$(CARGO) fetch --locked
+
+# The suites run only after the fetch has succeeded, even under `make -j`.
+test-postgres test-sqlite test-wireframe-only test-rstest-bdd-ui test-verification test-fuzz-harness test-concurrency test-members test-doc: | fetch
+
+test: fetch test-postgres test-sqlite test-wireframe-only test-rstest-bdd-ui test-verification test-fuzz-harness test-concurrency test-members test-doc ## Run database, wireframe-only, rstest-bdd UI, verification, fuzz-harness, concurrency-kernel, workspace-member, and doc suites
 
 # Note: RSTEST_TIMEOUT is intentionally omitted for postgres tests because
 # TestCluster is !Send (uses ScopedEnv with PhantomData<*const ()>) and rstest's
@@ -254,10 +327,10 @@ test: test-postgres test-sqlite test-wireframe-only test-rstest-bdd-ui test-veri
 # cluster its own data directory, so the tests run at the default parallelism.
 # See "Embedded PostgreSQL in tests" in the developers' guide.
 test-postgres: ## Run tests with the postgres backend
-	NEXTEST_PROFILE=postgres PG_PASSWORD="$(PG_PASSWORD)" PG_VERSION_REQ="$(PG_VERSION_REQ)" RUSTFLAGS="-D warnings" $(CARGO) $(TEST_CMD) $(TEST_POSTGRES_FEATURES)
+	NEXTEST_PROFILE=postgres PG_PASSWORD="$(PG_PASSWORD)" $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) $(TEST_POSTGRES_FEATURES)
 
 warm-postgres: ## Download the embedded PostgreSQL binaries into PG_BINARY_CACHE_DIR
-	PG_VERSION_REQ="$(PG_VERSION_REQ)" PG_RUNTIME_DIR="$(PG_WARM_DIR)/install" PG_DATA_DIR="$(PG_WARM_DIR)/data" pg_embedded_setup_unpriv
+	PG_RUNTIME_DIR="$(PG_WARM_DIR)/install" PG_DATA_DIR="$(PG_WARM_DIR)/data" pg_embedded_setup_unpriv
 	test -n "$$(ls -A "$${PG_BINARY_CACHE_DIR:?set PG_BINARY_CACHE_DIR}")"
 	@status=0; \
 	for root in "$${PG_BINARY_CACHE_DIR:?set PG_BINARY_CACHE_DIR}" "$(PG_WARM_DIR)/install"; do \
@@ -275,23 +348,73 @@ warm-postgres: ## Download the embedded PostgreSQL binaries into PG_BINARY_CACHE
 	exit "$$status"
 
 test-sqlite: ## Run tests with the sqlite backend
-	RSTEST_TIMEOUT=$(RSTEST_TIMEOUT) RUSTFLAGS="-D warnings" $(CARGO) $(TEST_CMD) $(TEST_SQLITE_FEATURES)
+	RSTEST_TIMEOUT=$(RSTEST_TIMEOUT) $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) $(TEST_SQLITE_FEATURES)
 
 test-wireframe-only: ## Run tests with legacy networking disabled
-	RSTEST_TIMEOUT=$(RSTEST_TIMEOUT) RUSTFLAGS="-D warnings" $(CARGO) $(TEST_CMD) $(WIREFRAME_ONLY_FEATURES)
+	RSTEST_TIMEOUT=$(RSTEST_TIMEOUT) $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) $(WIREFRAME_ONLY_FEATURES)
 
-test-rstest-bdd-ui: ## Run compile-time rstest-bdd scenario tests
-	RUSTFLAGS="-D warnings" $(CARGO) $(TEST_CMD) -p rstest-bdd-ui-tests
+# Pay for the nested build the trybuild test starts, with no wall-clock cap, so
+# the timed test finds the fixture dependency tree built (see
+# `.config/nextest.toml`). `make test-rstest-bdd-ui` adds the gate's flags to
+# any inherited `RUSTFLAGS`; the nextest setup script that delegates here for a
+# direct or coverage run passes `NESTED_WARMUP_INHERIT=1`, so the warm-up builds
+# under exactly the flags the caller's nextest run will use (the environment is
+# left untouched, so an unset `RUSTFLAGS` stays unset and `.cargo/config.toml`
+# applies). A failing warm-up fails with its own error.
+WARMUP_ENV = $(if $(NESTED_WARMUP_INHERIT),,$(GATE_RUSTFLAGS) )
+
+prepare-rstest-bdd-ui: | fetch ## Warm the nested trybuild build the rstest-bdd UI test starts
+	$(WARMUP_ENV)$(CARGO) test --offline --locked -p rstest-bdd-ui-tests --test ui -- --test-threads=1
+
+prepare-nested-builds: prepare-rstest-bdd-ui ## Warm every nested build the tests start
+
+# The gate always warms under its own flags, whatever the caller's environment
+# says: only the delegated setup script may inherit the caller's.
+test-rstest-bdd-ui: override NESTED_WARMUP_INHERIT :=
+test-rstest-bdd-ui: prepare-nested-builds ## Run compile-time rstest-bdd scenario tests
+	# The `rstest-bdd-ui` profile raises the run-wide timeout, which an
+	# override cannot do. See "Compile-time scenario contracts" in the
+	# developers' guide.
+	NESTED_BUILDS_PREPARED=1 NEXTEST_PROFILE=rstest-bdd-ui $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) -p rstest-bdd-ui-tests
+
+# Serial: the 85 s in CI (run 48788452287) is the real nextest runs these tests
+# launch, which already use the runner's cores; more pytest workers would only
+# contend with them (wireframe measured that loss on two vCPUs).
+test-rstest-bdd-ui-timeouts: ## Prove nextest enforces the UI gate's time budget
+	# Unlike `test-workflow-contracts`, this target never skips: it exists to
+	# show that a real nextest acts on the configured budgets, so a lane without
+	# nextest must fail loudly rather than quietly drop the coverage it is here
+	# to provide. The probe therefore stays a hard requirement, and it is run
+	# through `$(CARGO)` because that is the Cargo the contracts themselves use
+	# (`_fixture_env` scrubs the environment but not the toolchain the fixtures
+	# are built with). The suite's own skip is disabled here for the same
+	# reason: it protects the docs-tooling lane, which this target is not.
+	# See "Compile-time scenario contracts" in the developers' guide.
+	@$(CARGO) nextest --version || { \
+		echo "cargo nextest is required: this target proves nextest enforces" >&2; \
+		echo "the UI gate time budget and cannot run without it." >&2; \
+		exit 1; }
+	@PYTHONPATH=tests/workflow_contracts $(UV_ENV) $(UV) run --no-project \
+		--python 3.14 --with pytest==9.0.2 --with pyyaml==$(PYYAML_VERSION) \
+		--with hypothesis==6.168.5 \
+		python -m pytest tests/workflow_contracts/test_rstest_bdd_ui_timeout_*.py \
+		-c /dev/null --rootdir=. -p no:cacheprovider
 
 test-verification: ## Run verification crate tests
-	RUSTFLAGS="-D warnings" $(CARGO) $(TEST_CMD) -p mxd-verification
+	$(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) -p mxd-verification
+
+# The root package's runs above select `mxd` alone, and every other member has
+# a target of its own (`-p` below, `test-validator-*`) except these two, whose
+# tests nothing ran before.
+test-members: ## Run the cli-defs and test-util crate tests
+	$(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) -p cli-defs -p test-util
 
 test-fuzz-harness: ## Run the AFL harness's case-handling tests, which need no AFL runtime
-	RUSTFLAGS="-D warnings" $(CARGO) $(TEST_CMD) -p fuzz
+	$(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) -p fuzz
 
 test-concurrency: ## Run the shared-state kernels' ordinary tests and doctests
-	RUSTFLAGS="-D warnings" $(CARGO) $(TEST_CMD) -p mxd-concurrency
-	RUSTFLAGS="-D warnings" $(CARGO) test --doc -p mxd-concurrency
+	$(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) -p mxd-concurrency
+	$(GATE_RUSTFLAGS) $(CARGO) test --doc -p mxd-concurrency
 
 check-loom: ## Lint and compile the Loom models without running them
 	RUSTFLAGS="--cfg loom -D warnings" $(CARGO) clippy -p mxd-concurrency --all-targets -- -D warnings
@@ -300,6 +423,8 @@ check-loom: ## Lint and compile the Loom models without running them
 test-loom: ## Run the Loom models and require every expected model to pass
 	LOOM_MAX_PREEMPTIONS=$(LOOM_MAX_PREEMPTIONS) RUSTFLAGS="--cfg loom -D warnings" $(UV_ENV) $(UV) run --script scripts/run_loom_models.py --expected $(LOOM_EXPECTED) -- $(CARGO) test -p mxd-concurrency --release $(LOOM_TARGETS)
 
+# Serial: 9 tests in 8 s in CI (jobs API, run 48707954828), so xdist's worker
+# start-up would cost more than it saves.
 test-loom-runner: ## Test the Loom model runner script
 	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) format --isolated --target-version py313 --check $(LOOM_RUNNER_SRCS)
 	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) check --isolated --target-version py313 $(LOOM_RUNNER_SRCS)
@@ -308,10 +433,32 @@ test-loom-runner: ## Test the Loom model runner script
 		python -m pytest tests/loom_runner scripts/run_loom_models.py --doctest-modules \
 		-c /dev/null --rootdir=. -p no:cacheprovider -p cmd_mox.pytest_plugin
 
+# The shared rust-prover-tools package owns Kani acquisition. CI installs it
+# through the shared install-prover-tools action; `install-kani` is the local
+# equivalent. The package revision is read from one file, and the Kani build
+# from the reviewed pin in tools/kani/snapshot.toml. The snapshot installs under
+# `.kani-snapshots` and covers Linux x86_64 only.
+override PROVER_TOOLS_REF := $(strip $(shell awk '/^ref:/ { print $$2; exit }' tools/rust-prover-tools/REF))
+PROVER_TOOLS ?= $(UV) tool run --python 3.14 \
+	--from git+https://github.com/leynos/rust-prover-tools@$(PROVER_TOOLS_REF) prover-tools
+KANI_SNAPSHOT_PIN ?= tools/kani/snapshot.toml
+# Kani drives `rustc` through the snapshot's own toolchain, so the repository's
+# nightly flags (`-Zthreads`, `mold`) neither apply nor are honoured there.
+# `kani run` selects that toolchain, so `rustup` never installs the
+# repository's own first. The command after `--` is the snapshot's `kani`.
+KANI_FLAGS ?= -p mxd
+
+install-kani: ## Install the pinned Kani snapshot (verified against its attestation)
+	$(PROVER_TOOLS) kani snapshot install --repo-root . --pin $(KANI_SNAPSHOT_PIN)
+
+kani: ## Run the Kani proof harnesses on the installed Kani snapshot
+	RUSTFLAGS="-D warnings" $(PROVER_TOOLS) kani run --repo-root . \
+		--snapshot-pin $(KANI_SNAPSHOT_PIN) -- kani $(KANI_FLAGS)
+
 # nextest does not execute doctests; run them separately with the
 # default (sqlite) backend, mirroring the template's split.
 test-doc: ## Run documentation tests
-	RUSTFLAGS="-D warnings" $(CARGO) test --doc $(TEST_SQLITE_FEATURES)
+	$(GATE_RUSTFLAGS) $(CARGO) test --doc --workspace $(TEST_SQLITE_FEATURES)
 
 validator-sqlite-server: ## Build the sqlite wireframe server binary for validator runs
 	$(MAKE) APP=mxd-wireframe-server sqlite
@@ -342,7 +489,7 @@ $(POSTGRES_TARGET_DIR)/debug/$(APP):
 	$(CARGO) build $(BUILD_JOBS) --bin $(APP) $(POSTGRES_FEATURES) --target-dir $(POSTGRES_TARGET_DIR)
 
 target/release/$(APP):
-	$(CARGO) build $(BUILD_JOBS) --release --bin $(APP) $(SQLITE_FEATURES)
+	RUSTFLAGS="$${RUSTFLAGS-}" $(CARGO) build $(BUILD_JOBS) --release --bin $(APP) $(SQLITE_FEATURES)
 
 $(POSTGRES_TARGET_DIR)/release/$(APP):
-	$(CARGO) build $(BUILD_JOBS) --release --bin $(APP) $(POSTGRES_FEATURES) --target-dir $(POSTGRES_TARGET_DIR)
+	RUSTFLAGS="$${RUSTFLAGS-}" $(CARGO) build $(BUILD_JOBS) --release --bin $(APP) $(POSTGRES_FEATURES) --target-dir $(POSTGRES_TARGET_DIR)

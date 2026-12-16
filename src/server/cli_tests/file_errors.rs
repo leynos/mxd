@@ -9,7 +9,7 @@ use ortho_config::OrthoError;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::{isolated_environment, load_config, select_file, write_config};
+use super::{discovery_environment, isolated_environment, load_config, select_file, write_config};
 
 /// A selected but missing file is a `NotFound` error, not an absent source.
 #[rstest]
@@ -29,6 +29,34 @@ fn missing_selected_config_is_not_treated_as_absent() -> Result<()> {
     anyhow::ensure!(
         io_error.kind() == std::io::ErrorKind::NotFound,
         "selected missing file error: expected NotFound, got {:?}",
+        io_error.kind()
+    );
+    Ok(())
+}
+
+/// A broken explicit selector fails closed even when automatic discovery
+/// could load a valid `.mxd.toml`.
+///
+/// v0.12.0 made a non-empty `MXD_CONFIG_PATH` a required candidate. The home
+/// dotfile written here is a valid automatic candidate, so a fallback would
+/// load it; the assertion proves the explicit choice is not discarded.
+#[rstest]
+fn broken_explicit_selector_does_not_fall_back_to_automatic_discovery() -> Result<()> {
+    let root = TempDir::new().context("create isolated config root")?;
+    write_config(&root, ".mxd.toml", "bind = '1.2.3.4:1111'")?;
+    let missing = root.path().join("missing.toml");
+    let environment = select_file(discovery_environment(&root), &missing);
+    let error =
+        load_config(["mxd"], environment).expect_err("broken explicit selector must fail closed");
+    let OrthoError::File { source, .. } = error.as_ref() else {
+        return Err(anyhow!("expected file error, received {error}"));
+    };
+    let io_error = source
+        .downcast_ref::<std::io::Error>()
+        .ok_or_else(|| anyhow!("expected an I/O error source"))?;
+    anyhow::ensure!(
+        io_error.kind() == std::io::ErrorKind::NotFound,
+        "broken explicit selector: expected NotFound, got {:?}",
         io_error.kind()
     );
     Ok(())

@@ -40,15 +40,22 @@ if typ.TYPE_CHECKING:
 # queue forever.
 PINNED_PLACEMENTS: typ.Final[cabc.Mapping[tuple[str, str], tuple[str, ...]]] = {
     ("audit.yml", "audit"): ("ubuntu-latest",),
-    ("ci.yml", "docs-tooling"): ("ubuntu-latest", "ubicloud-standard-2"),
+    ("ci.yml", "docs-tooling"): ("ubuntu-latest",),
     ("ci.yml", "build-test"): ("ubuntu-latest", "ubicloud-standard-2"),
     ("ci.yml", "build-test-result"): ("ubuntu-latest",),
     ("ci.yml", "validator-sqlite"): ("ubuntu-latest", "ubicloud-standard-2"),
     ("ci.yml", "coverage"): ("ubuntu-latest", "ubicloud-standard-2"),
-    ("coverage-main.yml", "coverage-upload"): ("ubuntu-latest", "ubicloud-standard-2"),
+    # Main-branch coverage is measured on a hosted runner, where compute is
+    # free. Its baseline is published from, and its compiler cache warmed on,
+    # Ubicloud, the cache store the pull-request lanes read. These run on push
+    # only, so no fork arm applies.
+    ("coverage-main.yml", "coverage-upload"): ("ubuntu-24.04",),
+    ("coverage-main.yml", "coverage-baseline"): ("ubicloud-standard-2",),
+    ("coverage-main.yml", "coverage-warmup"): ("ubicloud-standard-2",),
     ("fuzz.yml", "fuzz"): ("ubuntu-latest",),
     ("loom-check.yml", "check"): ("ubuntu-latest",),
     ("loom.yml", "models"): ("ubuntu-latest",),
+    ("proofs.yml", "kani"): ("ubuntu-24.04",),
     ("release.yml", "metadata"): ("ubuntu-latest",),
     ("release.yml", "release"): ("ubuntu-latest",),
     ("tlc-image.yml", "build-and-push"): ("ubuntu-latest",),
@@ -111,18 +118,30 @@ def is_external_call(calls: str) -> bool:
 # from a service container to serialized embedded clusters (see the
 # developers' guide, "Embedded PostgreSQL in tests"); resize them from three
 # green runs of that shape.
+#
+# `build-test` is the exception to sizing on observed duration, because its two
+# UI gates are bounded by configuration rather than by how fast the host is:
+# `rstest-bdd-ui` sets `global-timeout = 30m`, and
+# `test-rstest-bdd-ui-timeouts` runs three end-to-end builds under successive
+# 900-second timeouts. A warm leg finishes both in about two minutes, but a
+# ceiling sized on that would cancel exactly the cold run the raised budgets
+# exist to allow, and a cancelled leg fails `build-test-result`. It is
+# therefore the pre-gate cold ceiling (24 min) plus both gates' own limits.
 PINNED_CEILINGS: typ.Final[cabc.Mapping[tuple[str, str], int]] = {
     ("audit.yml", "audit"): 20,
     ("build-and-package.yml", "build"): 45,
     ("ci.yml", "docs-tooling"): 15,
-    ("ci.yml", "build-test"): 50,
+    ("ci.yml", "build-test"): 100,
     ("ci.yml", "build-test-result"): 5,
     ("ci.yml", "validator-sqlite"): 20,
     ("ci.yml", "coverage"): 60,
     ("coverage-main.yml", "coverage-upload"): 65,
+    ("coverage-main.yml", "coverage-baseline"): 15,
+    ("coverage-main.yml", "coverage-warmup"): 65,
     ("fuzz.yml", "fuzz"): 360,
     ("loom-check.yml", "check"): 30,
     ("loom.yml", "models"): 30,
+    ("proofs.yml", "kani"): 30,
     ("release.yml", "metadata"): 30,
     ("release.yml", "release"): 30,
     ("tlc-image.yml", "build-and-push"): 120,

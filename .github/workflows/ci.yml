@@ -14,16 +14,12 @@ concurrency:
 
 jobs:
   docs-tooling:
-    # Ubicloud, to avoid the hosted queue. A pull request from a fork cannot
-    # obtain an Ubicloud runner, so it falls back to the hosted pool. Main's
-    # Ubicloud coverage-upload writes the cache scope this reads.
-    # Dependabot pull requests run on the hosted pool too (free on a public
-    # repository). The author is tested, not the actor, which changes when
-    # someone else pushes to the branch.
-    runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
-      || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
+    # GitHub-hosted for every pull request: hosted minutes cost nothing on a
+    # public repository, and this lane only runs Python and Markdown gates
+    # that take about a minute. It reads no cache, so it runs the same on a
+    # clean checkout. It is not a required check, so the hosted queue delays
+    # only its own result.
+    runs-on: ubuntu-latest
     # Ceiling: twice the slowest observed run, rounded up to 5 (5 min, run 36971925629 on
     # this lane's first Ubicloud run). Provisional: the run restored the cargo registry
     # cache but found no compiled-artefact cache, so it is close to a cold build, and
@@ -42,20 +38,17 @@ jobs:
         with:
           python-version: '3.14'
       - name: Set up uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
-      - name: Set up Rust for Merman
-        run: rustup toolchain install 1.95.0
-      - name: Cache Merman CLI
-        id: cache-merman-cli
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v4.3.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Install Nixie and Merman
+        uses: leynos/shared-actions/.github/actions/install-nixie@f6d2b0791f42678d5e7d0061e110dc1320f67566
         with:
-          path: ~/.cargo/bin/merman-cli
-          key: merman-cli-${{ runner.os }}-${{ runner.arch }}-${{ env.MERMAN_CLI_VERSION }}
-      - name: Install Merman CLI
-        if: steps.cache-merman-cli.outputs.cache-hit != 'true'
-        run: cargo +1.95.0 install merman-cli --version "=${MERMAN_CLI_VERSION}" --locked
-      - name: Install Nixie
-        run: uv tool install nixie-cli==1.1.0
+          nixie-version: '1.1.0'
+          merman-version: ${{ env.MERMAN_CLI_VERSION }}
+      # This workflow lints Rust per feature set instead of through `make lint`,
+      # so the docstring gate that `make lint` also reaches runs here, after
+      # `Set up uv` above.
+      - name: Enforce Python docstring coverage
+        run: make interrogate
       - name: Assert the workflow contracts
         run: make test-workflow-contracts
       - name: Enforce en-GB-oxendict spelling
@@ -65,7 +58,7 @@ jobs:
       - name: Prove the spelling gate refuses a prohibited phrase
         run: make test-spelling-gate
       - name: Lint Markdown
-        uses: DavidAnson/markdownlint-cli2-action@696eb3f2509270d7b882d2aa68347bc676e7af34
+        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7
         with:
           globs: '**/*.md'
       - name: Assert CodeScene coverage stays owned by main
@@ -88,13 +81,12 @@ jobs:
           EVENT: ${{ github.event_name }}
           FORK: ${{ github.event.pull_request.head.repo.fork || false }}
           JOB_STATUS: ${{ job.status }}
-          CACHE_HIT: ${{ steps.cache-merman-cli.outputs.cache-hit }}
         run: |
           {
             printf '### Lane placement\n\n'
             printf -- '- lane: %s\n- runner: %s (%s)\n' "${LANE}" "${RUNNER_LABEL}" "${RUNNER_ENVIRONMENT}"
             printf -- '- event: %s, fork: %s\n' "${EVENT}" "${FORK}"
-            printf -- '- exact cache hit: %s\n- status so far: %s\n' "${CACHE_HIT:-n/a}" "${JOB_STATUS}"
+            printf -- '- status so far: %s\n' "${JOB_STATUS}"
           } >> "${GITHUB_STEP_SUMMARY}"
 
   build-test:
@@ -107,11 +99,20 @@ jobs:
       ${{ (github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
       && 'ubuntu-latest' || 'ubicloud-standard-2' }}
-    # Ceiling: twice the slowest observed run, rounded up to 5 (24 min, the wireframe-only leg, run 36971925629 on
-    # this lane's first Ubicloud run). Provisional: the run restored the cargo registry
-    # cache but found no compiled-artefact cache, so it is close to a cold build, and
-    # it is resized from three green runs of this shape.
-    timeout-minutes: 50
+    # Ceiling: the slowest cold leg before the UI gates existed (24 min, run
+    # 36971925629 on this lane's first Ubicloud run) plus what each UI gate may
+    # take at its own configured limit - 30 min for `make test-rstest-bdd-ui`,
+    # whose profile sets `global-timeout = 30m`, and 45 min for
+    # `make test-rstest-bdd-ui-timeouts`, which runs three end-to-end builds
+    # against its 900-second inner timeout. That sums to 99, rounded up to 100.
+    #
+    # The ceiling is headroom, not an expectation: both UI steps together took
+    # 2.5 min on the last green wireframe-only leg, and the behavioural file
+    # takes 14 min locally with a cold fixture build. Deriving it from the
+    # budgets rather than from a warm timing is what keeps a genuinely slow run
+    # from being cancelled, which would fail `build-test-result` and block the
+    # PR for a reason that has nothing to do with the change.
+    timeout-minutes: 100
     strategy:
       matrix:
         include:
@@ -137,6 +138,11 @@ jobs:
         with:
           install-postgres-deps: ${{ matrix.install_postgres_deps }}
           install-sqlite-deps: ${{ matrix.install_sqlite_deps }}
+          # The build standard: the action exports this as RUSTFLAGS, which
+          # replaces every rustflags source in .cargo/config.toml, so it
+          # restates the parallel frontend and the Linux linker.
+          install-mold: true
+          rustflags: -D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold
       - name: Cache Cargo directories
         id: rust-cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -145,10 +151,6 @@ jobs:
       # re-resolve it instead of failing.
       - name: Check the lockfile matches the manifest
         run: make check-locked
-      - name: Check Rust 1.94 compatibility
-        run: |
-          rustup toolchain install 1.94.0 --profile minimal
-          cargo +1.94.0 check --locked --all-targets ${{ matrix.cargo_flags }}
       - name: Install cargo-nextest
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -182,29 +184,41 @@ jobs:
       - name: Format
         run: make check-fmt
       - name: Lint with Clippy
-        run: RUSTFLAGS="-D warnings" cargo clippy ${{ matrix.cargo_flags }} --workspace --all-targets -- -D warnings
+        run: cargo clippy ${{ matrix.cargo_flags }} --workspace --all-targets -- -D warnings
       # Pin the installer that provisions a verified Clippy snapshot. Earlier
       # installers build the Dylint driver against a fresh clone of rust-clippy
       # and check out its `master` branch, which upstream renamed to `main`, so
       # that bootstrap no longer resolves.
       - name: Install Whitaker
-        uses: leynos/shared-actions/.github/actions/install-whitaker@5a99aed78ce68dcebd3052b75c31e6f173162b1e
+        uses: leynos/shared-actions/.github/actions/install-whitaker@0eabb6bc07148981de5da395e30cd78d83f5c7c2
       - name: Lint with Whitaker
-        run: RUSTFLAGS="-D warnings" whitaker --all -- ${{ matrix.cargo_flags }} --all-targets
+        run: RUSTFLAGS="-D warnings" CARGO_UNSTABLE_CODEGEN_BACKEND=true CARGO_PROFILE_DEV_CODEGEN_BACKEND=llvm whitaker --all -- --workspace ${{ matrix.cargo_flags }} --all-targets
       # Only the wireframe-only leg runs tests here. The sqlite and postgres
       # legs stay for their Clippy and Whitaker passes, which lint feature sets
       # nothing else lints, but the coverage job runs their suites (SQLite with
       # default features, PostgreSQL with `legacy-networking`), so a second run
       # would only spend the minutes. Both backends stay first-class; see the
       # developers' guide, "Each backend runs once per event".
+      - name: Fetch dependencies
+        # Tests start their own cargo; fetch once so none resolves cold.
+        run: cargo fetch --locked
       - name: Test
         if: matrix.name == 'wireframe-only'
         run: |
-          RSTEST_TIMEOUT=20 RUSTFLAGS="-D warnings" cargo nextest run ${{ matrix.cargo_flags }} \
+          RSTEST_TIMEOUT=20 cargo nextest run ${{ matrix.cargo_flags }} \
             --filter-expr 'not package(=validator)'
       - name: Test rstest-bdd UI contracts
         if: matrix.name == 'wireframe-only'
         run: make test-rstest-bdd-ui
+      # The contracts that read `.config/nextest.toml` cannot show that nextest
+      # acts on it - libtest ignores the file, so `cargo test` would pass
+      # whatever the budgets said. These behavioural contracts drive a real
+      # nextest over a disposable two-member fixture with second-scale budgets,
+      # so they need this lane, which has a Rust build and nextest installed.
+      # They skip in the docs-tooling lane rather than fail there.
+      - name: Prove nextest enforces the UI gate time budget
+        if: matrix.name == 'wireframe-only'
+        run: make test-rstest-bdd-ui-timeouts
 
   # One stable context for the ruleset to require. The matrix legs' check
   # names are truncated by GitHub and change with the matrix, so requiring them
@@ -287,6 +301,8 @@ jobs:
             echo "hx resolves to Helix, not SynHX" >&2
             exit 1
           fi
+      - name: Fetch dependencies
+        run: cargo fetch --locked
       - name: Build wireframe server for validator
         run: make validator-sqlite-server
       - name: Run validator harness
@@ -339,17 +355,8 @@ jobs:
       # cluster directory left by one test process authenticates in the next.
       # Not a secret: the cluster listens on localhost inside this job.
       PG_PASSWORD: mxd-embedded-test
-      # Pin the PostgreSQL bundle, not just the harness. The October theseus
-      # rebuilds express the time-zone aliases as tar hard links, and the
-      # postgresql_archive behind pg-embed-setup-unpriv 0.6.3 skips hard links,
-      # so share/timezone/UTC is missing and every diesel connection fails with
-      # `invalid value for parameter "TimeZone": "UTC"`. Nothing newer than
-      # 0.6.3 can select the fixed extractor yet. The August 18.6.0 asset was
-      # built with --with-system-tzdata and is still the original upload. The
-      # pin must be exact: the variable is a semver requirement and the highest
-      # match wins, so a range would select 18.6.1 again. Remove it once a
-      # pg-embed-setup-unpriv release can select postgresql_archive 0.22.0.
-      PG_VERSION_REQ: "=18.6.0"
+      # Coverage instrumentation needs LLVM; pin it against inherited overrides.
+      CARGO_PROFILE_DEV_CODEGEN_BACKEND: llvm
       HX_BIN_DIR: ${{ github.workspace }}/.bin
       HX_WORK_ROOT: ${{ github.workspace }}/.cache/hx
       HX_SRC_LINK: ${{ github.workspace }}/.cache/synhx-client
@@ -361,6 +368,9 @@ jobs:
         with:
           install-sqlite-deps: true
           install-postgres-deps: true
+          # trybuild's nested Cargo reads the linker flag from
+          # .cargo/config.toml, so the linker has to be present here too.
+          install-mold: true
       - name: Cache Cargo directories
         id: rust-cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -376,9 +386,11 @@ jobs:
             echo "hx resolves to Helix, not SynHX" >&2
             exit 1
           fi
+      - name: Fetch dependencies
+        run: cargo fetch --locked
       - name: Build wireframe server for coverage
         run: make validator-sqlite-server validator-postgres-server
-      - uses: taiki-e/install-action@v2.87.31
+      - uses: taiki-e/install-action@v2.90.8
         with:
           tool: cargo-llvm-cov
       - uses: oven-sh/setup-bun@v2
@@ -388,7 +400,7 @@ jobs:
       # on main, which every PR run can restore; baselines saved here
       # stay scoped to the PR branch.
       - name: Generate coverage for SQLite
-        uses: leynos/shared-actions/.github/actions/generate-coverage@7d751eded578e48dacf43ab173d5820e6437c474
+        uses: leynos/shared-actions/.github/actions/generate-coverage@f84a7def5646a6fc7ba77c1f486906f66a0fed96
         env:
           MXD_VALIDATOR_SERVER_BINARY: ${{ github.workspace }}/target/debug/mxd-wireframe-server
         with:
@@ -397,10 +409,11 @@ jobs:
           format: lcov
           artefact-name-suffix: sqlite
           with-ratchet: 'true'
+          publish-artefact: 'false'
       - name: Install pg-embed-setup-unpriv
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: cargo binstall --no-confirm pg-embed-setup-unpriv@0.6.3
+        run: cargo binstall --no-confirm pg-embed-setup-unpriv@0.7.0
       # pg-embed-setup-unpriv caches a cluster bootstrap failure for the rest
       # of a test process, so a download failing mid-suite would fail every
       # later test in that process. Downloading first leaves no download inside
@@ -413,7 +426,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: make warm-postgres
       - name: Generate coverage for Postgres
-        uses: leynos/shared-actions/.github/actions/generate-coverage@7d751eded578e48dacf43ab173d5820e6437c474
+        uses: leynos/shared-actions/.github/actions/generate-coverage@f84a7def5646a6fc7ba77c1f486906f66a0fed96
         env:
           MXD_VALIDATOR_SERVER_BINARY: ${{ github.workspace }}/target/postgres/debug/mxd-wireframe-server
           NEXTEST_PROFILE: postgres
@@ -423,6 +436,7 @@ jobs:
           output-path: lcov-postgres.info
           format: lcov
           artefact-name-suffix: postgres
+          publish-artefact: 'false'
       - name: Merge coverage results
         run: bun x lcov-result-merger 'lcov-*.info' > lcov.info
       # One line per lane in the job summary, so a lane's placement and cache

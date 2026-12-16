@@ -5,25 +5,28 @@
 
 use std::{
     ffi::OsString,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener},
-    path::PathBuf,
+    net::SocketAddr,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
 };
 
 mod binary;
 mod env;
+mod launch;
 mod readiness;
+mod target;
 
-use binary::resolve_server_binary;
-pub use env::{DbUrl, ManifestPath, ensure_server_binary_env, with_env_var};
+pub use env::{DbUrl, ManifestPath};
+use launch::launch_server_process;
 #[cfg(unix)]
 use nix::{
     sys::signal::{Signal, kill},
     unistd::Pid,
 };
 use readiness::wait_for_server;
+use target::ServerTarget;
 use tempfile::TempDir;
-use tracing::{debug, info, warn};
+use tracing::debug;
 
 use crate::AnyError;
 #[cfg(feature = "postgres")]
@@ -36,7 +39,6 @@ use crate::postgres::PostgresTestDb;
 const SERVER_BINARY_NAME: &str = "mxd-wireframe-server";
 const DEFAULT_BIND_HOST: &str = "127.0.0.1";
 const TEST_BIND_HOST_ENV: &str = "MXD_TEST_BIND_HOST";
-const MAX_SERVER_LAUNCH_ATTEMPTS: u8 = 3;
 
 #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
 compile_error!("Either feature 'sqlite' or 'postgres' must be enabled");
@@ -74,12 +76,12 @@ where
 
 /// Constructs the base `cargo run` command for launching the server with the
 /// requested manifest, bind address, and database URL, enabling the active backend.
-fn build_server_command(manifest_path: &ManifestPath, addr: SocketAddr, db_url: &DbUrl) -> Command {
-    if let Some(bin) = resolve_server_binary() {
+fn build_server_command(target: &ServerTarget, addr: SocketAddr, db_url: &DbUrl) -> Command {
+    if let Some(bin) = target.binary() {
         return server_binary_command(bin, addr, db_url);
     }
     debug!("falling back to cargo run");
-    cargo_run_command(manifest_path, addr, db_url)
+    cargo_run_command(target.manifest_path(), addr, db_url)
 }
 
 /// Builds a command that executes an already-built wireframe server binary bound
@@ -143,109 +145,6 @@ fn resolve_bind_host() -> Result<String, AnyError> {
         .map_err(|_| anyhow::anyhow!("{TEST_BIND_HOST_ENV} must be valid UTF-8"))
 }
 
-/// Spawns the configured server process on an ephemeral port and waits for the
-/// socket to accept connections before returning the child handle and chosen
-/// port.
-///
-/// The ephemeral port and its readiness address come from
-/// [`reserve_ephemeral_addr`] and [`loopback_for_unspecified`]; keeping that
-/// address arithmetic out of this function leaves it a single
-/// readiness-and-retry loop rather than two separated complexity clusters.
-#[expect(
-    clippy::cognitive_complexity,
-    reason = "process spawning with cleanup on failure has inherent complexity"
-)]
-#[expect(
-    clippy::let_underscore_must_use,
-    reason = "best-effort cleanup; error already being propagated"
-)]
-fn launch_server_process(
-    manifest_path: &ManifestPath,
-    bind_host: &str,
-    db_url: &DbUrl,
-) -> Result<(Child, SocketAddr), AnyError> {
-    for attempt in 1..=MAX_SERVER_LAUNCH_ATTEMPTS {
-        let addr = reserve_ephemeral_addr(bind_host)?;
-        let readiness_addr = loopback_for_unspecified(addr);
-
-        info!(
-            port = addr.port(),
-            db_url = %db_url,
-            attempt,
-            "launching server"
-        );
-        let mut child = build_server_command(manifest_path, addr, db_url).spawn()?;
-        debug!("spawned server process, waiting for readiness");
-        match wait_for_server(&mut child, readiness_addr) {
-            Ok(()) => {
-                info!(port = addr.port(), attempt, "server ready");
-                return Ok((child, addr));
-            }
-            Err(error) => {
-                warn!(error = %error, attempt, "wait_for_server failed");
-                let _ = child.kill();
-                let _ = child.wait();
-                if attempt == MAX_SERVER_LAUNCH_ATTEMPTS {
-                    return Err(error);
-                }
-                warn!(
-                    attempt,
-                    max_attempts = MAX_SERVER_LAUNCH_ATTEMPTS,
-                    "retrying server launch after readiness failure"
-                );
-            }
-        }
-    }
-    Err(anyhow::anyhow!(
-        "exhausted server launch attempts without readiness success"
-    ))
-}
-
-/// Bind an ephemeral port on `bind_host` to reserve it, then release it.
-///
-/// The address is returned so the server can be told to bind the same port. The
-/// socket is dropped before the caller spawns the server, which is what lets the
-/// server claim the port; the brief gap is why the launch is retried.
-fn reserve_ephemeral_addr(bind_host: &str) -> Result<SocketAddr, AnyError> {
-    let socket = TcpListener::bind((bind_host, 0))?;
-    let addr = socket.local_addr()?;
-    drop(socket);
-    Ok(addr)
-}
-
-/// Map an unspecified bind address onto the loopback a client should dial.
-///
-/// A server bound to `0.0.0.0` or `::` is reachable locally only through the
-/// matching loopback address, so readiness checks must use that instead of the
-/// unspecified address, which cannot be connected to. A concrete address is
-/// returned unchanged.
-const fn loopback_for_unspecified(addr: SocketAddr) -> SocketAddr {
-    let port = addr.port();
-    let ip = match addr.ip() {
-        IpAddr::V4(ip) => dialable_v4(ip),
-        IpAddr::V6(ip) => dialable_v6(ip),
-    };
-    SocketAddr::new(ip, port)
-}
-
-/// Return `ip` itself when concrete, or loopback when it is unspecified.
-const fn dialable_v4(ip: Ipv4Addr) -> IpAddr {
-    if ip.is_unspecified() {
-        IpAddr::V4(Ipv4Addr::LOCALHOST)
-    } else {
-        IpAddr::V4(ip)
-    }
-}
-
-/// Return `ip` itself when concrete, or loopback when it is unspecified.
-const fn dialable_v6(ip: Ipv6Addr) -> IpAddr {
-    if ip.is_unspecified() {
-        IpAddr::V6(Ipv6Addr::LOCALHOST)
-    } else {
-        IpAddr::V6(ip)
-    }
-}
-
 /// Integration test server wrapper that spawns the `mxd` process with the
 /// selected backend, waits for readiness, and tears it down automatically on
 /// drop.
@@ -280,7 +179,6 @@ impl TestServer {
     /// # Errors
     ///
     /// Returns an error if setup, database initialization, or launch fails.
-    #[expect(clippy::shadow_reuse, reason = "standard Into pattern")]
     pub fn start_with_setup<F>(
         manifest_path: impl Into<ManifestPath>,
         setup: F,
@@ -288,7 +186,37 @@ impl TestServer {
     where
         F: FnOnce(&DbUrl) -> Result<(), AnyError>,
     {
-        let manifest_path = manifest_path.into();
+        Self::start_with_binary_and_setup(manifest_path, None, setup)
+    }
+
+    /// Launches a server from the prebuilt binary at `binary`, running the
+    /// setup callback with the database URL before starting.
+    ///
+    /// The binary is an argument, so no test changes the process environment to
+    /// say which server to run, and concurrent tests do not queue behind a
+    /// lock. With `None`, or a `binary` that is not a regular file, the harness
+    /// falls back to the process environment and then to `cargo run`, as
+    /// `start_with_setup` does.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if setup, database initialization, or launch fails.
+    pub fn start_with_binary_and_setup<F>(
+        manifest_path: impl Into<ManifestPath>,
+        binary: Option<&Path>,
+        setup: F,
+    ) -> Result<Self, AnyError>
+    where
+        F: FnOnce(&DbUrl) -> Result<(), AnyError>,
+    {
+        let target = ServerTarget::new(manifest_path.into(), binary);
+        Self::start_target(&target, setup)
+    }
+
+    fn start_target<F>(target: &ServerTarget, setup: F) -> Result<Self, AnyError>
+    where
+        F: FnOnce(&DbUrl) -> Result<(), AnyError>,
+    {
         let bind_host = resolve_bind_host()?;
         ensure_single_backend();
         #[cfg(all(feature = "sqlite", not(feature = "postgres")))]
@@ -296,7 +224,7 @@ impl TestServer {
             let temp = TempDir::new()?;
             let db_url = setup_sqlite(&temp, setup)?;
             Self::launch_with(
-                &manifest_path,
+                target,
                 &bind_host,
                 db_url,
                 move |child, bind_addr, db_url_value| Self {
@@ -315,7 +243,7 @@ impl TestServer {
             let db_url = DbUrl::from(db.url.as_ref());
             setup(&db_url)?;
             Self::launch_with(
-                &manifest_path,
+                target,
                 &bind_host,
                 db_url,
                 move |child, bind_addr, db_url_value| Self {
@@ -331,7 +259,7 @@ impl TestServer {
     }
 
     fn launch_with<F>(
-        manifest_path: &ManifestPath,
+        target: &ServerTarget,
         bind_host: &str,
         db_url: DbUrl,
         build_self: F,
@@ -339,7 +267,7 @@ impl TestServer {
     where
         F: FnOnce(Child, SocketAddr, DbUrl) -> Self,
     {
-        let (child, bind_addr) = launch_server_process(manifest_path, bind_host, &db_url)?;
+        let (child, bind_addr) = launch_server_process(target, bind_host, &db_url)?;
         Ok(build_self(child, bind_addr, db_url))
     }
 

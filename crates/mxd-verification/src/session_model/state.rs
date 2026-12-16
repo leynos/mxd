@@ -258,6 +258,8 @@ impl SystemState {
 
 #[cfg(test)]
 mod tests {
+    //! Unit tests for the session-model state transitions.
+
     use rstest::rstest;
 
     use super::*;
@@ -350,7 +352,7 @@ mod tests {
         let state = SystemState::new(3);
         assert_eq!(state.sessions.len(), 3);
         assert_eq!(state.queues.len(), 3);
-        assert!(state.effects.is_empty());
+        assert_eq!(state.effects, Vec::<Effect>::new());
     }
 
     #[test]

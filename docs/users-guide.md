@@ -196,6 +196,36 @@ that cannot be read or parsed causes startup to fail with a diagnostic. Set
 `MXD_CONFIG_PATH` or pass `--config-path PATH` to select a required file; mxd
 does not fall through to automatic discovery when that selection fails.
 
+A configuration file may declare a parent with `extends`. OrthoConfig resolves
+the chain ancestor-first and bounds it to 64 files, including the selected
+file. A longer chain fails startup with an error naming the limit and the
+resolved chain; a repeated file is reported as a cycle. This limit is new in
+OrthoConfig v0.12.0: a chain that was longer than 64 files under v0.10.0 must
+be flattened before upgrading. A missing or malformed parent also fails startup.
+
+Environment keys that share a parent are deep-merged. Setting one key as both a
+scalar and an object, such as `MXD_BIND` and `MXD_BIND__HOST`, is rejected with
+a conflict diagnostic rather than resolved by the order in which the platform
+enumerates the variables.
+
+A malformed JSON5 or YAML selected file is reported as a file error with the
+path attached, like malformed TOML. The
+[mxd v0.2.0 change guide](mxd-v0-2-0-change-guide.md#orthoconfig-v0120-compatibility-changes)
+records the upgrade actions for these changes.
+
+### OrthoConfig reference
+
+The [OrthoConfig user's guide](ortho-config-users-guide.md) documents the
+library's embedding, localization, and testing APIs. Imported relative links
+from the upstream guides land here; use the provenance documents for the
+authoritative mapping.
+
+#### Resolve discovery and merging without process state
+
+See
+[resolve discovery and merging without process state](ortho-config-users-guide.md#resolve-discovery-and-merging-without-process-state)
+in the OrthoConfig user's guide for the injected-source pattern.
+
 ## File metadata baseline
 
 Roadmap item 3.1.1 is an internal schema milestone rather than a new protocol
@@ -239,8 +269,8 @@ Integration tests and developer machines can exercise the postgres backend by
 installing the helper from crates.io and running it before `make test`:
 
 ```sh
-cargo install --locked pg-embed-setup-unpriv@0.6.3
-PG_VERSION_REQ='=18.6.0' pg_embedded_setup_unpriv
+cargo install --locked pg-embed-setup-unpriv@0.7.0
+pg_embedded_setup_unpriv
 ```
 
 The helper stages a PostgreSQL distribution with unprivileged ownership, so the
@@ -253,15 +283,11 @@ values, allowing the helper to be re-run once and then switching between
 additional setup. Refer to `docs/pg-embed-setup-unpriv-users-guide.md` for
 cluster path customization and privilege troubleshooting details.
 
-`make test-postgres` pins the PostgreSQL bundle to `18.6.0` through
-`PG_VERSION_REQ`. Later theseus rebuilds ship their time-zone data as tar hard
-links, which the extractor behind this harness version skips, so the cluster
-cannot resolve `UTC` and every diesel connection fails with
-`invalid value for parameter "TimeZone": "UTC"`. Set `PG_VERSION_REQ` to try
-another bundle with an exact requirement, such as `PG_VERSION_REQ='=18.6.0'`. A
-bare version is a semver requirement rather than an exact pin, and selection
-uses the highest matching release. The pin is removed once a harness release
-can use an extractor that handles hard links.
+`make test-postgres` leaves the PostgreSQL bundle to the harness, which selects
+the newest release. To try another bundle, set `PG_VERSION_REQ` to an exact
+requirement, such as `PG_VERSION_REQ='=17.11.0'`: a bare version is a semver
+requirement rather than an exact pin, and selection uses the highest matching
+release.
 
 ## Behaviour coverage
 

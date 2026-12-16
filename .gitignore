@@ -58,3 +58,6 @@ __pycache__/
 
 # Embedded PostgreSQL binary cache and warm-up directories
 .pg-embedded/
+
+# Kani snapshot installs, several gigabytes each
+.kani-snapshots/

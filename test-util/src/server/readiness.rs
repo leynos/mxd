@@ -96,6 +96,8 @@ fn wait_for_listening(addr: SocketAddr, timeout: Duration) -> Result<(), AnyErro
 
 #[cfg(test)]
 mod tests {
+    //! Unit tests for server readiness probing.
+
     use std::{
         net::{SocketAddr, TcpListener},
         process::Command,
@@ -136,6 +138,7 @@ mod tests {
         let addr = listening_socket
             .local_addr()
             .expect("listening socket should provide a local address");
+        // nested-cargo-allow: timed `rustc --version` compiles nothing and exits at once
         let mut child = Command::new("rustc")
             .arg("--version")
             .spawn()

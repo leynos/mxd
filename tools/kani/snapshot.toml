@@ -1,0 +1,7 @@
+schema_version = 1
+repository = "leynos/rust-prover-tools"
+tag = "kani-snapshot-2026-11-0d2328a93f0e-r4"
+upstream_commit = "0d2328a93f0e0ff66132d6bfa1a7d884877cf862"
+builder_commit = "26174b916775f2054f2c6f6be895f378623dc0f8"
+target = "x86_64-unknown-linux-gnu"
+manifest_sha256 = "5618450c439727fb84e3ec89f2b2cd1c109e79d77b571847c2f8e36b903fd999"

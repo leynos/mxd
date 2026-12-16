@@ -11,6 +11,7 @@ pub type AnyError = anyhow::Error;
 pub mod postgres;
 
 mod bdd_helpers;
+pub mod fixture_fs;
 mod fixtures;
 mod protocol;
 mod server;
@@ -33,5 +34,5 @@ pub use mxd::wireframe::test_helpers::{build_frame, collect_strings};
 #[cfg(feature = "postgres")]
 pub use postgres::{PostgresTestDb, postgres_db};
 pub use protocol::{handshake, login};
-pub use server::{TestServer, ensure_server_binary_env, with_env_var};
+pub use server::TestServer;
 pub use wireframe_bdd_world::WireframeBddWorld;

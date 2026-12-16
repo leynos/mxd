@@ -92,17 +92,25 @@ Documentation is organized by purpose and audience.
 
 ### User guides
 
-- `ortho-config-users-guide.md` — OrthoConfig v0.10.0 configuration guide.
-- `ortho-config-v0-10-0-migration-guide.md` — OrthoConfig v0.10.0 migration
+- `ortho-config-users-guide.md` — OrthoConfig v0.12.0 configuration guide.
+- `ortho-config-v0-12-0-migration-guide.md` — OrthoConfig v0.12.0 migration
   guide.
+- `ortho-config-v0-11-0-migration-guide.md` — OrthoConfig v0.11.0 migration
+  guide.
+- `ortho-config-v0-10-0-migration-guide.md` — Historical OrthoConfig v0.10.0
+  migration guide.
 - `ortho-config-v0-9-0-migration-guide.md` — Historical OrthoConfig v0.9.0
   migration guide.
 - `ortho-config-v0-7-0-migration-guide.md` — Historical OrthoConfig v0.7.0
   migration guide.
 - `ortho-config-v0-6-0-migration-guide.md` — Historical OrthoConfig v0.6.0
   migration guide.
-- `ortho-config-v0-10-0-provenance.md` — Upstream source, checksums, and link
-  mappings for the imported OrthoConfig documentation.
+- `ortho-config-v0-12-0-provenance.md` — Upstream source, checksums, and link
+  mappings for the v0.12.0 import.
+- `ortho-config-v0-10-0-provenance.md` — Historical v0.10.0 import provenance.
+- `v0-9-0-migration-guide.md`, `v0-10-0-migration-guide.md`,
+  `v0-11-0-migration-guide.md`, and `v0-12-0-migration-guide.md` —
+  Upstream-relative landing pages that forward to the imported copies.
 - `pg-embed-setup-unpriv-users-guide.md` — PostgreSQL test helper guide.
 - `pg-embed-setup-unpriv-v0-5-0-migration-guide.md` — Migration guide for
   PostgreSQL helper v0.5.0.

@@ -76,6 +76,19 @@ make lint WHITAKER=/opt/custom/bin/whitaker
 The fallback is a one-time check at parse time; it does not introduce a runtime
 dependency on shell availability.
 
+## Python docstring coverage
+
+`make lint` depends on `make interrogate`, which requires a docstring on every
+module, class and function that interrogate scans in the Python files under
+`scripts` and `tests`; interrogate skips some path prefixes by default, so
+check a new file against the verbose report. The target runs interrogate 1.7.0
+through `uv tool run` with `-vv --fail-under 100`, so it needs `uv` on the
+path, and it also fails on any `MISSED` row because the rounded percentage can
+hide a single gap. CI lints Rust per feature set rather than through
+`make lint`, so the documentation job runs `make interrogate` as its own step
+after setting up uv. `tests/workflow_contracts/interrogate_gate_test.py` holds
+the wiring.
+
 ## Dependency auditing
 
 Run the dependency vulnerability audit with:
@@ -105,23 +118,31 @@ TOOL_PATH_PREFIX := $(shell printf '%s\n' \
   | awk 'NF { printf "%s%s", sep, $$0; sep=":" }')
 ```
 
-The lint targets prepend this prefix only for Whitaker invocations:
+The Makefile exports the prefix once, ahead of the caller's `PATH`, for every
+recipe, so the lint targets run the selected Whitaker (`$(WHITAKER)`, which a
+caller can override) behind a plain `RUSTFLAGS` assignment, with
+`CARGO_ENCODED_RUSTFLAGS` removed because Cargo gives it precedence:
 
 ```sh
-PATH="$(TOOL_PATH_PREFIX)$(if $(TOOL_PATH_PREFIX),:)$$PATH" \
-  RUSTFLAGS="-D warnings" \
-  whitaker --all -- --no-default-features \
+env -u CARGO_ENCODED_RUSTFLAGS RUSTFLAGS="-D warnings" \
+  CARGO_UNSTABLE_CODEGEN_BACKEND=true CARGO_PROFILE_DEV_CODEGEN_BACKEND=llvm \
+  whitaker --all -- --workspace --no-default-features \
     --features "postgres test-support legacy-networking" --all-targets
 ```
 
-This keeps the same Cargo executable family, the resolved Whitaker binary, and
+`--workspace` is required: the workspace sets `default-members = ["."]`, so
+without it Cargo selects only the root package and the member crates
+(`validator`, `test-util`, `mxd-verification` and the rest) go unlinted.
+
+The build-standard rule reads that shape as an isolated Whitaker route; a
+`PATH=` prefix written out in the recipe with Make functions in it is not read,
+and the route then counts as a gate build that lost the fast flags. The export
+keeps the same Cargo executable family, the resolved Whitaker binary, and
 user-local tools ahead of the ambient shell `PATH` while avoiding an empty
-current-directory entry. The Clippy lines still use `$(CARGO)` directly; the
-PATH override is specifically for Whitaker and tools it invokes as subprocesses
-during lint runs. Whitaker receives `--all-targets` so test-only modules
-compiled behind `#[cfg(test)]` are linted by the same structural rules as
-library and binary targets. Test targets use the resolved `$(CARGO)` path
-directly rather than rewriting `PATH`.
+current-directory entry. The Clippy lines still use `$(CARGO)` directly.
+Whitaker receives `--all-targets` so test-only modules compiled behind
+`#[cfg(test)]` are linted by the same structural rules as library and binary
+targets.
 
 To inspect the effective prefix for a local shell, ask `make` to print it:
 
@@ -133,7 +154,8 @@ For a local lint invocation, the effective command shape is:
 
 ```sh
 PATH="${TOOL_PATH_PREFIX:+$TOOL_PATH_PREFIX:}$PATH" RUSTFLAGS="-D warnings" \
-  whitaker --all -- --features "sqlite test-support" --all-targets
+  CARGO_UNSTABLE_CODEGEN_BACKEND=true CARGO_PROFILE_DEV_CODEGEN_BACKEND=llvm \
+  whitaker --all -- --workspace --features "sqlite test-support" --all-targets
 ```
 
 That prefix means Cargo subcommands installed under `~/.cargo/bin`, Whitaker
@@ -143,7 +165,7 @@ installed under its resolved directory, and user-local tools under
 ## Embedded PostgreSQL in tests
 
 Every PostgreSQL test, locally and in CI, runs against an embedded cluster
-started by `pg-embed-setup-unpriv` 0.6.3. There is no external database option:
+started by `pg-embed-setup-unpriv` 0.7.0. There is no external database option:
 the `POSTGRES_TEST_URL` override and the CI `postgres:15` service container
 that fed it are gone, and a cluster that fails to start fails the test rather
 than skipping it. `make test-postgres` needs no database running.
@@ -202,50 +224,26 @@ password; it does not generate one per process and then refuse its own cluster.
 `PG_PASSWORD` to a fixed throwaway value. It is not a secret: the clusters
 listen on localhost and live only as long as the run.
 
-### The bundle is pinned exactly
+### The bundle is not pinned
 
-The harness version alone does not choose a working PostgreSQL bundle. The
-October theseus rebuilds (18.6.1 and later) are built `--with-icu` without
-`--with-system-tzdata`, so they ship their own `share/timezone` and express the
-time-zone aliases as tar hard links. The `postgresql_archive` behind 0.6.3
-extracts directories, files and symlinks but skips hard links, so
-`share/timezone/UTC` never lands. PostgreSQL then rejects
-`SET TIME ZONE 'UTC'`, which diesel's `PgConnection::establish` sends during
-connect, and every database test fails at its first connection with
-`invalid value for parameter "TimeZone": "UTC"`.
-
-`PG_VERSION_REQ` therefore pins `=18.6.0`, the August asset built
-`--with-system-tzdata` and still the original upload. The pin must be exact:
-the variable is parsed verbatim as a semver requirement and release selection
-takes the highest match, so a caret requirement would select 18.6.1 again. The
-Makefile defaults it and passes it to both `test-postgres` and `warm-postgres`,
-so the cache the warm-up fills is the one the tests read, and each CI job sets
-it next to `PG_PASSWORD`.
-
-`cluster_accepts_the_utc_time_zone` in `tests/postgres_harness_isolation.rs` is
-the regression test. Remove the pin once a `pg-embed-setup-unpriv` release can
-select `postgresql_archive` 0.22.0 or newer, which extracts hard links.
-
-### Two checkouts at once
-
-A second checkout running PostgreSQL tests at the same time still collides with
-the first, because the default install root is per user rather than per
-checkout. Give each concurrent run its own directories:
-
-```sh
-PG_RUNTIME_DIR=/var/tmp/mxd-pg-b/install PG_DATA_DIR=/var/tmp/mxd-pg-b/data \
-  make test-postgres
-```
-
-### The binaries are downloaded before the tests
+pg-embed-setup-unpriv 0.7.0 depends on `postgresql_archive` 0.22.0, which
+extracts tar hard links. The October theseus rebuilds (18.6.1 and later)
+express their time-zone aliases as hard links, which the 0.6 extractor skipped;
+every diesel connection then failed with
+`invalid value for parameter "TimeZone": "UTC"`, and the repository pinned
+`PG_VERSION_REQ` to `=18.6.0` to avoid it. With 0.7.0 the pin is gone: the
+Makefile and the CI jobs leave `PG_VERSION_REQ` unset and the harness selects
+the newest bundle. `tests/workflow_contracts/test_embedded_postgres.py` and
+`test_postgres_make_targets.py` assert that neither sets it. To try a specific
+bundle, export `PG_VERSION_REQ` with an exact requirement, such as `=17.11.0`.
 
 pg-embed-setup-unpriv caches a cluster bootstrap failure for the rest of a test
 process, so a download failing inside the suite would fail every later test in
 that process. CI installs the `pg_embedded_setup_unpriv` binary at the crate's
-version (`cargo binstall pg-embed-setup-unpriv@0.6.3`) and runs
+version (`cargo binstall pg-embed-setup-unpriv@0.7.0`) and runs
 `make warm-postgres` first. That target runs setup with throwaway install and
-data directories under `.pg-embedded/warm`, pinned to the same bundle as the
-tests, which fills the binary cache named by `PG_BINARY_CACHE_DIR`. It then
+data directories under `.pg-embedded/warm`, which selects the same bundle as
+the tests and fills the binary cache named by `PG_BINARY_CACHE_DIR`. It then
 fails if the cache is still empty, because the tool skips caching silently when
 it cannot take the cache lock. Each job sets `PG_BINARY_CACHE_DIR` once, so the
 warm-up and the tests read one cache.
@@ -289,30 +287,29 @@ cache fails the target.
 `tests/workflow_contracts/test_embedded_postgres.py` asserts that no job
 declares a service container, that no workflow mentions `POSTGRES_TEST_URL`,
 and that no Rust source reads it. For each job that runs the PostgreSQL tests,
-it asserts that the job pins `PG_PASSWORD` and `PG_VERSION_REQ`, that the step
-sets the `postgres` profile, and that `make warm-postgres` runs once earlier in
-the same job. It asserts that the profile declares no `pg-embed` group and no
-`all()` override, and keeps its 300 second and 60 minute budgets. It also
-asserts that both workflows install the helper version `Cargo.lock` holds, so
-the warm-up cannot fill a cache the tests will not read. The jobs it covers are
-the two coverage jobs, `coverage` in `ci.yml` and `coverage-upload` in
-`coverage-main.yml`; the `build-test` postgres leg no longer runs the
-PostgreSQL tests.
+it asserts that the job pins `PG_PASSWORD` and leaves `PG_VERSION_REQ` unset,
+that the step sets the `postgres` profile, and that `make warm-postgres` runs
+once earlier in the same job. It asserts that the profile declares no
+`pg-embed` group and no `all()` override, and keeps its 300 second and 60
+minute budgets. It also asserts that both workflows install the helper version
+`Cargo.lock` holds, so the warm-up cannot fill a cache the tests will not read.
+The jobs it covers are the two coverage jobs, `coverage` in `ci.yml` and
+`coverage-upload` in `coverage-main.yml`; the `build-test` postgres leg no
+longer runs the PostgreSQL tests.
 
 `tests/workflow_contracts/test_postgres_make_targets.py` holds the local twins
 of those steps. It reads the `test-postgres` recipe from `make --dry-run` and
-asserts the `postgres` profile, the default and overridden `PG_PASSWORD`, and
-the exact bundle pin and its override. It asserts that `warm-postgres` passes
-the same pin. It runs `make warm-postgres` against a stand-in
-`pg_embedded_setup_unpriv` under a fake home and asserts the throwaway
-directories, success when the cache fills and the `UTC` alias is created or
-repaired, and failure when the cache stays empty, an alias root is missing, or
-`PG_BINARY_CACHE_DIR` is unset.
+asserts the `postgres` profile and the default and overridden `PG_PASSWORD`,
+and that neither `test-postgres` nor `warm-postgres` sets `PG_VERSION_REQ`. It
+runs `make warm-postgres` against a stand-in `pg_embedded_setup_unpriv` under a
+fake home and asserts the throwaway directories, success when the cache fills
+and the `UTC` alias is created or repaired, and failure when the cache stays
+empty, an alias root is missing, or `PG_BINARY_CACHE_DIR` is unset.
 
 ## PostgreSQL migration strategy (v0.6.0)
 
-The migration to pg-embed-setup-unpriv 0.6.3 keeps the handle/guard split,
-`test_support::shared_cluster_handle()`, the template helpers, and the
+The migration to pg-embed-setup-unpriv 0.6 (now 0.7.0) keeps the handle/guard
+split, `test_support::shared_cluster_handle()`, the template helpers, and the
 `async-api` signatures mxd uses compatible. The harness adds bounded slot-race
 retries and a cached fallback for template startup; the release changes the
 cluster isolation model. The full narrative and verification steps are in
@@ -358,6 +355,17 @@ The behavioural suite uses `rstest-bdd` v0.6.0 in both the root crate and
   rejects omitted, duplicated, or stale names.
 - `tests/rstest_bdd_migration.rs` exercises aliased errors and returned values,
   deliberate underscore fixture keys, and a genuinely suspending step.
+- The handshake scenarios in `src/wireframe/handshake_bdd.rs` are the reference
+  shape for a world that performs real network I/O. `HandshakeWorld` holds only
+  plain `Option` fields, so the world is an ordinary owned value with no
+  `RefCell`, no owned `Runtime`, and no `block_on`. Steps that touch the socket
+  are `async fn` taking `&mut HandshakeWorld`; steps that only start the server
+  or read recorded state stay synchronous and take `&mut self` or `&self`. The
+  world's `Drop` sends the shutdown signal synchronously and ignores a closed
+  receiver, so teardown never has to await. Prefer this shape for a new suite
+  that needs mutable scenario state across an await. The accompanying
+  compile-time fixture is described under
+  [compile-time scenario contracts](#compile-time-scenario-contracts).
 - Prefer async behavioural scenarios for async-sensitive suites where async
   I/O is exercised and fixture setup does not rely on embedded PostgreSQL
   cluster bootstrapping.
@@ -377,14 +385,185 @@ The behavioural suite uses `rstest-bdd` v0.6.0 in both the root crate and
 ### Compile-time scenario contracts
 
 The non-published `tests/rstest-bdd-ui` workspace package uses `trybuild` to
-check named `TokioHarness` selection and the diagnostic for an unknown scenario
-title. Run it directly with `make test-rstest-bdd-ui`; the aggregate
-`make test` target and the CI test lane include this package.
+check named `TokioHarness` selection, the mutable-world async step pattern, and
+the diagnostic for an unknown scenario title. Run it directly with
+`make test-rstest-bdd-ui`; the aggregate `make test` target and the CI test
+lane include this package.
+
+The trybuild fixtures and their contracts are:
+
+- `tests/ui/pass_named_harness.rs` must compile: named scenario selection with
+  `harness = rstest_bdd_harness_tokio::TokioHarness`.
+- `tests/ui/pass_mutable_world_async_steps.rs` must compile: a borrowed world
+  fixture with a synchronous `Given`, an async `When` taking `&mut World`, a
+  synchronous `Then`, and a named scenario bound to an external
+  `#[tokio::test(flavor = "current_thread")]` test.
+- `tests/ui/fail_missing_scenario.rs` must fail to compile with the recorded
+  `fail_missing_scenario.stderr` diagnostic. It is the control that proves the
+  harness really inspects compilation output instead of always passing.
+
+`trybuild` builds pass fixtures with `cargo build --bin`, which type-checks the
+binary target only. The bodies of `#[test]` functions are not type-checked in
+that mode, so a scenario declared at the top level of a pass fixture
+contributes nothing beyond a binary-level compile of its imports and macro use.
+The scenario wrapper contracts that matter — the macro-generated wrapper for a
+mutable-world async step, and named selection under both harness paths — are
+therefore pinned by the `fixture_scenarios` module inside
+`tests/rstest-bdd-ui/tests/ui.rs`, which is the package's integration-test
+target and is compiled by `cargo test` in test mode. Add a wrapper contract
+there, not to a fixture, when the generated function itself is what should be
+checked.
+
+The `path` in `#[scenario]` is relative to `CARGO_MANIFEST_DIR`, so the same
+`.feature` file needs a different string in each of those two places. A
+trybuild fixture is compiled in a scratch crate under
+`target/tests/trybuild/rstest-bdd-ui-tests/` and needs four `../` hops, while
+the `fixture_scenarios` module is compiled in `tests/rstest-bdd-ui` itself and
+takes a plain package-relative `tests/ui/...` path. Copying the fixture's
+string into the module overshoots the workspace root and the macro reports
+"feature file not found" at the manifest join, not at the `path` literal.
+
+The module's `world` fixture carries a tightly scoped
+`#[allow(unused_braces)]`. That is not incidental: `rustfmt`'s `fn_single_line`
+setting rewrites a single-expression fixture back onto one line on every
+`make fmt`, and the `fixture` expansion then trips `unused_braces`, which the
+workspace denies. The same suppression, with its
+`#[expect(clippy::allow_attributes)]` companion, appears on the other BDD worlds
+(`src/wireframe/handshake_bdd.rs` and `tests/wireframe_transaction.rs`); match
+that shape rather than expanding the body, which does not survive formatting.
+
+The mutable-world fixture uses `tokio` directly, so the UI package declares
+`tokio = "1"` as its own dev-dependency rather than inheriting it from the root
+package manifest. Extend `tests/ui.rs` whenever a fixture is added; an
+unregistered fixture silently never runs.
 
 The trybuild test compiles separate fixture crates and can take longer than an
-ordinary unit test on a cold build. `.config/nextest.toml` gives only
-`rstest-bdd-ui-tests` a 300-second slow timeout; keep the pass and compile-fail
+ordinary unit test on a cold build: trybuild runs `cargo clean --package`
+before every fixture build, so the fixture package is rebuilt on each run
+rather than reused from an earlier one. That build also has to queue behind
+whatever else the host is compiling. `.config/nextest.toml` therefore gives
+`rstest-bdd-ui-tests` a 900-second slow timeout, and the `rstest-bdd-ui`
+profile raises the run-wide `global-timeout` to 30 minutes.
+`make test-rstest-bdd-ui` selects that profile through
+`NEXTEST_PROFILE=rstest-bdd-ui`, because `global-timeout` is not one of the
+settings a per-package override can replace.
+
+The trybuild fixture dependency tree is not paid for inside any timed test or
+kill timer. `make prepare-nested-builds` (target `prepare-rstest-bdd-ui`) runs
+the `ui` test once, serially, with no wall-clock cap: on a host whose shared
+compile pool is saturated, the wait for a compile slot can outlast any fixed
+allowance, which cancels a whole run with no test executed when the build runs
+as a nextest setup script with `terminate-after`. The CI job ceiling bounds it
+instead, and a failing warm-up fails with its own error.
+`make test-rstest-bdd-ui` depends on the target and sets
+`NESTED_BUILDS_PREPARED`. A direct or coverage `cargo nextest run` of the
+package runs the `warm-rstest-bdd-ui` setup script, which delegates to the same
+target with `NESTED_WARMUP_INHERIT=1` (so the warm-up builds under exactly the
+caller's `RUSTFLAGS`) and carries no `terminate-after`. Such a run still pays
+for the delegated warm-up inside the run-wide `global-timeout`; that is the
+remaining limit, and `make test-rstest-bdd-ui` is not exposed to it.
+
+`tests/workflow_contracts/test_rstest_bdd_ui_gate.py` pins those three parts
+together. It runs the Make target for real, with `CARGO=<stub>` standing in for
+Cargo, and reads the profile from the environment of the process the recipe
+started. A stub on the caller's `PATH` would not do: the Makefile prepends
+`$(HOME)/.cargo/bin` to `PATH` on its third line, so the real Cargo would run.
+Reading the recipe's text would not do either, since `NEXTEST_PROFILE=` moved
+onto a recipe line of its own still appears in a dry run while the runner
+inherits nothing. The remaining contracts chain the numbers, so a raised slow
+timeout that no run ceiling can accommodate fails rather than passing as a
+larger figure. They also assert `terminate-after`: a period alone only reports
+a test as slow, so without it an overrunning test would run on until the
+run-wide ceiling killed the whole run. Keep the pass and compile-fail
 assertions enabled.
+
+Those contracts read the configuration; they cannot show that nextest acts on
+it. libtest ignores `.config/nextest.toml` entirely, so a `cargo test` run of
+the UI package would pass whatever the budgets said, and a Cargo stub records
+the profile without ever applying it.
+`tests/workflow_contracts/test_rstest_bdd_ui_timeout_routes.py` and
+`test_rstest_bdd_ui_timeout_profile.py` therefore drive a real nextest over a
+disposable two-member fixture workspace, with budgets in seconds rather than
+minutes. One member matches a package override and one deliberately does not.
+The contracts run each member separately, so every outcome is attributed to the
+crate that produced it: the matching crate shows the per-package timeout, and
+the control shows the default route's shorter per-test timeout.
+
+The behavioural contracts are split across those two test modules, with the
+fixture and the nextest runner in `rstest_bdd_ui_timeout_fixture.py` and
+`rstest_bdd_ui_timeout_runner.py`. The split is by subject, not by line count:
+one module covers the two routes into the package, the other the named profile
+and the end-to-end runs of the shipped recipe. They share the fixture, so a
+budget is stated once and both modules read the shape they need from it. Both
+test modules are selected by the glob in `make test-rstest-bdd-ui-timeouts` and
+excluded by the matching ignore-glob in `make test-workflow-contracts`, so a
+newly added module cannot be filed where nothing runs it.
+
+The fixture scales the shape production has, in which *both* routes terminate:
+the default profile kills at 60 seconds and the override raises that to 900.
+Because both report `TIMEOUT`, the word alone cannot tell them apart, so the
+contracts read the second at which the kill landed. That difference is exactly
+what the override buys - the same test is allowed to run longer - and a fixture
+whose default route merely warned could not express it. One contract holds a
+single short sleep to both routes at once: the same test, in crates that differ
+only by the name the package filter keys on, passes under the override and is
+killed under the default.
+
+The fixture declares the `rstest-bdd-ui` profile too, with second-scale
+budgets, and further contracts select it by name through `NEXTEST_PROFILE`, as
+the Make target does. They assert both halves separately: that nextest resolved
+the profile named, read back from the `with nextest profile:` banner, and that
+the outcome is the one only that profile's budgets produce. The named period is
+longer than the default one, so a run that fell back to `default` would report
+`TIMEOUT` at the shorter default period where the named profile reports it
+later. A second contract gives the profile a ceiling shorter than its period
+and shorter than the default ceiling, which makes `TIMEOUT` and `SLOW`
+unreachable rather than merely unlikely, so their absence is structural and the
+`SIGTERM` that arrives early can only be the named profile's own
+`global-timeout`. The fixture's profile name is itself pinned to the target's
+by reading `NEXTEST_PROFILE=` back out of the Makefile, so a rename on either
+side fails. The harness sets `NEXTEST_PROFILE` rather than inheriting it,
+because an ambient value left over from a surrounding run would otherwise
+choose the profile the contracts are deciding.
+
+The contracts assert nextest's result words, and the second at which each was
+reported where both routes report the same word. The word carries the reason:
+an overrunning test reports `TIMEOUT` when `terminate-after` kills it at its
+period, `SLOW` while a period without `terminate-after` merely warns, and
+`SIGTERM` when neither applies and the run-wide ceiling stops the whole run.
+One contract removes this repository's `terminate-after` from the fixture and
+asserts the word changes, which is what makes the setting's contribution
+visible rather than assumed. Exit codes cannot make the distinction: a per-test
+timeout and a run-wide ceiling both exit 100, so only the reported word
+separates them.
+
+The same file also runs the shipped `test-rstest-bdd-ui` recipe end to end, with
+`make -f <repo>/Makefile` from a fixture working directory. That is the only
+arrangement that exercises the recipe itself: the profile assignment and
+`-p rstest-bdd-ui-tests` come from the shipped target rather than from the
+test, so a recipe that stopped selecting the profile fails here even though
+every file-reading contract still passes. The fixture must supply a package by
+that hardcoded name, and it lives under the repository's `target` directory
+because rustup resolves the toolchain from the working directory; outside the
+repository the recipe's nightly-only flags would be handed to a stable
+toolchain and fail for unrelated reasons. Two contracts cover the two halves
+the profile exists for: per-test termination at its period, and the run ceiling
+when that comes first. Each end-to-end contract gets its own scratch directory
+through a fixture, removed afterwards, so a lockfile or source file left by one
+cannot be read by another.
+
+The fixtures build standalone leaf crates, so they neither touch the UI package
+nor queue behind the trybuild fixtures. Run them with
+`make test-rstest-bdd-ui-timeouts`, which fails rather than skips when nextest
+is absent. `make test-workflow-contracts` excludes the file: running it needs a
+Rust build and minutes of clock, and the docs-tooling lane that runs those
+contracts has neither. The suite-level skip therefore covers only a direct
+`pytest` invocation on a machine without nextest, while the target's own probe
+is what stops a lane that was meant to have nextest from silently skipping. CI
+runs the target in the wireframe-only leg, next to `make test-rstest-bdd-ui`,
+and both steps are gated on that leg. The `build-test` ceiling is derived from
+the budgets those two steps may take rather than from a warm timing, so a
+genuinely slow run finishes instead of being cancelled.
 
 ## Validator toggles for pending flows
 
@@ -482,7 +661,9 @@ re-exports the public surface of each module.
   wait for the Hotline prompt and terminate the session.
 - `harness.rs`: orchestrates these pieces by running policy and prerequisite
   checks via `ValidatorHarness::prepare()`, launching the wireframe server with
-  `start_server_with_setup()`, opening the PTY client with `spawn_hx()`, and
+  `start_server_with_setup()` (which passes the resolved binary to
+  `TestServer::start_with_binary_and_setup` and never sets a process-wide
+  environment variable), opening the PTY client with `spawn_hx()`, and
   exporting PTY expect/send helpers used directly by tests.
 
 ### Key public types
@@ -981,6 +1162,33 @@ make lint
 make test
 ```
 
+### Cognitive complexity
+
+Cognitive complexity is not gated by Clippy. Clippy's `cognitive_complexity`
+scores code after macro expansion, so it counts branching a macro generated,
+and neither `Cargo.toml` nor `clippy.toml` enables it. Whitaker's experimental
+`macro_aware_cognitive_complexity` gates it at `max_complexity = 9`,
+CodeScene's ceiling. `dylint.toml` opts in with the `experimental` key in its
+`[whitaker]` table. `make lint` runs Whitaker under `-D warnings`, so a finding
+fails the build. Fix a finding by extracting named helpers, never by raising
+the threshold. A Whitaker suite installed before the lint existed does not
+register it and silently leaves the gate inactive, so rerun
+`whitaker-installer` to refresh the suite after updating a checkout.
+
+### Whole-workspace Whitaker and capability-scoped file access
+
+`make lint` and CI pass `--workspace` to Whitaker, so every member crate is
+linted, including `validator`, `test-util` and `mxd-verification`. Its
+`no_std_fs_operations` lint rejects ambient `std::fs` calls; in-source `allow`
+attributes do not silence it. Stage and read fixture files through
+`test_util::fixture_fs` instead. It opens a file's parent directory as a
+`cap_std` `Dir` and performs the operation through that handle, so the ambient
+authority is requested in one place. Permitted callers are tests that stage
+fixtures and the validator's configuration read, which follows symbolic links
+like `std::fs::read_to_string`. Production code in the server takes explicit
+capability handles and does not use this module. A new test crate that needs a
+different shape of access extends `fixture_fs` rather than excluding itself.
+
 ### Markdown formatting
 
 `make fmt` and `make check-fmt` run `mdtablefix` over the Markdown files Git
@@ -997,12 +1205,95 @@ list, so indent the content of every list item under its marker (three columns
 for `1.` to `9.`, four for `10.` to `99.`) to keep a numbered procedure in one
 list.
 
+## Fetching dependencies before tests
+
+Several tests start their own `cargo`: trybuild, the embedded-server fallback in
+`test-util`, and the validator harness. Cargo resolves dependencies, and may
+update the crates.io index, while it holds the package-cache lock in
+`$CARGO_HOME`. On a host where several repositories share one `$CARGO_HOME`, a
+nested `cargo` that resolves cold can wait on that lock for many minutes.
+
+The fix is to fetch once, before any test starts, so that no nested `cargo` has
+anything left to resolve:
+
+- `make test` depends on the `fetch` target, which runs
+  `cargo fetch --locked`. A failed fetch stops the run.
+- The `ci.yml` jobs that run tests, and `coverage-main.yml`, run the same
+  `cargo fetch --locked` as an unconditional step before their first test,
+  validator or coverage step. The Loom and fuzz workflows run
+  `make test-concurrency` and `make test-fuzz-harness`, which wait for the
+  `fetch` target through an order-only prerequisite, and the Loom runner, which
+  does not start a nested `cargo` of its own and does not fetch.
+
+Do not make the fetch conditional on the matrix leg, and do not add `|| true`
+to it. The estate lint rule `nested-cargo-offline-tests` reads a fetch as proof
+only when it is unconditional and its failure stops the run.
+
+## The Rust build standard
+
+Development builds use the parallel `rustc` frontend (`-Zthreads=8`) and, on
+Linux, the `mold` linker (`-Clink-arg=-fuse-ld=mold`). `.cargo/config.toml`
+holds both: `[build] rustflags` carries the frontend flag, and a Linux-only
+target table repeats it beside the linker flag, because Cargo selects one
+`rustflags` source rather than merging them. An assigned `RUSTFLAGS` replaces
+every source, so each place that assigns it restates both flags:
+
+- the Makefile's gate recipes use `GATE_RUSTFLAGS`, which keeps any inherited
+  `RUSTFLAGS`, adds `-D warnings` and the standard flags, and refuses a
+  `CARGO_BUILD_TARGET` because the linker flag is chosen from the host;
+- the `build-test` job's `setup-rust` step installs `mold` and exports the same
+  flags through its `rustflags` input;
+- the Rust 1.94 compatibility step clears `RUSTFLAGS`, because a stable
+  toolchain rejects `-Z` flags;
+- the Whitaker recipes and steps keep a bare `-D warnings`, because Whitaker
+  builds its lint driver on another toolchain, which must not inherit
+  development flags.
+
+Coverage runs and release builds assign `RUSTFLAGS` without them on purpose.
+The Concordat `rust-build-defaults` rule is the check; the repository keeps no
+contract test of its own for it. Any job that runs a gate recipe on Linux needs
+`mold` installed, because `GATE_RUSTFLAGS` names the linker: `loom-check.yml`
+and `fuzz.yml` install it for `make test-concurrency` and
+`make test-fuzz-harness`.
+
+### Cranelift backend support
+
+The estate standard is LLVM, which is the default backend here; review is due
+14 May 2027 under the
+[estate ADR](https://github.com/leynos/concordat/blob/main/docs/adrs/adr-0004-cranelift-is-not-part-of-the-rust-build-standard.md).
+The `[profile.dev] codegen-backend = "cranelift"` selection in
+`.cargo/config.toml` is commented out. The `[unstable] codegen-backend` gate
+and the `rustc-codegen-cranelift-preview` component in `rust-toolchain.toml`
+stay, so an opt-in remains possible: uncomment the key, or pass
+`--config 'profile.dev.codegen-backend="cranelift"'` for one build. Cranelift
+does not unwind, so no test may rely on a caught panic under it. An inherited
+`CARGO_PROFILE_DEV_CODEGEN_BACKEND` can still select Cranelift. Coverage runs
+and the Whitaker recipes select LLVM explicitly with
+`CARGO_PROFILE_DEV_CODEGEN_BACKEND=llvm`, because instrumentation and
+Whitaker's driver need it.
+
 ## Runner placement
 
-`coverage-main.yml`'s `coverage-upload`, main's only cache writer, and
-`ci.yml`'s `docs-tooling`, `build-test`, `validator-sqlite` and `coverage` run
-on `ubicloud-standard-2`; `build-test-result`, a trivial aggregate, stays
-hosted. `runs-on` selects it with the runner-selection expression:
+`coverage-main.yml` runs on every push to `main` as three jobs.
+`coverage-upload` measures coverage and uploads it to CodeScene on a hosted
+`ubuntu-24.04` runner, which is free on a public repository. It saves no
+baseline (`publish-baseline: never`), because a hosted runner writes GitHub's
+cache store and the Ubicloud pull-request lanes never read it, and it hands the
+figures on as the `coverage-baseline-handover` artefact. `coverage-baseline`
+(`ubicloud-standard-2`, only after `coverage-upload` passed) checks them
+against the stored baseline and saves them under the key the ratchet restores.
+`coverage-warmup` (`ubicloud-standard-2`) compiles the instrumented tests
+without running them and is main's only writer of the build caches the lane
+reads on Ubicloud (the compiler cache and the llvm-cov archive);
+`coverage-baseline` writes the ratchet baseline. None of the three has a fork
+arm: they run on push only.
+
+`ci.yml`'s `build-test`, `validator-sqlite` and `coverage` run on
+`ubicloud-standard-2`; `docs-tooling`, which runs about a minute of Python and
+Markdown gates and reads no cache, and `build-test-result`, a trivial
+aggregate, stay hosted. `docs-tooling` is not a required check, so a hosted
+queue delays only its own result. `runs-on` selects Ubicloud for the other
+three with the runner-selection expression:
 
 ```yaml
 runs-on: >-
@@ -1020,30 +1311,40 @@ would flip the runner. A push and a dispatch have no pull request, so both
 values are empty strings (falsy) and the expression selects Ubicloud; a
 Dependabot pull request therefore builds cold on the hosted pool. Ubicloud's
 cache proxy is scoped by ref, so a pull request's Ubicloud lane reads a warm
-main scope only when a main job on Ubicloud writes it: the writer moves first,
-and the `ci.yml` lanes follow. A fork's pull request restores a hosted cache
-that main no longer refreshes; fork pull requests are rare here, and a second
-hosted writer would pay double on every main push.
+main scope only when a main job on Ubicloud writes it: `coverage-warmup` and
+`coverage-baseline` are those writers. A fork's or Dependabot's pull request
+runs on the hosted pool and restores a hosted cache that main no longer
+refreshes, so its baseline goes stale and, after eviction, reads zero; those
+lanes are rare here, and a second hosted writer would pay double on every main
+push.
 
-An Ubicloud runner is a self-hosted just-in-time runner, so GitHub's six-hour
-cap for hosted jobs does not bound it; `coverage-upload` keeps its 65-minute
-ceiling, which the embedded-PostgreSQL leg needs, until Ubicloud runs size it.
-The `ci.yml` lanes' ceilings are provisional: twice the slowest leg of run
-36971925629, their first Ubicloud run (`docs-tooling` 15, `build-test` 50,
+`coverage-upload` runs on a GitHub-hosted runner, where the six-hour platform
+cap bounds it, and keeps its 65-minute ceiling, which the embedded-PostgreSQL
+leg needs. The `ci.yml` lanes' ceilings are provisional: twice the slowest leg
+of run 36971925629, their first Ubicloud run (`docs-tooling` 15,
 `validator-sqlite` 20, `coverage` 60), rounded up to 5. That run restored the
 cargo registry cache but found no compiled-artefact cache, so it is close to a
 cold build, and the ceilings are resized from three green runs of the new shape.
 
+`build-test` is sized differently, at 100, because its two UI gates are bounded
+by configuration rather than by host speed: `rstest-bdd-ui` carries
+`global-timeout = 30m` and `test-rstest-bdd-ui-timeouts` runs three end-to-end
+builds under successive 900-second timeouts. Sizing on a warm leg would cancel
+the cold run those raised budgets exist to permit, and a cancelled leg fails
+`build-test-result`. The ceiling is the pre-gate cold figure (24) plus both
+gates' own limits. `tests/workflow_contracts/test_runner_placement.py` pins it
+in the same table as every other ceiling and records the reasoning there.
+
 Each of those four lanes ends with a `Record the lane's placement` step, under
 `always()` so a failing lane is recorded too. It writes the lane, the runner
-and its environment, the event, the fork flag, the status so far and whether
-the lane's cache had an exact hit (`cache-hit`; a partial restore reports
-`false`) to the job summary.
+and its environment, the event, the fork flag and the status so far to the job
+summary, plus, for the three lanes with a Rust cache, whether that cache had an
+exact hit (`cache-hit`; a partial restore reports `false`).
 `tests/workflow_contracts/test_lane_placement_record.py` holds the step, its
 condition, each input's exact expression, the cache step it reads and that
-step's action (`actions/cache` for `docs-tooling`, `Swatinem/rust-cache` for
-the others), and runs the script for a success with a cache hit, a failure with
-a miss and a cancelled job whose cache step never ran (rendered `n/a`). Queue
+step's action (`Swatinem/rust-cache`; `docs-tooling` has no cache and reports
+none), and runs the script for a success with a cache hit, a failure with a
+miss and a cancelled job whose cache step never ran (rendered `n/a`). Queue
 wait and duration are not knowable from inside a job, so read them from the
 API, as the placement pull requests did:
 
@@ -1378,10 +1679,11 @@ to cancel a real run and tight enough to catch a wedged one, until
 
 ### The lockfile gate
 
-`make check-locked` runs `cargo metadata --locked`, which is the only command
-that refuses a `Cargo.lock` the manifest does not admit. Every other cargo
-invocation may rewrite the lockfile, and silently resolves such a mismatch away
-rather than reporting it.
+`make check-locked` runs `cargo metadata --locked`, which refuses a
+`Cargo.lock` the manifest does not admit. `cargo fetch --locked`, which
+`make test` and CI run first, refuses a missing or stale lockfile in the same
+way. Every other cargo invocation may rewrite the lockfile, and silently
+resolves such a mismatch away rather than reporting it.
 
 The gate exists because the mismatch has reached `main` three times, each time
 from a lockfile-only dependency bump that crossed a major boundary the manifest
@@ -1646,14 +1948,6 @@ automates pull-request housekeeping rather than building, and cancelling an
 auto-merge mid-flight is a hazard with no minutes to win. `release.yml` keeps
 its own `release-${{ github.ref }}` group, which queues rather than cancels.
 
-`tests/workflow_contracts/test_pull_request_concurrency.py` discovers every
-workflow declaring a `pull_request` trigger and asserts that its concurrency
-block is exactly the one above, by whole-value equality, so a run id anywhere
-but the fallback position, a `github.ref` fallback, a constant group, and a
-literal `true` all fail. A floor of the five known workflows keeps discovery
-from emptying into a vacuous pass, and unit cases drive the judgement with each
-refused shape, since the workflows as they stand exercise only the accepted one.
-
 ### A callee may not request more than its caller grants
 
 GitHub checks a reusable-workflow call before it starts any job. If a job of
@@ -1676,11 +1970,12 @@ condition, fails the contract.
 
 ## Dependabot and the Cargo toolchain floor
 
-The workspace declares `rust-version = "1.94.0"` because the complete locked
-application and test graph includes dependencies whose declared floors reach
-Rust 1.94.0. OrthoConfig v0.10.0 itself requires Rust 1.89.0, but that is not
-the effective floor for these packages. CI checks the feature lanes on stable
-1.94.0 as well as the repository's pinned `nightly-2026-03-26` toolchain.
+mxd is a server application, so the workspace declares no `rust-version`: the
+repository's pinned nightly toolchain is the only toolchain it supports, and no
+other crate in the estate depends on it as a library. The declaration was
+removed because Kani's bundled toolchain is older than the one the workspace
+builds on, and Cargo refuses to compile a package whose `rust-version` exceeds
+the compiler's (see "Kani proofs"). CI no longer checks a separate stable floor.
 
 Dependabot's Cargo updater does not raise `Cargo.toml`. Its
 `versioning-strategy` accepts only `lockfile-only` and `auto`. The
@@ -1697,7 +1992,7 @@ toolchain was also older than serial_test 4's `rust-version = "1.93.1"` and
 Cargo's MSRV-aware resolver resolved the bump back to 3.x. Automerge landed the
 second while `make check-locked` failed because `build-test` is not a required
 check, and pull request 576 restored the lockfile. The toolchain has since
-moved to `nightly-2026-03-26`, so the floor no longer applies, but the manifest
+moved to a dated nightly, so the floor no longer applies, but the manifest
 still requires 3.
 
 The Cargo entry therefore ignores `serial_test` at `>= 4`, with a comment
@@ -1769,6 +2064,32 @@ their own key, apart from the ordinary build's.
 The kernels' unit tests are compiled only outside `--cfg loom`, because a Loom
 mutex used outside a Loom model panics. For the same reason the lane selects
 the model targets with `--test` and never runs the doctests under Loom.
+
+## Kani proofs
+
+The `kani.rs` modules under `src/` (header validation, transaction reading, the
+Wireframe codec, compatibility and compatibility policy) hold nine
+`#[kani::proof]` harnesses, compiled only under `cfg(kani)`. `make kani` runs
+them with `cargo-kani -p mxd`, through `prover-tools kani run`, and fails if
+any harness does not verify. `.github/workflows/proofs.yml` runs the same
+target on pull requests that touch the code, the Kani pin or the workflow, and
+weekly.
+
+Kani comes from the shared `rust-prover-tools` package. The package revision is
+in `tools/rust-prover-tools/REF` and the Kani build is the reviewed snapshot
+that `tools/kani/snapshot.toml` pins by tag, commits and manifest digest. CI
+installs it with the shared `install-prover-tools` action, which verifies the
+release attestation, and `make install-kani` does the same on a developer host
+(Linux x86_64 only, several gigabytes under `.kani-snapshots`). The installer
+runs `gh attestation verify`, so the GitHub CLI (`gh`) must be on a trusted
+`PATH`; install it from <https://cli.github.com> and run `gh auth login` first.
+Attestation verification cannot be turned off. To move to a new snapshot,
+replace the pin with the new release's identity and its manifest digest, which
+the release's `SHA256SUMS` also lists. Kani compiles the crate with the
+snapshot's own toolchain, which can differ from the repository's nightly, so
+the workspace declares no `rust-version`: Cargo would otherwise refuse the
+package before Kani compiled anything. Verification takes about ten seconds;
+most of a run is the compile.
 
 ## Spelling policy
 
@@ -1879,12 +2200,13 @@ transactions:
 
 ## Toolchain updates
 
-`rust-toolchain.toml` pins `nightly-2026-03-26`. Dependabot's `rust-toolchain`
-entry in `.github/dependabot.yml` (directory `/`, daily, the `dependencies` and
-`rust-toolchain` labels, one `minor-and-patch` catch-all group) opens a pull
-request when a newer toolchain exists. Review it like any other change: CI
-builds and tests the project on the new toolchain. Dated nightly versions carry
-no SemVer meaning, so whether Dependabot groups a bump or opens it alone
-depends on how it classifies the version; both are normal. The entry sets no
-cooldown: Dependabot's toolchain fetcher publishes no release date, so a
-cooldown would delay nothing.
+`rust-toolchain.toml` pins a dated nightly. Dependabot's `rust-toolchain` entry
+in `.github/dependabot.yml` (directory `/`, weekly on Thursday at 09:00 UTC, the
+`dependencies` and `rust-toolchain` labels, one `minor-and-patch` catch-all
+group) opens a pull request when a newer toolchain exists. Review it like any
+other change: CI builds and tests the project on the new toolchain. Dated
+nightly versions carry no SemVer meaning, so whether Dependabot groups a bump
+or opens it alone depends on how it classifies the version; both are normal.
+Merge the pull request only when its date is a Thursday and CI is green;
+otherwise close it and wait a week. The entry sets no cooldown: weekly makes
+one redundant.

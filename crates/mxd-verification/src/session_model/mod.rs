@@ -13,11 +13,20 @@
 //!
 //! ```
 //! use mxd_verification::session_model::SessionModel;
-//! use stateright::Checker;
+//! use stateright::{Checker, Model};
 //!
 //! let model = SessionModel::default();
-//! let checker = model.checker().spawn_bfs().join();
-//! assert!(checker.is_done());
+//! // The full state space is too large for a doctest, so bound the search.
+//! let checker = model
+//!     .checker()
+//!     .target_max_depth(4)
+//!     .target_state_count(500)
+//!     .spawn_bfs()
+//!     .join();
+//! assert!(
+//!     checker.unique_state_count() > 1,
+//!     "expected the model to reach a state beyond the initial state"
+//! );
 //! ```
 //!
 //! # Model configuration
@@ -215,6 +224,8 @@ impl Model for SessionModel {
 
 #[cfg(test)]
 mod tests {
+    //! Model-checking tests for the session model.
+
     use std::collections::BTreeSet;
 
     use stateright::{Checker, HasDiscoveries};
@@ -258,8 +269,8 @@ mod tests {
         let model = SessionModel::default();
         assert_eq!(model.num_clients, 2);
         assert_eq!(model.max_queue_depth, 2);
-        assert!(!model.user_ids.is_empty());
-        assert!(!model.privilege_sets.is_empty());
+        assert_ne!(model.user_ids, Vec::<u32>::new());
+        assert_ne!(model.privilege_sets, Vec::<u64>::new());
     }
 
     #[test]
@@ -293,7 +304,7 @@ mod tests {
 
         // Should have login actions and send request actions
         // No logout or deliver actions (not authenticated, queues empty)
-        assert!(!actions.is_empty());
+        assert_ne!(actions, Vec::<Action>::new());
         assert!(actions.iter().any(|a| matches!(a, Action::Login { .. })));
         assert!(
             actions
