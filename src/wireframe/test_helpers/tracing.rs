@@ -18,13 +18,23 @@ use tracing::{
     span::{Attributes, Id, Record},
 };
 
+/// A subscriber that records every event it sees, for tests that assert an
+/// absence or a sequence rather than a single event.
+///
+/// [`capture_single_event`] covers the common case. This type is exposed for
+/// the rarer assertion that *no* event was emitted, which a single-event
+/// helper cannot express: it would fail for the wrong reason.
 #[derive(Clone, Default)]
-struct RecordingSubscriber {
+pub(crate) struct RecordingSubscriber {
     events: Arc<Mutex<Vec<RecordedEvent>>>,
 }
 
 impl RecordingSubscriber {
-    fn take_events(&self) -> Vec<RecordedEvent> {
+    /// Remove and return the events recorded so far.
+    ///
+    /// Taking rather than borrowing keeps the shared state empty for a later
+    /// assertion in the same test.
+    pub(crate) fn take_events(&self) -> Vec<RecordedEvent> {
         let mut guard = match self.events.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),

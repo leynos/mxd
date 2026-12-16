@@ -7,6 +7,12 @@
 //! touching domain or admin flows.
 
 pub mod admin;
+/// Shared reporting for a failed database capability audit.
+///
+/// Compiled only with the `sqlite` feature: it exists to give the `SQLite`
+/// audit's boundaries one place to emit their warning.
+#[cfg(feature = "sqlite")]
+pub mod audit_report;
 pub mod cli;
 #[cfg(feature = "legacy-networking")]
 pub mod legacy;

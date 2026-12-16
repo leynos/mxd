@@ -10,10 +10,11 @@
 //! The bootstrap process:
 //!
 //! 1. Establishes a database connection pool
-//! 2. Creates a shared Argon2 instance for password hashing
-//! 3. Builds a `WireframeServer` with Hotline preamble hooks
-//! 4. Registers the Hotline frame codec and routes
-//! 5. Binds and runs the server
+//! 2. Audits the linked `SQLite` library, when that feature is enabled
+//! 3. Creates a shared Argon2 instance for password hashing
+//! 4. Builds a `WireframeServer` with Hotline preamble hooks
+//! 5. Registers the Hotline frame codec and routes
+//! 6. Binds and runs the server
 //!
 //! [`HotlineFrameCodec`]: crate::wireframe::codec::HotlineFrameCodec
 
@@ -129,6 +130,16 @@ impl WireframeBootstrap {
         })
     }
 
+    /// Establish the pool, audit the linked `SQLite` library, then serve.
+    ///
+    /// The `sqlite` audit runs after the pool is established and before the
+    /// listener binds, so an incompatible library fails startup rather than the
+    /// first query.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the pool cannot be established, if the `SQLite`
+    /// capability audit fails, or if binding or serving fails.
     async fn run(self) -> Result<()> {
         let Self { bind_addr, config } = self;
         println!("mxd-wireframe-server using database {}", config.database);
@@ -137,6 +148,20 @@ impl WireframeBootstrap {
         let pool = establish_pool(&config.database)
             .await
             .context("failed to establish database pool")?;
+        // Audit the linked SQLite library before binding the listener, so an
+        // incompatible library fails the startup rather than the first query.
+        // Reporting belongs here rather than inside the audit, so the warning
+        // an operator sees is attributable to this entry point.
+        #[cfg(feature = "sqlite")]
+        {
+            let mut conn = pool.get().await.context("failed to get db connection")?;
+            if let Err(error) = crate::db::audit_sqlite_features(&mut conn).await {
+                return Err(
+                    crate::server::audit_report::report_sqlite_audit_failure(error)
+                        .context(crate::server::audit_report::SQLITE_AUDIT_CONTEXT),
+                );
+            }
+        }
         let argon2 = Arc::new(admin::argon2_from_config(&config)?);
 
         let outbound_registry = Arc::new(WireframeOutboundRegistry::default());

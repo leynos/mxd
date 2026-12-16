@@ -14,6 +14,44 @@ codebase, plus the PostgreSQL helper needed for integration coverage.
   `cargo binstall --no-confirm cargo-audit`.
 - Optional: `pg-embed-setup-unpriv` for PostgreSQL-backed tests.
 
+### SQLite prerequisites
+
+Source builds do not bundle SQLite; `libsqlite3-sys` links the system library.
+Building the default `sqlite` feature therefore needs the system development
+files, such as `libsqlite3-dev` on Debian-derived systems or `sqlite-devel` on
+RPM-derived ones.
+
+The linked library must be 3.35.0 or later, because the `sqlite` Cargo feature
+enables Diesel's `returning_clauses_for_sqlite_3_35`. It must also provide the
+`JSON1` extension's `json_each` function and support recursive common table
+expressions.[^1]
+
+To inspect the library that `pkg-config` would supply, run:
+
+```sh
+pkg-config --modversion sqlite3
+```
+
+Treat that as a check of the `pkg-config` candidate only. It is not a
+definitive check of the linked library. `libsqlite3-sys` selects the library
+from other sources when they are configured, so a build that sets
+`SQLITE3_LIB_DIR` can link a different one, and a build that sets
+`SQLITE3_STATIC=1` links SQLite statically instead of dynamically. The
+`sqlite3` command-line tool is a separate build again, so its version says
+nothing about the library the binary links.
+
+The definitive check is the startup audit, which runs the version, `json_each`
+and recursive-CTE probes against whichever library the running binary is
+actually linked to, on the legacy server, the Wireframe server, and the
+`create-user` subcommand, before any request is served or any row is written.
+
+[^1]: JSON became part of the SQLite core and on by default in 3.38.0,
+    and can be removed at compile time with `SQLITE_OMIT_JSON`. Before 3.38.0 it
+    required the separate `SQLITE_ENABLE_JSON1` build option. A 3.35.0 library
+    can therefore pass the version check while still lacking `json_each`, which
+    is why the audit probes for the function rather than trusting the version
+    alone.
+
 ### Build-tool resolution
 
 The `Makefile` applies a conditional fallback for each build tool it invokes.
@@ -947,6 +985,93 @@ confirm whether a call site still depends on a compatibility re-export or has
 been moved onto the intended v0.3.0 module path.
 
 ## Database module
+
+### Backend feature audits (`src/db/audit/`)
+
+The audit module proves, before the application serves requests or writes user
+data, that the database library it actually links provides the capabilities the
+code depends on. It is a read-only boundary: it runs fixed probes and returns
+an error naming the first capability that failed. Moving the failure from the
+first query to startup is the point of the module, so a call site that swallows
+its error defeats it.
+
+The module is split so that each file has one reason to change:
+
+- `mod.rs` — orchestration, the version floor, and the public entry points.
+  `audit_sqlite_features` delegates to `run_sqlite_probes`, which fetches and
+  checks the version first and only then runs the JSON1 and recursive-CTE
+  probes, so the floor check runs before any probe on a library that might not
+  support the probe syntax. `audit_postgres_features` covers the PostgreSQL
+  backend. `MINIMUM_SQLITE_VERSION` is `(3, 35, 0)` because the `sqlite`
+  feature enables Diesel's `returning_clauses_for_sqlite_3_35`, which emits
+  `RETURNING` clauses older libraries reject at run time.
+- `error.rs` — `Capability`, the closed set of probed capabilities, and
+  `SqliteAuditError`, which pairs the failing capability with the driver error.
+  The error's `Display` delegates to the driver error, so the operator-facing
+  message is unchanged, and `capability_label()` supplies the bounded label a
+  boundary emits. Nothing in this module logs.
+- `probes.rs` — the row-returning probe text and the constant rows each probe
+  must produce. Query text and expectation sit together so a change to one is
+  made against the other. The probes read no table, which is why they cannot be
+  made to fail from database state. Each fetch helper carries an
+  `#[instrument]` span named `sqlite_capability_audit.*`, whose only field is
+  the bounded capability label.
+- `test_seam.rs` — test-only failure injection. It exists because those pure
+  probes cannot be made to fail on demand; without it the audit's failure path
+  could not be exercised at all. It has two channels: thread-local overrides
+  for in-process tests, and the `MXD_TEST_FAIL_NEXT_SQLITE_AUDIT` environment
+  variable for the integration tests that run a real binary. The environment
+  channel compiles only under the `test-support` feature, which the integration
+  tests enable and neither release binary does; the thread-local overrides
+  compile only under `cfg(test)`. Because `audit` is a private module,
+  `src/db/mod.rs` re-exports `fail_next_audit` for entry points that need to
+  drive their own failure path without widening the audit's surface. Every
+  thread-local injection's guard resets on drop, so a test that uses one must
+  run on a current-thread runtime — `#[tokio::test]`'s default — or the read
+  and the drop can land on different polling threads.
+- `tests.rs` — probe and validator tests, including `audit_emits_no_events`,
+  which asserts the audit's silence. `version_tests.rs` — the version floor and
+  its `version_contract` property.
+
+Reporting lives at the boundary, not in the audit. `src/server/audit_report.rs`
+holds `report_sqlite_audit_failure`, which emits the single structured `warn!`
+(a `capability` field plus the error) and returns the error for the caller to
+contextualize, and `SQLITE_AUDIT_CONTEXT`, the context string all three entry
+points attach. Keeping those in one place is what lets a test assert the
+event's level, message and label without three copies of the call; it also
+means a boundary that reports is distinguishable from the audit, which never
+does. `tests/sqlite_audit_rejection.rs` exercises the real binaries end to end,
+so the shipped exit status and stderr are covered as well as the in-process
+ordering.
+
+The test seam offers two kinds of injection, and the distinction matters when
+adding a test. An *abort* injection (`fail_next_audit`, `inject_failure`) stops
+the probe run before any query executes; it is what an entry point above the
+audit needs, since such callers only have to know that a failure aborts them. A
+*result* injection (`inject_sqlite_version`, `inject_json_each_rows`,
+`inject_recursive_cte_rows`) substitutes what a fetch helper would have
+returned, so the validator downstream of that fetch still runs. An abort
+injection cannot show that, because it returns before the first fetch: a
+deleted validator call would leave both the abort-injected tests and the direct
+validator tests passing. Every override is a thread-local, and each injection
+returns an `InjectionGuard` that resets it on drop, so a leaked override cannot
+reach a later test on the same thread. Read a result injection at the top of
+its own fetch helper and an abort injection at the top of `run_sqlite_probes`,
+before that function's first `await`; the read has to stay on the thread that
+installed it.
+
+Two module-attribute forms are load-bearing here and should not be collapsed.
+`mod tests;` and `mod version_tests;` are registered as two separate attributes,
+`#[cfg(test)]` and `#[cfg(feature = "sqlite")]`, because `clippy.toml`'s
+`allow-expect-in-tests` only recognizes a literal `#[cfg(test)]`; the combined
+`#[cfg(all(test, feature = "sqlite"))]` form silently switches it off and the
+helpers then fail `expect_used`.
+
+Call sites run the audit at their own boundary: `src/server/legacy/mod.rs`
+before migrations, `src/server/wireframe/mod.rs` before the listener binds, and
+`src/server/admin.rs` before `create-user` writes anything. Only the legacy
+server audits PostgreSQL, and only in a build compiled without the `sqlite`
+feature; the Wireframe server never does.
 
 ### Hierarchical path traversal (`src/db/file_path.rs`)
 
