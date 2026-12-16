@@ -146,6 +146,11 @@ fn resolve_bind_host() -> Result<String, AnyError> {
 /// Spawns the configured server process on an ephemeral port and waits for the
 /// socket to accept connections before returning the child handle and chosen
 /// port.
+///
+/// The ephemeral port and its readiness address come from
+/// [`reserve_ephemeral_addr`] and [`loopback_for_unspecified`]; keeping that
+/// address arithmetic out of this function leaves it a single
+/// readiness-and-retry loop rather than two separated complexity clusters.
 #[expect(
     clippy::cognitive_complexity,
     reason = "process spawning with cleanup on failure has inherent complexity"
@@ -160,18 +165,8 @@ fn launch_server_process(
     db_url: &DbUrl,
 ) -> Result<(Child, SocketAddr), AnyError> {
     for attempt in 1..=MAX_SERVER_LAUNCH_ATTEMPTS {
-        let socket = TcpListener::bind((bind_host, 0))?;
-        let addr = socket.local_addr()?;
-        let readiness_addr = match addr.ip() {
-            IpAddr::V4(ip) if ip.is_unspecified() => {
-                SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), addr.port())
-            }
-            IpAddr::V6(ip) if ip.is_unspecified() => {
-                SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), addr.port())
-            }
-            _ => addr,
-        };
-        drop(socket);
+        let addr = reserve_ephemeral_addr(bind_host)?;
+        let readiness_addr = loopback_for_unspecified(addr);
 
         info!(
             port = addr.port(),
@@ -204,6 +199,51 @@ fn launch_server_process(
     Err(anyhow::anyhow!(
         "exhausted server launch attempts without readiness success"
     ))
+}
+
+/// Bind an ephemeral port on `bind_host` to reserve it, then release it.
+///
+/// The address is returned so the server can be told to bind the same port. The
+/// socket is dropped before the caller spawns the server, which is what lets the
+/// server claim the port; the brief gap is why the launch is retried.
+fn reserve_ephemeral_addr(bind_host: &str) -> Result<SocketAddr, AnyError> {
+    let socket = TcpListener::bind((bind_host, 0))?;
+    let addr = socket.local_addr()?;
+    drop(socket);
+    Ok(addr)
+}
+
+/// Map an unspecified bind address onto the loopback a client should dial.
+///
+/// A server bound to `0.0.0.0` or `::` is reachable locally only through the
+/// matching loopback address, so readiness checks must use that instead of the
+/// unspecified address, which cannot be connected to. A concrete address is
+/// returned unchanged.
+const fn loopback_for_unspecified(addr: SocketAddr) -> SocketAddr {
+    let port = addr.port();
+    let ip = match addr.ip() {
+        IpAddr::V4(ip) => dialable_v4(ip),
+        IpAddr::V6(ip) => dialable_v6(ip),
+    };
+    SocketAddr::new(ip, port)
+}
+
+/// Return `ip` itself when concrete, or loopback when it is unspecified.
+const fn dialable_v4(ip: Ipv4Addr) -> IpAddr {
+    if ip.is_unspecified() {
+        IpAddr::V4(Ipv4Addr::LOCALHOST)
+    } else {
+        IpAddr::V4(ip)
+    }
+}
+
+/// Return `ip` itself when concrete, or loopback when it is unspecified.
+const fn dialable_v6(ip: Ipv6Addr) -> IpAddr {
+    if ip.is_unspecified() {
+        IpAddr::V6(Ipv6Addr::LOCALHOST)
+    } else {
+        IpAddr::V6(ip)
+    }
 }
 
 /// Integration test server wrapper that spawns the `mxd` process with the
