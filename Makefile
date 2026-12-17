@@ -1,4 +1,4 @@
-.PHONY: help all clean build release fetch test test-doc test-postgres test-sqlite test-wireframe-only test-verification test-fuzz-harness test-rstest-bdd-ui test-rstest-bdd-ui-timeouts validator-sqlite-server validator-postgres-server test-validator-sqlite test-validator-postgres lint lint-postgres lint-sqlite lint-wireframe-only typecheck typecheck-postgres typecheck-sqlite typecheck-wireframe-only fmt check-fmt markdownlint nixie audit rust-audit corpus sqlite postgres sqlite-release postgres-release tlc tlc-handshake spelling test-codescene-boundary test-spelling-gate test-workflow-contracts check-locked test-dependabot-policy test-concurrency test-members check-loom test-loom test-loom-runner warm-postgres prepare-nested-builds prepare-rstest-bdd-ui interrogate install-kani kani
+.PHONY: help all clean build release fetch test test-doc test-postgres test-sqlite test-wireframe-only test-verification test-fuzz-harness test-rstest-bdd-ui test-rstest-bdd-ui-timeouts validator-sqlite-server validator-postgres-server test-validator-sqlite test-validator-postgres lint lint-postgres lint-sqlite lint-wireframe-only typecheck typecheck-postgres typecheck-sqlite typecheck-wireframe-only fmt check-fmt markdownlint nixie audit rust-audit corpus sqlite postgres sqlite-release postgres-release tlc tlc-handshake spelling test-codescene-boundary test-spelling-gate test-workflow-contracts check-locked test-dependabot-policy test-concurrency test-members check-loom test-loom test-loom-runner warm-postgres check-pgtestkit-tools prepare-nested-builds prepare-rstest-bdd-ui interrogate install-kani kani
 
 export PATH := $(HOME)/.cargo/bin:$(HOME)/.local/bin:$(HOME)/.bun/bin:$(PATH)
 
@@ -105,10 +105,14 @@ LOOM_RUNNER_SRCS := scripts/run_loom_models.py $(wildcard tests/loom_runner/*.py
 # Throwaway install and data directories for the warm-up run, so it never
 # touches the cluster directory the tests themselves use.
 PG_WARM_DIR ?= $(CURDIR)/.pg-embedded/warm
-# pg-embed-setup-unpriv 0.5.2 generates a password per process, and a cluster
-# directory left by one test process then refuses the next. A fixed password
-# for these throwaway local clusters keeps every process in agreement.
+# pgtestkit stores the cluster password and reuses it, so a cluster directory
+# left by one test process refuses the next unless both agree on a password. A
+# fixed password for these throwaway local clusters keeps every process in
+# agreement.
 PG_PASSWORD ?= mxd-embedded-test
+# The locked pgtestkit version, read from Cargo.lock without invoking Cargo so
+# the tool check works in the fake-host contract tests too.
+PGTESTKIT_VERSION := $(shell awk '$$0 == "name = \"pgtestkit\"" { found = 1; next } found && /^version = / { gsub(/"/, "", $$3); print $$3; exit }' Cargo.lock)
 
 all: check-fmt typecheck lint test spelling
 
@@ -319,33 +323,43 @@ test-postgres test-sqlite test-wireframe-only test-rstest-bdd-ui test-verificati
 test: fetch test-postgres test-sqlite test-wireframe-only test-rstest-bdd-ui test-verification test-fuzz-harness test-concurrency test-members test-doc ## Run database, wireframe-only, rstest-bdd UI, verification, fuzz-harness, concurrency-kernel, workspace-member, and doc suites
 
 # Note: RSTEST_TIMEOUT is intentionally omitted for postgres tests because
-# TestCluster is !Send (uses ScopedEnv with PhantomData<*const ()>) and rstest's
-# timeout feature requires Send. See docs/pg-embed-setup-unpriv-users-guide.md
-# "Thread safety constraints (v0.4.0)" for details.
+# ClusterGuard is !Send and rstest's timeout feature requires Send. See
+# docs/pgtestkit-users-guide.md for the guard contract.
 # NEXTEST_PROFILE=postgres selects the profile with headroom for a cold cluster
-# start. It no longer serializes the run: pg-embed-setup-unpriv 0.6 gives each
-# cluster its own data directory, so the tests run at the default parallelism.
+# start. It does not serialize the run: pgtestkit gives each cluster its own
+# data directory, so the tests run at the default parallelism.
 # See "Embedded PostgreSQL in tests" in the developers' guide.
-test-postgres: ## Run tests with the postgres backend
+test-postgres: check-pgtestkit-tools ## Run tests with the postgres backend
 	NEXTEST_PROFILE=postgres PG_PASSWORD="$(PG_PASSWORD)" $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) $(TEST_POSTGRES_FEATURES)
 
-warm-postgres: ## Download the embedded PostgreSQL binaries into PG_BINARY_CACHE_DIR
-	PG_RUNTIME_DIR="$(PG_WARM_DIR)/install" PG_DATA_DIR="$(PG_WARM_DIR)/data" pg_embedded_setup_unpriv
+check-pgtestkit-tools: ## Verify pgtestkit and pg_worker match Cargo.lock
+	@expected="$(PGTESTKIT_VERSION)"; \
+	if [ -z "$$expected" ]; then \
+		echo "pgtestkit is missing from Cargo.lock" >&2; \
+		exit 1; \
+	fi; \
+	if ! command -v pgtestkit >/dev/null 2>&1; then \
+		echo "pgtestkit not found; run: cargo binstall pgtestkit@$$expected" >&2; \
+		exit 1; \
+	fi; \
+	actual="$$(pgtestkit --version 2>/dev/null || true)"; \
+	if [ "$$actual" != "pgtestkit $$expected" ]; then \
+		echo "pgtestkit version mismatch: Cargo.lock requires pgtestkit $$expected, found '$$actual'; run: cargo binstall pgtestkit@$$expected" >&2; \
+		exit 1; \
+	fi; \
+	if [ -n "$${PG_EMBEDDED_WORKER:-}" ]; then \
+		worker="$$PG_EMBEDDED_WORKER"; \
+	else \
+		worker="$$(command -v pg_worker 2>/dev/null || true)"; \
+	fi; \
+	if [ -z "$$worker" ] || [ ! -x "$$worker" ]; then \
+		echo "pg_worker not found or not executable; run: cargo binstall pgtestkit@$$expected" >&2; \
+		exit 1; \
+	fi
+
+warm-postgres: check-pgtestkit-tools ## Download the embedded PostgreSQL binaries into PG_BINARY_CACHE_DIR
+	PG_RUNTIME_DIR="$(PG_WARM_DIR)/install" PG_DATA_DIR="$(PG_WARM_DIR)/data" pgtestkit
 	test -n "$$(ls -A "$${PG_BINARY_CACHE_DIR:?set PG_BINARY_CACHE_DIR}")"
-	@status=0; \
-	for root in "$${PG_BINARY_CACHE_DIR:?set PG_BINARY_CACHE_DIR}" "$(PG_WARM_DIR)/install"; do \
-		find -H "$$root" -path '*/share/timezone/UCT' -exec sh -c \
-			'status=0; \
-			for uct do \
-				[ -e "$$uct" ] || [ -L "$$uct" ] || continue; \
-				utc="$${uct%UCT}UTC"; \
-				if [ -e "$$utc" ]; then continue; fi; \
-				rm -f "$$utc"; \
-				ln -s UCT "$$utc" || status=1; \
-			done; \
-			exit "$$status"' sh {} + || status=1; \
-	done; \
-	exit "$$status"
 
 test-sqlite: ## Run tests with the sqlite backend
 	RSTEST_TIMEOUT=$(RSTEST_TIMEOUT) $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) $(TEST_SQLITE_FEATURES)

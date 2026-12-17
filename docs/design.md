@@ -3107,34 +3107,45 @@ end-to-end protocol compliance with real clients.
 
 ### Embedded Postgres for Testing
 
-PostgreSQL tests use `pg-embed-setup-unpriv` 0.7.0 through the fixtures in
-`test-util/src/postgres/`. Fresh-start fixtures create independent clusters;
-each cluster has its own data directory, so the test leg runs at default
-parallelism. Template-based fixtures share a process-wide cluster handle and
-create isolated databases from a migrated template.
+PostgreSQL tests use `pgtestkit` 0.9.0 through the fixtures in
+`test-util/src/postgres/`. Every cluster lifecycle launches the matching
+`pg_worker` helper, provisioned from the same release archive with
+`cargo binstall pgtestkit@0.9.0`; both coverage workflows and
+`make warm-postgres` rely on that provisioning. Fresh-start fixtures create
+independent clusters; each cluster has its own data directory, so the test leg
+runs at default parallelism. Template-based fixtures use
+`pgtestkit::fixtures::shared_cluster_handle` to share one process-wide cluster
+handle and create isolated databases from a migrated template.
 
-Fresh cluster starts retry the 0.6.3 slot-claim race up to eight times, with
-backoff increasing in 25 ms steps. Template startup first uses the upstream
-shared-cluster initializer. If that initializer reports slot contention, the
-harness starts a separate shared cluster through the retry path, caches that
-fallback result, and registers its process-exit shutdown hook. Unrelated
-initialization errors remain failures.
+Fresh cluster starts and template fallback retain the bounded slot-contention
+retry and cached fallback from #668. Upstream 0.7.0 moved `.claim-guard` across
+the dead-slot sweep and the creation and locking of the next slot, and
+`pgtestkit` 0.9.0 retains that ordering, so the 0.6.3 race appears fixed.
+Upstream issue
+[#516](https://github.com/leynos/pg-embed-setup-unpriv/issues/516) has not yet
+confirmed the fix with a cross-process concurrency test or given slot
+contention a typed error, so the harness keeps the retry and fallback linked to
+that issue as defence. Template startup calls the documented
+`pgtestkit::fixtures::shared_cluster_handle` singleton first and falls back to
+a retried `TestCluster::new_split` cluster when it reports slot contention; the
+fallback registers its process-exit shutdown hook and forgets its guard so the
+cluster lives for the process lifetime.
 
 The implementation is split between
 [`embedded.rs`](../test-util/src/postgres/embedded.rs), which starts clusters
-and prepares fresh databases, and
-[`shared.rs`](../test-util/src/postgres/shared.rs), which owns shared template
-initialization and its fallback. Database names and teardown helpers live in
-[`common.rs`](../test-util/src/postgres/common.rs); the public fixture types
-and constructors live in [`mod.rs`](../test-util/src/postgres/mod.rs).
+and prepares fresh databases, and [`mod.rs`](../test-util/src/postgres/mod.rs),
+which exposes the public fixture types and constructors. Database names, URLs,
+the migration-template key and teardown helpers live in
+[`common.rs`](../test-util/src/postgres/common.rs).
 [`postgres_harness_isolation.rs`](../tests/postgres_harness_isolation.rs)
 checks separate live databases and time-zone handling.
 
 See the
 [developer guide's embedded PostgreSQL section](developers-guide.md#embedded-postgresql-in-tests)
-for test commands and instrumentation, and the
-[v0.6 migration guide](pg-embed-setup-unpriv-v0-6-0-migration-guide.md) for the
-bundle pin and migration evidence.
+for test commands and telemetry, the
+[pgtestkit users' guide](pgtestkit-users-guide.md) for the supported APIs, and
+the [v0.9.0 migration guide](pgtestkit-v0-9-0-migration-guide.md) for the
+upstream changes absorbed by the adoption.
 
 For SQLite tests, it’s simpler: we can use `:memory:` or temp files and run
 migrations there. Many tests are written generic enough that they run under

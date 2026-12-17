@@ -12,7 +12,8 @@ codebase, plus the PostgreSQL helper needed for integration coverage.
 - `cargo` and `make` available on your `PATH`.
 - `cargo-audit` available for `make audit`; CI installs it with
   `cargo binstall --no-confirm cargo-audit`.
-- Optional: `pg-embed-setup-unpriv` for PostgreSQL-backed tests.
+- Optional: `pgtestkit` and its matching `pg_worker` helper for
+  PostgreSQL-backed tests (`cargo binstall pgtestkit@0.9.0`).
 
 ### SQLite prerequisites
 
@@ -165,37 +166,73 @@ installed under its resolved directory, and user-local tools under
 ## Embedded PostgreSQL in tests
 
 Every PostgreSQL test, locally and in CI, runs against an embedded cluster
-started by `pg-embed-setup-unpriv` 0.7.0. There is no external database option:
-the `POSTGRES_TEST_URL` override and the CI `postgres:15` service container
-that fed it are gone, and a cluster that fails to start fails the test rather
-than skipping it. `make test-postgres` needs no database running.
+started by `pgtestkit` 0.9.0. There is no external database option: the
+`POSTGRES_TEST_URL` override and the CI `postgres:15` service container that
+fed it are gone, and a cluster that fails to start fails the test rather than
+skipping it. `make test-postgres` needs no database running.
+
+### Tools and worker provisioning
+
+A library dependency alone installs no binaries. Install the `pgtestkit` setup
+binary and its matching `pg_worker` helper together from one tagged release
+archive with `cargo binstall pgtestkit@0.9.0`; the archive publishes both
+binaries at the same version. Keep `pg_worker` on `PATH` or set
+`PG_EMBEDDED_WORKER` to its absolute path. Every cluster lifecycle, privileged
+or unprivileged, launches `pg_worker`; only bootstrap preparation can succeed
+without it. Both coverage workflows binstall the helper version that
+`Cargo.lock` holds, and `tests/workflow_contracts/test_embedded_postgres.py`
+asserts that the installed version matches the locked `pgtestkit` package and
+that no `pg-embed-setup-unpriv` package remains in the lockfile.
+
+`pg_worker` accepts only the lifecycle operations `setup`, `start`, `stop`,
+`cleanup` and `cleanup-full`; it has no `--version` flag. Version alignment
+therefore rests on installing both binaries from the one `pgtestkit@<locked>`
+release archive rather than on querying the worker. The upstream users' guide at
+[`docs/pgtestkit-users-guide.md`](pgtestkit-users-guide.md) documents the
+supported APIs and configuration; the
+[v0.9.0 migration guide](pgtestkit-v0-9-0-migration-guide.md) covers the API
+removals, and the [provenance record](pgtestkit-v0-9-0-provenance.md) records
+the verified source commit and checksums.
 
 ### The postgres leg runs in parallel
 
-pg-embed-setup-unpriv 0.6 gives each cluster its own data directory on the
-install root, so concurrent clusters no longer share data directories. The
-0.6.3 slot-claim race can still return `slot lock ... is already held`. The
-`pg-embed` single-slot test group that 0.5.x needed is gone, the `all()`
+`pgtestkit` gives each cluster its own data directory on the install root, so
+concurrent clusters do not share data directories. The `pg-embed` single-slot
+test group that `pg-embed-setup-unpriv` 0.5.x needed is gone, the `all()`
 override that applied it is gone, and so are the 22
 `#[serial_test::file_serial(postgres_embedded_setup)]` attributes. The leg runs
 at the default parallelism; `tests/postgres_harness_isolation.rs` holds two
 fixtures alive at once and asserts their databases are separate.
 
-The harness retries a lost slot race in `retry_slot_contention`, with up to
-eight start attempts and a backoff increasing in 25 ms steps. The
-`is_slot_contention` check searches the full error chain for both `slot lock`
-and `is already held`. Template startup uses the upstream shared-cluster
-initializer normally; if it reports this contention, `shared.rs` starts a
-separate shared cluster through the retry path, caches the fallback result, and
-registers its shutdown hook.
+The bounded slot-claim retry and cached fallback from #668 are retained. They
+existed for the `pg-embed-setup-unpriv` 0.6.3 slot-claim race, in which a dead
+slot sweep could lock a newly created but not-yet-locked `.lock` file and make
+its owner fail with `slot lock ... is already held`. Upstream 0.7.0 changed
+that: `claim_slot_with_hooks` holds `.claim-guard` across both the dead-slot
+sweep and the creation and locking of the new slot, with a regression test that
+pauses the first claim in its sweep and after its slot is created. `pgtestkit`
+0.9.0 retains that ordering, so the original race appears fixed. Upstream issue
+[#516](https://github.com/leynos/pg-embed-setup-unpriv/issues/516)
+has not yet confirmed the fix with a cross-process concurrency test or supplied
+a typed slot-contention error, so the local retry and fallback stay as defence
+and are linked to that issue.
+
+`retry_slot_contention` allows up to eight start attempts with a backoff
+increasing in 25 ms steps. The `is_slot_contention` check searches the full
+error chain for both `slot lock` and `is already held`. Template startup uses
+`pgtestkit::fixtures::shared_cluster_handle` first; if it reports contention,
+`shared.rs` starts a separate shared cluster through the retry path, caches the
+fallback result, and registers its shutdown hook. `pgtestkit` 0.9.0 removed
+`ensure_worker_env` and `ClusterGuard::with_worker_guard`; no replacement is
+needed because every lifecycle now launches `pg_worker` and passes the prepared
+environment in the worker request. The fallback therefore registers
+`ClusterHandle::register_shutdown_on_exit` and forgets the guard directly.
 
 Structured tracing records numeric `attempt`, `max_attempts`, and
 `delay_seconds` fields with bounded `error_category`, `outcome`, `source`, and
 `cache_state` values. It does not record raw errors, database URLs, or
 credentials. Terminal causes are returned to the caller and appear in the
-failed test's bootstrap error chain. After retry exhaustion or a cached
-fallback failure, inspect that chain for the underlying startup cause before
-choosing a fix and rerunning `make test-postgres`.
+failed test's bootstrap error chain.
 
 The harness emits these metrics:
 
@@ -214,39 +251,42 @@ The `postgres` profile in `.config/nextest.toml` remains, because a cold
 cluster start is slower than the default 60 second slow timeout: one took 156
 seconds on a quiet host. It allows 300 seconds per test and 60 minutes for the
 run, and `make test-postgres` and each CI step running the PostgreSQL tests
-select it through `NEXTEST_PROFILE=postgres`.
+select it through `NEXTEST_PROFILE=postgres`. `RSTEST_TIMEOUT` is still omitted
+from `test-postgres` because `TestCluster` is `!Send`: `ClusterGuard` is
+`!Send`, so `rstest`'s timeout feature, which requires `Send`, cannot wrap
+those fixtures.
 
-A fixed superuser password is still required, though for a different reason
-than in 0.5.x. 0.6 stores the password with the cluster and reuses it, so a
-process can only join a cluster another process created if both agree on the
-password; it does not generate one per process and then refuse its own cluster.
-`make test-postgres` and each CI job running the PostgreSQL tests set
-`PG_PASSWORD` to a fixed throwaway value. It is not a secret: the clusters
-listen on localhost and live only as long as the run.
+A fixed superuser password is still required. The library stores the password
+with the cluster and reuses it, so a process can only join a cluster another
+process created if both agree on the password. `make test-postgres` and each CI
+job running the PostgreSQL tests set `PG_PASSWORD` to a fixed throwaway value.
+It is not a secret: the clusters listen on localhost and live only as long as
+the run.
 
 ### The bundle is not pinned
 
-pg-embed-setup-unpriv 0.7.0 depends on `postgresql_archive` 0.22.0, which
-extracts tar hard links. The October theseus rebuilds (18.6.1 and later)
-express their time-zone aliases as hard links, which the 0.6 extractor skipped;
-every diesel connection then failed with
-`invalid value for parameter "TimeZone": "UTC"`, and the repository pinned
-`PG_VERSION_REQ` to `=18.6.0` to avoid it. With 0.7.0 the pin is gone: the
-Makefile and the CI jobs leave `PG_VERSION_REQ` unset and the harness selects
-the newest bundle. `tests/workflow_contracts/test_embedded_postgres.py` and
+`pgtestkit` 0.9.0 depends on `postgresql_archive` 0.22.0, which extracts tar
+hard links. The October theseus rebuilds (18.6.1 and later) express their
+time-zone aliases as hard links; the 0.6 extractor skipped them, and every
+diesel connection then failed with
+`invalid value for parameter "TimeZone": "UTC"`. The repository once pinned
+`PG_VERSION_REQ` to `=18.6.0` to avoid it. The pin is gone: the Makefile and
+the CI jobs leave `PG_VERSION_REQ` unset and the harness selects the newest
+bundle. `tests/workflow_contracts/test_embedded_postgres.py` and
 `test_postgres_make_targets.py` assert that neither sets it. To try a specific
 bundle, export `PG_VERSION_REQ` with an exact requirement, such as `=17.11.0`.
 
-pg-embed-setup-unpriv caches a cluster bootstrap failure for the rest of a test
-process, so a download failing inside the suite would fail every later test in
-that process. CI installs the `pg_embedded_setup_unpriv` binary at the crate's
-version (`cargo binstall pg-embed-setup-unpriv@0.7.0`) and runs
-`make warm-postgres` first. That target runs setup with throwaway install and
-data directories under `.pg-embedded/warm`, which selects the same bundle as
-the tests and fills the binary cache named by `PG_BINARY_CACHE_DIR`. It then
-fails if the cache is still empty, because the tool skips caching silently when
-it cannot take the cache lock. Each job sets `PG_BINARY_CACHE_DIR` once, so the
-warm-up and the tests read one cache.
+`pgtestkit` caches a cluster bootstrap failure for the rest of a test process,
+so a download failing inside the suite would fail every later test in that
+process. CI installs both `pgtestkit` and `pg_worker` from the release archive
+at the crate's locked version (`cargo binstall pgtestkit@0.9.0`) and runs
+`make warm-postgres` first. That target runs `pgtestkit` with throwaway install
+and data directories under `.pg-embedded/warm`, which selects the same bundle
+as the tests and fills the binary cache named by `PG_BINARY_CACHE_DIR`. The
+warm-up needs `pg_worker` on `PATH` because `pgtestkit` delegates the setup
+lifecycle to it. The target then fails if the cache is still empty, because the
+tool skips caching silently when it cannot take the cache lock. Each job sets
+`PG_BINARY_CACHE_DIR` once, so the warm-up and the tests read one cache.
 
 There is no binary-cache restore across CI runs, by design. Every job warms the
 cache from scratch, which keeps the warm-up's cost visible and its failure
@@ -259,28 +299,24 @@ warm-up, and with it the only PostgreSQL run in the job. The contract asserts
 the token on the warm-up step of both coverage jobs; removing it, or replacing
 it with a literal, fails the named case.
 
-### The warm-up repairs the time-zone alias
+### The warm-up no longer repairs the time-zone alias
 
-The pinned August bundle is intact, but a cache or install tree written by an
-earlier, broken download can still hold a dangling `share/timezone/UTC` link.
-`make warm-postgres` therefore does two things after setup succeeds: it fails
-if the cache is still empty, and it walks both `PG_BINARY_CACHE_DIR` and the
-throwaway `.pg-embedded/warm/install` tree for `share/timezone/UCT`, creating
-the `UTC` alias wherever it is missing.
+`make warm-postgres` used to walk the cache and throwaway install tree for
+`share/timezone/UCT` and create a missing `share/timezone/UTC` alias. That
+repair was a workaround for `postgresql_archive` 0.22.0 skipping tar hard
+links. A fresh `pgtestkit` 0.9.0 extraction of the newest bundle (19.0.0) writes
+`share/timezone/UTC` and `share/timezone/UCT` as regular files, and `UTC`,
+`UCT` and `Etc/UTC` are present in the install tree, so the scan and symlink
+repair are no longer needed and are removed. An old cache written by a
+skip-hard-link download can still be stale; the upstream guide says to remove
+that version's cache entry to force a fresh download. `make warm-postgres`
+keeps only the check that the cache is non-empty.
 
-The scan uses `find -H`. That follows a symbolic link named on the command
-line, which is exactly the `PG_BINARY_CACHE_DIR` case when a deployment keeps
-the cache on another volume, while leaving any links found beneath the root
-alone. A dangling `UTC` link is removed before the replacement is created: plain
-`[ -e ]` is false for a link whose target is gone, so an existence-only guard
-would leave the broken link in place while still reporting success. A failed
-scan or a failed `ln` fails the target rather than being swallowed.
-
-`tests/workflow_contracts/test_postgres_make_targets.py` drives this against a
-stand-in downloader. It asserts that a filled cache gains the alias in both
-roots, that a dangling link is replaced, that a cache reached through a
-symbolic link is still scanned, and that a missing install root or an empty
-cache fails the target.
+`tests/workflow_contracts/test_postgres_make_targets.py` drives the reduced
+warm-up against a stand-in `pgtestkit` binary placed where the Makefile's
+`PATH` looks first. It asserts the throwaway `PG_RUNTIME_DIR` and
+`PG_DATA_DIR`, success when the cache fills, and failure when the cache stays
+empty or `PG_BINARY_CACHE_DIR` is unset.
 
 ### The contract
 
@@ -291,29 +327,36 @@ it asserts that the job pins `PG_PASSWORD` and leaves `PG_VERSION_REQ` unset,
 that the step sets the `postgres` profile, and that `make warm-postgres` runs
 once earlier in the same job. It asserts that the profile declares no
 `pg-embed` group and no `all()` override, and keeps its 300 second and 60
-minute budgets. It also asserts that both workflows install the helper version
-`Cargo.lock` holds, so the warm-up cannot fill a cache the tests will not read.
-The jobs it covers are the two coverage jobs, `coverage` in `ci.yml` and
-`coverage-upload` in `coverage-main.yml`; the `build-test` postgres leg no
-longer runs the PostgreSQL tests.
+minute budgets. It also asserts that both workflows install `pgtestkit` at the
+version `Cargo.lock` holds exactly once, which installs the matching
+`pg_worker` from the same release archive, so the warm-up cannot fill a cache
+the tests will not read. The jobs it covers are the two coverage jobs,
+`coverage` in `ci.yml` and `coverage-upload` in `coverage-main.yml`; the
+`build-test` postgres leg no longer runs the PostgreSQL tests.
 
 `tests/workflow_contracts/test_postgres_make_targets.py` holds the local twins
 of those steps. It reads the `test-postgres` recipe from `make --dry-run` and
 asserts the `postgres` profile and the default and overridden `PG_PASSWORD`,
 and that neither `test-postgres` nor `warm-postgres` sets `PG_VERSION_REQ`. It
-runs `make warm-postgres` against a stand-in `pg_embedded_setup_unpriv` under a
-fake home and asserts the throwaway directories, success when the cache fills
-and the `UTC` alias is created or repaired, and failure when the cache stays
-empty, an alias root is missing, or `PG_BINARY_CACHE_DIR` is unset.
+runs `make warm-postgres` against a stand-in `pgtestkit` under a fake home and
+asserts the throwaway directories, success when the cache fills, and failure
+when the cache stays empty or `PG_BINARY_CACHE_DIR` is unset.
 
-## PostgreSQL migration strategy (v0.6.0)
+## PostgreSQL migration strategy (v0.9.0)
 
-The migration to pg-embed-setup-unpriv 0.6 (now 0.7.0) keeps the handle/guard
-split, `test_support::shared_cluster_handle()`, the template helpers, and the
-`async-api` signatures mxd uses compatible. The harness adds bounded slot-race
-retries and a cached fallback for template startup; the release changes the
-cluster isolation model. The full narrative and verification steps are in
-[`pg-embed-setup-unpriv-v0-6-0-migration-guide.md`](pg-embed-setup-unpriv-v0-6-0-migration-guide.md).
+The adoption of `pgtestkit` 0.9.0 from `pg-embed-setup-unpriv` 0.7.0 crosses
+the upstream v0.8.0 and v0.9.0 steps. The handle/guard split, the template
+helpers, and the `async-api` signatures mxd uses are unchanged. The upstream
+[v0.9.0 migration guide](pgtestkit-v0-9-0-migration-guide.md) records the API
+removals; its users' guide is
+[`pgtestkit-users-guide.md`](pgtestkit-users-guide.md). mxd uses
+`pgtestkit::fixtures::shared_cluster_handle`, keeps direct imports of
+`TestCluster`, `ClusterHandle`, `ClusterGuard` and `BootstrapResult`, and uses
+`test_support::hash_directory` for the migration-template key because the
+upstream guide documents it there. No `ScopedEnv` or `ensure_worker_env` call
+remains, and no `TestBootstrapSettings` struct literal needs the new
+`runtime_preflight` field because mxd constructs settings through the library
+accessors.
 
 - Run every PostgreSQL test against an embedded cluster. The
   `POSTGRES_TEST_URL` route to an external server, the CI service container
@@ -1804,12 +1847,11 @@ when it expires. Nothing fails, so only the step's duration shows it.
 
 Every step that runs `cargo binstall` therefore sets
 `GITHUB_TOKEN: ${{ github.token }}`: `Install cargo-nextest`,
-`Install cargo-audit` and `Install pg-embed-setup-unpriv` in `ci.yml`,
-`Install pg-embed-setup-unpriv` in `coverage-main.yml`, and
-`Install cargo-audit` in `audit.yml`. The `setup-rust` action installs
-cargo-binstall itself but never runs it, so the token belongs to each consumer
-step. The PostgreSQL warm-up sets it for the same reason; see "The binaries are
-downloaded before the tests".
+`Install cargo-audit` and `Install pgtestkit` in `ci.yml`, `Install pgtestkit`
+in `coverage-main.yml`, and `Install cargo-audit` in `audit.yml`. The
+`setup-rust` action installs cargo-binstall itself but never runs it, so the
+token belongs to each consumer step. The PostgreSQL warm-up sets it for the
+same reason; see "The binaries are downloaded before the tests".
 
 `tests/workflow_contracts/test_binstall_token.py` asserts three things. No step
 running `cargo binstall`, with or without a `+toolchain` between `cargo` and

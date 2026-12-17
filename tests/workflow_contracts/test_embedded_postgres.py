@@ -12,12 +12,17 @@ unless `PG_PASSWORD` fixes one, and a cluster directory left by one process
 then refuses the next, so each such job pins it. A cluster bootstrap failure
 is cached for the rest of a test process, so the binaries are downloaded by
 `make warm-postgres` before the tests start rather than by the first test.
-No job pins the PostgreSQL bundle: pg-embed-setup-unpriv 0.7.0 extracts hard
-links, so the newest bundle works; see the no-pin contract for why.
+No job pins the PostgreSQL bundle: pgtestkit 0.9.0 extracts hard links, so the
+newest bundle works; see the no-pin contract for why.
 
-The tests themselves run in parallel. pg-embed-setup-unpriv 0.6 gives every
-cluster its own data directory, so the single-slot test group that serialized
-the 0.5.x runs is gone, and a contract keeps it gone.
+The tests themselves run in parallel. pgtestkit gives every cluster its own
+data directory, so the single-slot test group that serialized the 0.5.x runs
+is gone, and a contract keeps it gone.
+
+The binstalled `pgtestkit@<version>` release archive installs both the setup
+binary and the matching `pg_worker` helper. Its version is checked against
+`Cargo.lock` here, so the worker cannot drift from the linked library by
+convention.
 """
 
 from __future__ import annotations
@@ -37,8 +42,10 @@ WARM_COMMAND: typ.Final = "make warm-postgres"
 TOKEN_EXPRESSION: typ.Final = "${{ github.token }}"
 PROFILE: typ.Final = "postgres"
 URL_VARIABLE: typ.Final = "POSTGRES_TEST_URL"
-CRATE: typ.Final = "pg-embed-setup-unpriv"
-HELPER_VERSION = re.compile(r"(?<![\w-])pg-embed-setup-unpriv@([^\s;|&\"'\\]+)")
+CRATE: typ.Final = "pgtestkit"
+OLD_CRATE: typ.Final = "pg-embed-setup-unpriv"
+HELPER_VERSION = re.compile(r"(?<![\w-])pgtestkit@([^\s;|&\"'\\]+)")
+BINSTALL = re.compile(r"\bcargo(?:\s+\+\S+)?\s+binstall\b")
 
 
 class PostgresTestStep(typ.NamedTuple):
@@ -206,7 +213,7 @@ def test_the_postgres_profile_does_not_serialize_the_tests() -> None:
     """No single-slot group, and no override that applies one to every test.
 
     pg-embed-setup-unpriv 0.5.x shared one data directory between every cluster
-    in a run, so the profile had to run one test at a time. 0.6 gives each
+    in a run, so the profile had to run one test at a time. pgtestkit gives each
     cluster its own directory, and the profile now runs at the default
     parallelism; a reintroduced group or `all()` override would silently undo
     that and hide the throughput the migration was for.
@@ -235,8 +242,8 @@ def test_the_postgres_profile_keeps_its_time_budget() -> None:
 def test_no_postgres_job_pins_the_bundle(documents) -> None:
     """No job that runs the PostgreSQL tests pins the PostgreSQL bundle.
 
-    pg-embed-setup-unpriv 0.7.0 extracts hard links, so the newest bundle works
-    and the exact `PG_VERSION_REQ` pin the 0.6 harness needed is gone.
+    pgtestkit 0.9.0 extracts hard links, so the newest bundle works and the
+    exact `PG_VERSION_REQ` pin the 0.6 harness needed is gone.
     """
     for expected in POSTGRES_TEST_STEPS:
         where = f"{expected.workflow}:{expected.job_id}"
@@ -262,35 +269,43 @@ def _assert_helper_install(
 ) -> None:
     """Require one exact helper version in the job's run steps.
 
-    A job installing `pg-embed-setup-unpriv@0.6.30` fails for lock `0.6.3`.
+    The version must come from `cargo binstall`, whose `pgtestkit` release
+    archive contains both binaries at that version. A job installing
+    `pgtestkit@0.9.00` fails for lock `0.9.0`.
     """
-    versions = [
-        version
-        for step in _steps(job)
-        if isinstance(step.get("run"), str)
-        for version in HELPER_VERSION.findall(step["run"])
-    ]
-    assert versions == [locked], (
-        f"{where} must install {CRATE}@{locked} exactly once, found {versions}"
+    versions: list[tuple[str, bool]] = []
+    for step in _steps(job):
+        run = step.get("run")
+        if not isinstance(run, str):
+            continue
+        uses_binstall = BINSTALL.search(run) is not None
+        versions.extend(
+            (version, uses_binstall) for version in HELPER_VERSION.findall(run)
+        )
+    assert versions == [(locked, True)], (
+        f"{where} must install {CRATE}@{locked} exactly once with cargo "
+        f"binstall, found {versions}"
     )
 
 
 @pytest.mark.parametrize(
     ("run", "valid"),
     [
-        ("cargo binstall pg-embed-setup-unpriv@0.6.3", True),
+        ("cargo binstall pgtestkit@0.9.0", True),
         ("cargo binstall something-else", False),
-        ("cargo binstall pg-embed-setup-unpriv@0.6.30", False),
-        (
-            "cargo binstall pg-embed-setup-unpriv@0.6.3 pg-embed-setup-unpriv@0.6.4",
-            False,
-        ),
-        (
-            "cargo binstall pg-embed-setup-unpriv@0.6.3 pg-embed-setup-unpriv@0.6.3",
-            False,
-        ),
+        ("cargo binstall pgtestkit@0.9.00", False),
+        ("cargo install pgtestkit@0.9.0", False),
+        ("cargo binstall pgtestkit@0.9.0 pgtestkit@0.9.1", False),
+        ("cargo binstall pgtestkit@0.9.0 pgtestkit@0.9.0", False),
     ],
-    ids=["locked", "missing", "prefix", "multiple-versions", "duplicate"],
+    ids=[
+        "locked",
+        "missing",
+        "prefix",
+        "not-binstall",
+        "multiple-versions",
+        "duplicate",
+    ],
 )
 def test_helper_install_contract_rejects_missing_or_wrong_versions(
     run: str, valid: bool
@@ -298,18 +313,19 @@ def test_helper_install_contract_rejects_missing_or_wrong_versions(
     """The version contract refuses missing, partial and duplicate installs."""
     job = {"steps": [{"run": run}]}
     if valid:
-        _assert_helper_install(job, "test", "0.6.3")
+        _assert_helper_install(job, "test", "0.9.0")
     else:
         with pytest.raises(AssertionError, match="must install"):
-            _assert_helper_install(job, "test", "0.6.3")
+            _assert_helper_install(job, "test", "0.9.0")
 
 
 def test_the_installed_helper_matches_the_locked_version(documents) -> None:
     """Both workflows install the crate version the lockfile holds.
 
-    CI runs `pg_embedded_setup_unpriv` from the pinned binary for the warm-up
-    while the tests link the crate from `Cargo.lock`. If the two disagree, the
-    warm-up fills a cache for one version and the tests look for another.
+    CI runs `pgtestkit` from the pinned release archive for the warm-up and to
+    install `pg_worker` while the tests link the crate from `Cargo.lock`. If
+    the two disagree, the warm-up fills a cache for one version and the tests
+    look for another.
     """
     lock = tomllib.loads((REPO_ROOT / "Cargo.lock").read_text(encoding="utf-8"))
     versions = [p["version"] for p in lock["package"] if p["name"] == CRATE]
@@ -318,3 +334,32 @@ def test_the_installed_helper_matches_the_locked_version(documents) -> None:
     for expected in POSTGRES_TEST_STEPS:
         job = _jobs(documents[expected.workflow])[expected.job_id]
         _assert_helper_install(job, f"{expected.workflow}:{expected.job_id}", locked)
+
+
+def test_the_old_package_is_gone_from_the_lockfile_and_workflows(
+    documents: cabc.Mapping[str, cabc.Mapping[str, object]],
+) -> None:
+    """The migration left no `pg-embed-setup-unpriv` dependency behind."""
+    lock = tomllib.loads((REPO_ROOT / "Cargo.lock").read_text(encoding="utf-8"))
+    old_packages = [p["name"] for p in lock["package"] if p["name"] == OLD_CRATE]
+    assert not old_packages, (
+        f"the retired package remains in Cargo.lock: {old_packages}"
+    )
+    offenders = [
+        workflow
+        for workflow, document in documents.items()
+        if OLD_CRATE in _text(document) or "pg_embedded_setup_unpriv" in _text(document)
+    ]
+    assert not offenders, f"the retired helper name remains in workflows: {offenders}"
+
+
+def test_one_pgtestkit_and_one_ortho_config_resolve() -> None:
+    """The lockfile carries a single pgtestkit and a single ortho_config."""
+    lock = tomllib.loads((REPO_ROOT / "Cargo.lock").read_text(encoding="utf-8"))
+    for package in (CRATE, "ortho_config"):
+        versions = sorted(p["version"] for p in lock["package"] if p["name"] == package)
+        assert len(versions) == 1, (
+            f"expected one {package} in Cargo.lock, found {versions}"
+        )
+        if package == CRATE:
+            assert versions == ["0.9.0"], f"expected pgtestkit 0.9.0, found {versions}"
