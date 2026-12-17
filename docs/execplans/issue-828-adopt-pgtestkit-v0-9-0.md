@@ -197,7 +197,10 @@ Success is observable when:
     embedded PostgreSQL binaries` 28 s (23:28:41-23:29:09), `Generate coverage
     for Postgres` 192 s (23:29:09-23:32:21). Whole job 23:16:45-23:33:12.
 - Local baseline `make test-postgres` (cold build, shared compile admission):
-  see "Baseline local PostgreSQL suite" below once complete.
+  the run was stopped by the background task time limit while still compiling
+  (compile-admission queue congestion), so no baseline test count or wall time
+  was obtained; the CI step timestamps above are the recorded baseline. See
+  "Baseline local PostgreSQL suite" below.
 
 ### Assessment and migration outcomes
 
@@ -226,6 +229,47 @@ Success is observable when:
   time limit while still compiling (compile-admission queue congestion); no
   test count was obtained from that run. See "Baseline local PostgreSQL suite"
   once a clean baseline is recorded.
+- Vendoring reproducibility: re-running the recorded
+  `vendor_tagged_guides_cli.py` invocation produced byte-identical output; the
+  SHA-256 hashes match `docs/pgtestkit-v0-9-0-provenance.md`.
+- Documentation and contract gates that do not compile Rust pass on the
+  current tree: `make check-fmt` (cargo fmt check + mdtablefix),
+  `make spelling`, `make markdownlint` (0 issues in 84 files), `make nixie`
+  (all diagrams valid), `make interrogate` (100%), and
+  `make test-workflow-contracts` (294 passed).
+- Local `make warm-postgres` with the matching 0.9.0 `pgtestkit`/`pg_worker`
+  pair (the worker named with `PG_EMBEDDED_WORKER`) measured 23 s with a cold
+  cache (119 MB binary cache, 157 MB throwaway install/data tree, 2,753 files
+  extracted including `share/timezone/UTC` and `UCT`) and 1 s with a populated
+  cache. An earlier anonymous cold run hit GitHub HTTP 403 from the API, so
+  local cold warming needs `GITHUB_TOKEN`; details and caveats are in the
+  postmortem.
+- Stale worker discovery (2026-12-17): the Makefile prepends
+  `$(HOME)/.cargo/bin` to `PATH`, so a residual 0.5.2 `pg_worker` from the old
+  package was executed instead of the matching 0.9.0 worker in the install
+  directory even when the caller prepended it. The old worker's extractor
+  skipped tar hard links, producing 2,500 instead of 2,753 files with
+  `share/timezone/UTC`, `UCT` and `Etc/UTC` missing.
+  `make check-pgtestkit-tools` now requires the resolved `pg_worker` to sit
+  beside the verified `pgtestkit` binary unless `PG_EMBEDDED_WORKER` names one
+  explicitly; contract tests cover the shadowing case.
+- Upstream findings were filed or confirmed:
+  [#521](https://github.com/leynos/pg-embed-setup-unpriv/issues/521)
+  (`ensure_worker_env` removal),
+  [#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522)
+  (`pg_worker --version`),
+  [#524](https://github.com/leynos/pg-embed-setup-unpriv/issues/524)
+  (cross-release upgrade index),
+  [#525](https://github.com/leynos/pg-embed-setup-unpriv/issues/525) (documented
+  `hash_directory` path), and
+  [#526](https://github.com/leynos/pg-embed-setup-unpriv/issues/526)
+  (setup-only CLI worker requirement and error hint). The adoption postmortem
+  links each finding with evidence.
+- Related mxd work was closed with evidence: #526 (no `file_serial` remains and
+  the postgres profile has no serializing group), #148 (the old
+  `postgres-setup-unpriv` crate is gone), and PRs #117 and #121
+  (`POSTGRES_TEST_URL` is rejected by the current design and contracts). #315
+  and #218 remain independent.
 
 ## Context and orientation
 

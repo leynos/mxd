@@ -187,7 +187,16 @@ that no `pg-embed-setup-unpriv` package remains in the lockfile.
 `pg_worker` accepts only the lifecycle operations `setup`, `start`, `stop`,
 `cleanup` and `cleanup-full`; it has no `--version` flag. Version alignment
 therefore rests on installing both binaries from the one `pgtestkit@<locked>`
-release archive rather than on querying the worker. The upstream users' guide at
+release archive rather than on querying the worker. Because the worker cannot
+report its version, `make check-pgtestkit-tools` also requires the `pg_worker`
+it resolves on `PATH` to sit in the same directory as the verified `pgtestkit`
+binary, unless `PG_EMBEDDED_WORKER` names one explicitly. A stale `pg_worker`
+elsewhere on `PATH` would otherwise run silently; one observed local case was a
+0.5.2 `pg_worker` ahead of the 0.9.0 install producing an extraction 253 files
+short, with `share/timezone/UTC` and `UCT` missing. Note that the Makefile
+prepends `$(HOME)/.cargo/bin` to `PATH`, so a caller's `PATH` order cannot move
+its own directory ahead of an ambient worker; set `PG_EMBEDDED_WORKER`. The
+upstream users' guide at
 [`docs/pgtestkit-users-guide.md`](pgtestkit-users-guide.md) documents the
 supported APIs and configuration; the
 [v0.9.0 migration guide](pgtestkit-v0-9-0-migration-guide.md) covers the API
@@ -306,13 +315,17 @@ a cold cache on a shared address.
 `make warm-postgres` used to walk the cache and throwaway install tree for
 `share/timezone/UCT` and create a missing `share/timezone/UTC` alias. That
 repair was a workaround for `postgresql_archive` 0.22.0 skipping tar hard
-links. A fresh `pgtestkit` 0.9.0 extraction of the newest bundle (19.0.0) writes
-`share/timezone/UTC` and `share/timezone/UCT` as regular files, and `UTC`,
-`UCT` and `Etc/UTC` are present in the install tree, so the scan and symlink
-repair are no longer needed and are removed. An old cache written by a
-skip-hard-link download can still be stale; the upstream guide says to remove
-that version's cache entry to force a fresh download. `make warm-postgres`
-keeps only the check that the cache is non-empty.
+links. A fresh `pgtestkit` 0.9.0 extraction of the newest bundle (19.0.0) with
+the matching 0.9.0 `pg_worker` writes `share/timezone/UTC` and
+`share/timezone/UCT` as regular files, and `UTC`, `UCT` and `Etc/UTC` are
+present in the install tree, so the scan and symlink repair are no longer
+needed and are removed. The extraction is performed by `pg_worker`, so an old
+worker (for example a residual 0.5.2 `pg_worker` in `~/.cargo/bin`) still skips
+hard links and loses those files; that is why the tool check refuses a worker
+from outside the verified install. An old cache written by a skip-hard-link
+download can also be stale; the upstream guide says to remove that version's
+cache entry to force a fresh download. `make warm-postgres` keeps only the
+check that the cache is non-empty.
 
 `tests/workflow_contracts/test_postgres_make_targets.py` drives the reduced
 warm-up against a stand-in `pgtestkit` binary placed where the Makefile's

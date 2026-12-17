@@ -235,6 +235,35 @@ def test_warm_postgres_fails_when_the_worker_is_missing(tmp_path: Path) -> None:
     assert not host.seen.exists(), "the setup binary must not run without a worker"
 
 
+def test_warm_postgres_fails_when_a_stale_worker_shadows_the_matching_one(
+    tmp_path: Path,
+) -> None:
+    """A worker from another directory earlier on PATH is refused.
+
+    The worker has no version query, so the only alignment boundary is the
+    directory the one release archive installed into. An older ambient
+    `pg_worker` ahead on PATH would otherwise run instead of the one beside the
+    verified setup binary.
+    """
+    host = _host(tmp_path)
+    install_bin = tmp_path / "install-bin"
+    install_bin.mkdir()
+    (install_bin / FAKE_NAME).write_text(
+        (tmp_path / "home" / ".cargo" / "bin" / FAKE_NAME).read_text("utf-8"),
+        encoding="utf-8",
+    )
+    (install_bin / FAKE_NAME).chmod(0o755)
+    (tmp_path / "home" / ".cargo" / "bin" / FAKE_NAME).unlink()
+    stale = tmp_path / "home" / ".cargo" / "bin" / "pg_worker"
+    stale.write_text("#!/usr/bin/env sh\nexit 0\n", encoding="utf-8")
+    stale.chmod(0o755)
+    env = {**host.env, "PATH": f"{install_bin}:/usr/bin:/bin"}
+    result = _make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=env)
+    assert result.returncode != 0, "a shadowing worker must fail the warm-up"
+    assert "not beside" in result.stderr, result.stderr
+    assert not host.seen.exists(), "the setup binary must not run with a stale worker"
+
+
 def test_warm_postgres_accepts_a_worker_from_the_environment(tmp_path: Path) -> None:
     """`PG_EMBEDDED_WORKER` satisfies the worker check without `PATH`."""
     host = _host(tmp_path, CacheLayout(has_worker=False))
