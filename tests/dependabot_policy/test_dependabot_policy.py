@@ -245,7 +245,8 @@ def test_the_serial_test_ignore_still_has_its_reason() -> None:
 # Estate Dependabot policy (2026-09-24): every entry runs daily, except the
 # rust-toolchain entry, which runs weekly on Thursday so the pin moves only to
 # Thursday-dated nightlies (the Thursday nightly is published by about 01:15
-# UTC, so 09:00 UTC leaves hours of margin). One catch-all
+# UTC, so the run must start no earlier than 02:00 UTC; start times are spread
+# across repositories, so the exact time is not pinned). One catch-all
 # group per ecosystem batches minor and patch bumps, and majors stay ungrouped
 # except for a named lockstep family, which must precede the catch-all because
 # Dependabot assigns a dependency to the first group that matches it.
@@ -253,9 +254,9 @@ ECOSYSTEMS: typ.Final = ("github-actions", "cargo", "rust-toolchain")
 THURSDAY_SCHEDULE: typ.Final = {
     "interval": "weekly",
     "day": "thursday",
-    "time": "09:00",
     "timezone": "Etc/UTC",
 }
+EARLIEST_TOOLCHAIN_TIME: typ.Final = "02:00"
 CATCH_ALL_UPDATE_TYPES: typ.Final = frozenset({"minor", "patch"})
 # rstest-bdd and rstest-bdd-macros release together; Cargo counts a 0.x minor
 # as a major, which the catch-all leaves ungrouped, so the pair would split.
@@ -386,8 +387,16 @@ def test_the_toolchain_entry_runs_weekly_on_thursday(
 ) -> None:
     """The pin moves only to Thursday-dated nightlies, so the entry runs then."""
     entry = _entry(configuration, "rust-toolchain")
-    assert entry.get("schedule") == THURSDAY_SCHEDULE, (
+    schedule = entry.get("schedule")
+    assert isinstance(schedule, dict), "rust-toolchain must declare a schedule"
+    time = schedule.get("time")
+    rest = {key: value for key, value in schedule.items() if key != "time"}
+    assert rest == THURSDAY_SCHEDULE, (
         f"rust-toolchain must run weekly on Thursday; found {entry.get('schedule')!r}"
+    )
+    assert isinstance(time, str) and time >= EARLIEST_TOOLCHAIN_TIME, (
+        f"rust-toolchain must start at {EARLIEST_TOOLCHAIN_TIME} UTC or later "
+        f"so it sees Thursday's nightly; found {time!r}"
     )
     assert "cooldown" not in entry, "a weekly entry needs no cooldown"
 
