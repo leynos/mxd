@@ -379,6 +379,16 @@ project:
   the environment via `Command::env`/`Command::env_clear`, because the mutation
   is confined to the child process. A test manipulating the environment
   in-process does not qualify, whatever layer it claims to occupy.
+- **Embedded PostgreSQL fixtures use `pgtestkit`.** PostgreSQL tests start
+  clusters through the harness in `test-util/src/postgres/` and the documented
+  APIs in [`docs/pgtestkit-users-guide.md`](docs/pgtestkit-users-guide.md);
+  `pgtestkit::fixtures` is the supported fixture surface and
+  `test_support::hash_directory` supplies the migration-template key. Every
+  cluster lifecycle launches the native `pg_worker` helper, provisioned from
+  the same release archive with `cargo binstall pgtestkit@0.9.0`. See "Embedded
+  PostgreSQL in tests" in
+  [`docs/developers-guide.md`](docs/developers-guide.md) for the local
+  requirements and workflow contract.
 
 ### Dependency management
 

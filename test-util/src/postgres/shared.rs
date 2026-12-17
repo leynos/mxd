@@ -2,10 +2,7 @@
 
 use std::{cell::Cell, error::Error, sync::OnceLock};
 
-use pg_embedded_setup_unpriv::{
-    ClusterHandle,
-    test_support::{ensure_worker_env, shared_cluster_handle as upstream_shared_cluster_handle},
-};
+use pgtestkit::{ClusterHandle, fixtures::shared_cluster_handle as upstream_shared_cluster_handle};
 
 use super::embedded::{
     EmbeddedPgError,
@@ -86,17 +83,21 @@ fn initialize_fallback<T>(
 
 /// Keep the fallback alive until the upstream shutdown hook runs at exit.
 /// For example, successful registration returns a process-lifetime handle.
+///
+/// `pgtestkit` 0.9.0 removed `ensure_worker_env` and
+/// `ClusterGuard::with_worker_guard`. Every lifecycle launches `pg_worker`
+/// with the prepared environment in its request, so the guard only has to be
+/// forgotten after the exit hook is armed, as the upstream shared singleton
+/// does.
 fn initialize_fallback_cluster() -> Result<ClusterHandle, EmbeddedPgError> {
-    let worker_guard = ensure_worker_env();
     let (handle, guard) = start_cluster_retrying_slot_contention()?;
-    let guarded = guard.with_worker_guard(worker_guard);
     handle.register_shutdown_on_exit().map_err(|error| {
         EmbeddedPgError::BootstrapFailed(format!(
             "registering shared PostgreSQL shutdown: {}",
             describe_error_chain(&error)
         ))
     })?;
-    std::mem::forget(guarded);
+    std::mem::forget(guard);
     Ok(handle)
 }
 
@@ -145,13 +146,8 @@ mod tests {
     }
 
     /// Start a real cluster for the template fallback regression.
-    fn start_real_cluster() -> Result<
-        (
-            pg_embedded_setup_unpriv::ClusterHandle,
-            pg_embedded_setup_unpriv::ClusterGuard,
-        ),
-        NestedError,
-    > {
+    fn start_real_cluster()
+    -> Result<(pgtestkit::ClusterHandle, pgtestkit::ClusterGuard), NestedError> {
         super::start_cluster_retrying_slot_contention()
             .map_err(|error| NestedError::new(&error.to_string()))
     }

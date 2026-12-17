@@ -2,7 +2,7 @@
 
 use std::{error::Error as StdError, ops::Deref};
 
-use pg_embedded_setup_unpriv::test_support::hash_directory;
+use pgtestkit::test_support::hash_directory;
 use postgres::{Client, NoTls};
 use url::Url;
 use uuid::Uuid;

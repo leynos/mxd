@@ -96,9 +96,11 @@ cargo test
 Integration tests live in the repository's `tests/` directory.
 
 When the `postgres` feature is enabled, every database test runs against an
-embedded PostgreSQL cluster started by `pg-embed-setup-unpriv`. There is no
-external database option, and a cluster that fails to start fails the test
-rather than skipping it.
+embedded PostgreSQL cluster started by `pgtestkit` 0.9.0. There is no external
+database option, and a cluster that fails to start fails the test rather than
+skipping it. Every cluster lifecycle uses the matching `pg_worker` helper, so
+install the tools with `cargo binstall pgtestkit@0.9.0` and keep `pg_worker` on
+`PATH` or set `PG_EMBEDDED_WORKER`.
 
 - Inject `postgres_db` into any test that needs Postgres.
 - The `public` schema is dropped and recreated **before** each test and again on
@@ -124,7 +126,7 @@ make test-validator-sqlite
 The validator now resolves an explicit prebuilt `mxd-wireframe-server` binary
 instead of falling back to `cargo run` during test startup. Use
 `make test-validator-postgres` after preparing local PostgreSQL support with
-`pg_embedded_setup_unpriv` if you need the postgres validator path.
+`pgtestkit` and `pg_worker` if you need the postgres validator path.
 
 ## Fuzzing
 

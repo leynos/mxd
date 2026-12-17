@@ -1,7 +1,7 @@
 //! Helpers for `PostgreSQL`-backed integration tests.
 //!
 //! Every database here is created in an embedded cluster started through
-//! `pg-embed-setup-unpriv`. There is deliberately no route to an external
+//! `pgtestkit`. There is deliberately no route to an external
 //! server: a test that could run against whatever a developer or runner
 //! happened to provide would pass or skip for reasons nobody decided.
 

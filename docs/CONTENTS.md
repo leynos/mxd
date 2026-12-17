@@ -73,12 +73,12 @@ Detailed guides for specific development concerns.
 
 - [`supporting-both-sqlite3-and-postgresql-in-diesel.md`](supporting-both-sqlite3-and-postgresql-in-diesel.md)
   — Dual-database support implementation.
-- [`pg-embed-setup-unpriv-users-guide.md`](pg-embed-setup-unpriv-users-guide.md)
-  — PostgreSQL test helper guide.
-- [`pg-embed-setup-unpriv-v0-5-0-migration-guide.md`](pg-embed-setup-unpriv-v0-5-0-migration-guide.md)
-  — Migration guide for PostgreSQL helper v0.5.0.
-- [`pg-embed-setup-unpriv-v0-6-0-migration-guide.md`](pg-embed-setup-unpriv-v0-6-0-migration-guide.md)
-  — Migration guide for PostgreSQL helper v0.6.0.
+- [`pgtestkit-users-guide.md`](pgtestkit-users-guide.md) — Immutable upstream
+  `pgtestkit` v0.9.0 users' guide for the embedded PostgreSQL test harness.
+- [`pgtestkit-v0-9-0-migration-guide.md`](pgtestkit-v0-9-0-migration-guide.md)
+  — Immutable upstream migration guide from v0.8.0 to v0.9.0.
+- [`pgtestkit-v0-9-0-provenance.md`](pgtestkit-v0-9-0-provenance.md) — Upstream
+  source, checksums, and link mappings for the pgtestkit v0.9.0 import.
 
 ### Configuration and utilities
 
@@ -116,6 +116,8 @@ Documents for project planning and tracking progress.
 
 - [`roadmap.md`](roadmap.md) — Implementation roadmap with phases, steps, and
   measurable tasks.
+- [`postmortems/pgtestkit-v0-9-0-adoption.md`](postmortems/pgtestkit-v0-9-0-adoption.md)
+  — Post-adoption assessment of pgtestkit 0.9.0.
 - [`migration-plan-moving-mxd-protocol-implementation-to-wireframe.md`](migration-plan-moving-mxd-protocol-implementation-to-wireframe.md)
   — Detailed plan for migrating protocol handling to Wireframe.
 - [`execplans/issue-759-migrate-from-ortho-config-v0-10-0-to-v0-12-0.md`](execplans/issue-759-migrate-from-ortho-config-v0-10-0-to-v0-12-0.md)

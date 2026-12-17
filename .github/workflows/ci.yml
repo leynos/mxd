@@ -398,14 +398,15 @@ jobs:
           artefact-name-suffix: sqlite
           with-ratchet: 'true'
           publish-artefact: 'false'
-      - name: Install pg-embed-setup-unpriv
+      - name: Install pgtestkit
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: cargo binstall --no-confirm pg-embed-setup-unpriv@0.7.0
-      # pg-embed-setup-unpriv caches a cluster bootstrap failure for the rest
-      # of a test process, so a download failing mid-suite would fail every
-      # later test in that process. Downloading first leaves no download inside
-      # the suite.
+        run: cargo binstall --no-confirm pgtestkit@0.9.0
+      # pgtestkit caches a cluster bootstrap failure for the rest of a test
+      # process, so a download failing mid-suite would fail every later test in
+      # that process. Downloading first leaves no download inside the suite.
+      # The pgtestkit release archive carries both the pgtestkit setup binary
+      # and the matching pg_worker helper the lifecycle launches.
       # The binaries come from GitHub releases, and an anonymous request is
       # rate limited by the runner's address: a 403 there fails the warm-up.
       # An authenticated one is not.
