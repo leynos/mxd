@@ -137,16 +137,19 @@ Success is observable when:
   only if #516 confirms the fix. Date/Author: 2026-12-17.
 
 - Decision: remove the `warm-postgres` UTC/UCT timezone repair. Rationale: a
-  fresh 0.9.0 extraction of PostgreSQL 19.0.0 contains `share/timezone/UTC`,
-  `UTC`, `UCT` and `Etc/UTC` as regular files, and a probe connection is
-  recorded below. Date/Author: 2026-12-17.
+  fresh extraction by the matching 0.9.0 `pg_worker` of PostgreSQL 19.0.0
+  contains `share/timezone/UTC`, `UTC`, `UCT` and `Etc/UTC` as regular files,
+  and a probe connection is recorded below. Date/Author: 2026-12-17.
 
 - Decision: check worker alignment indirectly with
   `make check-pgtestkit-tools` (locked version from `Cargo.lock` equals
-  `pgtestkit --version`, and an executable `pg_worker` is on `PATH` or in
-  `PG_EMBEDDED_WORKER`). Rationale: `pg_worker` rejects `--version` and
-  `--help`, so the single `cargo binstall pgtestkit@<locked>` archive is the
-  only alignment boundary the release offers; upstream issue
+  `pgtestkit --version`, and an executable `pg_worker` is resolved from
+  `PG_EMBEDDED_WORKER` or `PATH`; when resolved from `PATH` it must be in the
+  same directory as the verified `pgtestkit`). Rationale: `pg_worker` rejects
+  `--version` and `--help`, so the single `cargo binstall pgtestkit@<locked>`
+  archive is the only alignment boundary the release offers; requiring
+  co-location prevents a stale ambient worker from running the extraction.
+  Upstream issue
   [#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522) tracks a
   worker version query. Date/Author: 2026-12-17.
 
@@ -199,8 +202,7 @@ Success is observable when:
 - Local baseline `make test-postgres` (cold build, shared compile admission):
   the run was stopped by the background task time limit while still compiling
   (compile-admission queue congestion), so no baseline test count or wall time
-  was obtained; the CI step timestamps above are the recorded baseline. See
-  "Baseline local PostgreSQL suite" below.
+  was obtained; the CI step timestamps above are the recorded baseline.
 
 ### Assessment and migration outcomes
 
@@ -223,12 +225,15 @@ Success is observable when:
   `test_binstall_token_execution.py`) all pass: 57 passed before the final ruff
   formatting, 34 passed for the two postgres modules after formatting.
 - `make check-pgtestkit-tools` passes with the installed `pgtestkit 0.9.0` and
-  `pg_worker` on `PATH`; it fails in tests for setup version drift and a
-  missing worker, and accepts `PG_EMBEDDED_WORKER`.
+  the matching `pg_worker` (in the same directory, or named by
+  `PG_EMBEDDED_WORKER`); it fails in tests for setup version drift, a missing
+  worker, and a `pg_worker` shadowing from another directory on `PATH`.
+- `make typecheck-postgres` passed (exit 0) on the migrated tree; the run took
+  59 m 36 s because the shared compile-admission queue was congested.
 - The baseline `make test-postgres` run was stopped by the background task
   time limit while still compiling (compile-admission queue congestion); no
-  test count was obtained from that run. See "Baseline local PostgreSQL suite"
-  once a clean baseline is recorded.
+  test count was obtained from that run; the CI step timestamps above are the
+  recorded baseline.
 - Vendoring reproducibility: re-running the recorded
   `vendor_tagged_guides_cli.py` invocation produced byte-identical output; the
   SHA-256 hashes match `docs/pgtestkit-v0-9-0-provenance.md`.
@@ -236,7 +241,7 @@ Success is observable when:
   current tree: `make check-fmt` (cargo fmt check + mdtablefix),
   `make spelling`, `make markdownlint` (0 issues in 84 files), `make nixie`
   (all diagrams valid), `make interrogate` (100%), and
-  `make test-workflow-contracts` (294 passed).
+  `make test-workflow-contracts` (295 passed).
 - Local `make warm-postgres` with the matching 0.9.0 `pgtestkit`/`pg_worker`
   pair (the worker named with `PG_EMBEDDED_WORKER`) measured 23 s with a cold
   cache (119 MB binary cache, 157 MB throwaway install/data tree, 2,753 files
@@ -305,7 +310,7 @@ SHA. The upstream `docs/users-guide.md` SHA-256 is
 read-only `CHANGELOG.md` hash is
 `35285d38adc31e8da8da541cb85b0572a2a0948c9cc06a8f79349738f1bc8bee`.
 
-### Existing harness surface (to confirm during assessment)
+### Existing harness surface (confirmed during assessment)
 
 - **Dependency:** `test-util/Cargo.toml:15` declares
   `pg-embedded-setup-unpriv = { package = "pg-embed-setup-unpriv", version =
