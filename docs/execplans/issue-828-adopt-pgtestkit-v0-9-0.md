@@ -230,6 +230,14 @@ Success is observable when:
   worker, and a `pg_worker` shadowing from another directory on `PATH`.
 - `make typecheck-postgres` passed (exit 0) on the migrated tree; the run took
   59 m 36 s because the shared compile-admission queue was congested.
+- Diesel UTC probe on 0.9.0: the standalone probe in
+  `/home/leynos/.cache/pgtestkit-828-diesel-probe` (`pgtestkit = "=0.9.0"` with
+  `async-api`, Diesel 2.3 `postgres`) started a cluster via
+  `TestCluster::new_split`, connected with `PgConnection::establish`, ran
+  `SET TIME ZONE 'UTC'` and `SELECT current_setting('TimeZone')` against the
+  fresh cache `/home/leynos/.cache/pgtestkit-828-perf-valid` with the matching
+  0.9.0 worker. It printed `timezone=UTC` and exited 0; no postmaster remained
+  afterwards. The build waited 39 m 38 s in compile admission before running.
 - The baseline `make test-postgres` run was stopped by the background task
   time limit while still compiling (compile-admission queue congestion); no
   test count was obtained from that run; the CI step timestamps above are the

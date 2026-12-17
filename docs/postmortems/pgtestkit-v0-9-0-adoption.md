@@ -119,12 +119,17 @@ coverage lanes and `make warm-postgres`.
   linked to #516 rather than removed.
 - The fresh-extraction time-zone behaviour was verified directly rather than
   inferred from release notes: a fresh 0.9.0 extraction of PostgreSQL 19.0.0
-  contains regular files `share/timezone/UTC`, `share/timezone/UCT`, and
-  `share/timezone/Etc/UTC`, and a Diesel connection with `SET TIME ZONE 'UTC'`
-  succeeded. The `warm-postgres` repair from #665 is therefore removed. The
-  guide's cache documentation warns that an old cache entry from a
-  skip-hard-link download can remain stale; that is documented in the
-  developers' guide rather than repaired automatically.
+  with the matching 0.9.0 `pg_worker` contains regular files
+  `share/timezone/UTC`, `share/timezone/UCT`, and `share/timezone/Etc/UTC`. A
+  standalone Diesel 2.3 probe (`TestCluster::new_split`, then
+  `PgConnection::establish`, `SET TIME ZONE 'UTC'`, and
+  `SELECT current_setting('TimeZone')` against the fresh cache
+  `/home/leynos/.cache/pgtestkit-828-perf-valid`) printed `timezone=UTC` and
+  exited 0; no postmaster process remained afterwards. The `warm-postgres`
+  repair from #665 is therefore removed. The guide's cache documentation warns
+  that an old cache entry from a skip-hard-link download can remain stale, and
+  an old worker can produce one; that is documented in the developers' guide
+  and guarded by the tool check rather than repaired automatically.
 
 ## Performance
 
