@@ -331,11 +331,12 @@ check-pgtestkit-tools: ## Verify pgtestkit and pg_worker match Cargo.lock
 		echo "pgtestkit is missing from Cargo.lock" >&2; \
 		exit 1; \
 	fi; \
-	if ! command -v pgtestkit >/dev/null 2>&1; then \
+	setup="$$(command -v pgtestkit 2>/dev/null || true)"; \
+	if [ -z "$$setup" ]; then \
 		echo "pgtestkit not found; run: cargo binstall pgtestkit@$$expected" >&2; \
 		exit 1; \
 	fi; \
-	actual="$$(pgtestkit --version 2>/dev/null || true)"; \
+	actual="$$("$$setup" --version 2>/dev/null || true)"; \
 	if [ "$$actual" != "pgtestkit $$expected" ]; then \
 		echo "pgtestkit version mismatch: Cargo.lock requires pgtestkit $$expected, found '$$actual'; run: cargo binstall pgtestkit@$$expected" >&2; \
 		exit 1; \
@@ -344,9 +345,19 @@ check-pgtestkit-tools: ## Verify pgtestkit and pg_worker match Cargo.lock
 		worker="$$PG_EMBEDDED_WORKER"; \
 	else \
 		worker="$$(command -v pg_worker 2>/dev/null || true)"; \
+		if [ -z "$$worker" ]; then \
+			echo "pg_worker not found; run: cargo binstall pgtestkit@$$expected" >&2; \
+			exit 1; \
+		fi; \
+		worker_dir="$$(cd "$$(dirname "$$worker")" 2>/dev/null && pwd -P || true)"; \
+		setup_dir="$$(cd "$$(dirname "$$setup")" 2>/dev/null && pwd -P || true)"; \
+		if [ "$$worker_dir" != "$$setup_dir" ] || [ "$$(basename "$$worker")" != "pg_worker" ]; then \
+			echo "pg_worker resolves to $$worker, not beside $$setup; remove the stale worker from PATH or set PG_EMBEDDED_WORKER to the matching pg_worker" >&2; \
+			exit 1; \
+		fi; \
 	fi; \
-	if [ -z "$$worker" ] || [ ! -x "$$worker" ]; then \
-		echo "pg_worker not found or not executable; run: cargo binstall pgtestkit@$$expected" >&2; \
+	if [ ! -x "$$worker" ]; then \
+		echo "pg_worker not executable at $$worker; run: cargo binstall pgtestkit@$$expected" >&2; \
 		exit 1; \
 	fi
 

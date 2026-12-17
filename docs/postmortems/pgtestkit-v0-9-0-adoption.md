@@ -73,7 +73,16 @@ or direct experiment:
   binary's `--version` plus checking that `pg_worker` exists alongside it. This
   is tracked upstream as
   [#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522), raised
-  during another downstream adoption.
+  during another downstream adoption. A concrete downstream consequence was
+  observed locally: the Makefile prepends `$(HOME)/.cargo/bin` to `PATH`, so a
+  residual 0.5.2 `pg_worker` from the old package, earlier in `PATH` than the
+  0.9.0 install directory, was executed by `pgtestkit`. Its older extractor
+  skipped tar hard links: the fresh 19.0.0 extraction had 253 fewer
+  `share/timezone` files, with `UTC`, `UCT` and `Etc/UTC` missing, while the
+  matching 0.9.0 worker extracted all 2,753 files with `UTC` and `UCT` present.
+  `make check-pgtestkit-tools` now rejects that shadowing by requiring the
+  resolved `pg_worker` to sit beside the resolved `pgtestkit`, unless
+  `PG_EMBEDDED_WORKER` names one explicitly.
 - The guide says every lifecycle uses `pg_worker` and that both CLI binaries
   ship in the release archive, but its CLI and warm-cache walkthroughs do not
   say that the setup-only `pgtestkit` invocation (the warm-up command) itself
@@ -125,20 +134,25 @@ Representative timings on the development host (6 cores, 64 GB RAM; shared
 compile-admission contention was present throughout, so Cargo build times are
 not attributable to `pgtestkit`):
 
-| Workload                                                 | Before (baseline)                                                                                       | After                                                                                   | Notes                                                                                                                                                             |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI `Install pg-embed-setup-unpriv` / `Install pgtestkit` | 1–3 s                                                                                                   | not yet measured on a fresh run                                                         | CI step timestamps; after measurement pending                                                                                                                     |
-| CI `Download the embedded PostgreSQL binaries`           | 17 s (`main` run 49936266038), 28 s (PR run 49929780939)                                                | not yet measured on a fresh run                                                         | warm-up step before tests                                                                                                                                         |
-| CI `Generate coverage for Postgres`                      | 115 s on `main`, 192 s on PR 49929780939                                                                | not yet measured                                                                        | includes tests and coverage upload                                                                                                                                |
-| Local `make warm-postgres`, cold cache                   | not recorded before adoption                                                                            | 8–50 s across runs; 118 MB binary cache; 157 MB throwaway install/data tree             | `PG_BINARY_CACHE_DIR` cold; includes PostgreSQL 19.0.0 download and extraction; 8 s before GitHub API rate limiting, 50 s with `GITHUB_TOKEN` after anonymous 403 |
-| Local `make warm-postgres`, warm cache                   | not recorded before adoption                                                                            | 1 s (two consecutive runs with the same populated cache); 157 MB throwaway tree per run | cache already filled; only extraction of throwaway install/data runs                                                                                              |
-| Local `make test-postgres`                               | not completed: stopped by background task time limit during cold compilation under admission contention | pending after verification                                                              | see limitation below                                                                                                                                              |
-| PostgreSQL test counts and wall time                     | not recorded                                                                                            | pending after verification                                                              | must be from a run that executes the tests                                                                                                                        |
+| Workload                                                 | Before (baseline)                                                                                       | After                                                         | Notes                                                                                                                                                      |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI `Install pg-embed-setup-unpriv` / `Install pgtestkit` | 1–3 s                                                                                                   | not yet measured on a fresh run                               | CI step timestamps; after measurement pending                                                                                                              |
+| CI `Download the embedded PostgreSQL binaries`           | 17 s (`main` run 49936266038), 28 s (PR run 49929780939)                                                | not yet measured on a fresh run                               | warm-up step before tests                                                                                                                                  |
+| CI `Generate coverage for Postgres`                      | 115 s on `main`, 192 s on PR 49929780939                                                                | not yet measured                                              | includes tests and coverage upload                                                                                                                         |
+| Local `make warm-postgres`, cold cache                   | not recorded before adoption                                                                            | 23 s; 119 MB binary cache; 157 MB throwaway install/data tree | matching 0.9.0 worker via `PG_EMBEDDED_WORKER`; includes authenticated GitHub API lookup, PostgreSQL 19.0.0 download and extraction; 2,753 files extracted |
+| Local `make warm-postgres`, warm cache                   | not recorded before adoption                                                                            | 1 s (same populated cache); 158 MB throwaway tree             | matching 0.9.0 worker; only extraction of the throwaway install/data tree runs                                                                             |
+| Local `make test-postgres`                               | not completed: stopped by background task time limit during cold compilation under admission contention | pending after verification                                    | see limitation below                                                                                                                                       |
+| PostgreSQL test counts and wall time                     | not recorded                                                                                            | pending after verification                                    | must be from a run that executes the tests                                                                                                                 |
 
-The local `make warm-postgres` runs completed without the timezone repair and
-with the matching `pgtestkit` and `pg_worker` supplied from the install
-directory, confirming the reduced warm-up works end to end. Cache and throwaway
-directory sizes were measured with `du -sh`.
+The local `make warm-postgres` runs used the installed `pgtestkit` 0.9.0 setup
+binary and, after the tool check was tightened, the matching `pg_worker` named
+explicitly with `PG_EMBEDDED_WORKER`. They completed without the timezone
+repair and with a cache containing `share/timezone/UTC` and `UCT`, confirming
+the reduced warm-up works end to end. Cache and throwaway directory sizes were
+measured with `du -sh`. Earlier runs that resolved an ambient 0.5.2 `pg_worker`
+from `~/.cargo/bin` produced a 253-file-short extraction without `UTC`/`UCT`;
+their timings are excluded, and that failure mode is described under
+Documentation.
 
 ### Limitations
 
@@ -164,9 +178,10 @@ directory sizes were measured with `du -sh`.
 - **Demonstrated:** worker provisioning is now a first-class prerequisite.
   Both the coverage lanes and `make warm-postgres` obtain `pgtestkit` and
   `pg_worker` from one `cargo binstall pgtestkit@<locked>` archive, and
-  `make check-pgtestkit-tools` fails on setup-binary version drift or a missing
-  worker. The local `warm-postgres` timings confirm the warm-up succeeds on the
-  installed pair.
+  `make check-pgtestkit-tools` fails on setup-binary version drift, a missing
+  worker, or a `pg_worker` from another directory shadowing the verified
+  install. The local `warm-postgres` timings confirm the warm-up succeeds on
+  the installed pair.
 - **Demonstrated:** the timezone repair is unnecessary for fresh 0.9.0
   extractions; removing it removes filesystem walking over the cache and
   install tree from the warm-up.
@@ -367,9 +382,10 @@ generated vendored guides, the lockfile, and historical/planning docs:
   5.0.1, `dirs-sys` 0.4.1 and `redox_users` 0.4.6 subtree, and the nine
   `windows-sys` 0.48.0, `windows-targets` 0.48.5 and import-library 0.48
   entries. One `ortho_config` 0.12.0 and one `pgtestkit` 0.9.0 remain.
-- Local infrastructure: `Makefile` gained `check-pgtestkit-tools` and the
-  `PGTESTKIT_VERSION` lookup, and lost the UTC/UCT timezone-repair lines from
-  `warm-postgres`. The net recipe is smaller.
+- Local infrastructure: `Makefile` gained `check-pgtestkit-tools` (setup
+  version and worker-location check) and the `PGTESTKIT_VERSION` lookup, and
+  lost the UTC/UCT timezone-repair lines from `warm-postgres`. The net recipe
+  is slightly larger because the worker check guards against shadowing.
 - CI workflows: both coverage lanes changed the binstall step from
   `pg-embed-setup-unpriv@0.7.0` to `pgtestkit@0.9.0`; no new steps were added,
   because one archive supplies the worker.
