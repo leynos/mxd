@@ -35,10 +35,12 @@ uv run --script /home/leynos/git/agent-helper-scripts/scripts/vendor_tagged_guid
 
 The upstream checkout was verified independently before the tool ran:
 `git rev-parse HEAD` equalled the peeled commit, the annotated tag resolved to
-the tag object above, and the working tree was clean. The tool converts
-relative links outside protected regions to revision-pinned URLs, maps links
-between the vendored guides to local paths, and inserts the provenance note
-under the first level-one heading.
+the tag object above, and the working tree was clean. Following the tool's
+convention, the tool converts relative links outside protected regions to
+absolute URLs pinned to the `v0.9.0` tag, maps links between the vendored
+guides to local paths, and inserts the provenance note under the first
+level-one heading. The annotated tag resolved to the peeled commit above when
+the import was made; the tag-pinned URLs resolve to that verified commit.
 
 ## Imported files
 
@@ -68,12 +70,17 @@ Links between the two imported guides were rewritten to local filenames:
 | `docs/users-guide.md`            | [pgtestkit users' guide](pgtestkit-users-guide.md)            |
 | `docs/v0-9-0-migration-guide.md` | [v0.9.0 migration guide](pgtestkit-v0-9-0-migration-guide.md) |
 
-All other relative targets are pinned to the immutable commit and use this URL
-base:
+All other relative targets are tag-pinned by the vendoring tool and use this
+URL base:
 
 ```text
-https://github.com/leynos/pg-embed-setup-unpriv/blob/30f421f5ffa9647fd730bff33cf708223d4b7815/
+https://github.com/leynos/pg-embed-setup-unpriv/blob/v0.9.0/
 ```
+
+The `v0.9.0` annotated tag resolved to commit
+`30f421f5ffa9647fd730bff33cf708223d4b7815` at import time. Links written by
+hand in this repository (for example to the upstream v0.8.0 migration guide)
+use the full commit SHA so they stay pinned to the verified source.
 
 The upstream targets that are not imported include:
 
