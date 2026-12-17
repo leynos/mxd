@@ -297,7 +297,9 @@ lists the PostgreSQL releases through the GitHub API, which rate limits
 anonymous callers by runner address, and one such 403 failed the coverage job's
 warm-up, and with it the only PostgreSQL run in the job. The contract asserts
 the token on the warm-up step of both coverage jobs; removing it, or replacing
-it with a literal, fails the named case.
+it with a literal, fails the named case. A local `make warm-postgres` with an
+empty cache can hit the same anonymous 403; export `GITHUB_TOKEN` when warming
+a cold cache on a shared address.
 
 ### The warm-up no longer repairs the time-zone alias
 

@@ -63,15 +63,15 @@ or direct experiment:
   `pgtestkit::test_support::hash_directory`, but that module is
   `#[doc(hidden)]` on docs.rs. The guide example compiles, yet API docs do not
   present it. Issue
-  [#487](https://github.com/leynos/pg-embed-setup-unpriv/issues/487) proposed
-  a documented `fixtures` module but did not extend it to this hash helper.
-  A follow-up was raised as
+  [#487](https://github.com/leynos/pg-embed-setup-unpriv/issues/487) proposed a
+  documented `fixtures` module but did not extend it to this hash helper. A
+  follow-up was raised as
   [#525](https://github.com/leynos/pg-embed-setup-unpriv/issues/525).
 - The guide does not state that `pg_worker` has no `--version` (and no
   `--help`). Verifying alignment from the worker binary is therefore
   impossible; the only supported indirect check is the sibling `pgtestkit`
-  binary's `--version` plus checking that `pg_worker` exists alongside it.
-  This is tracked upstream as
+  binary's `--version` plus checking that `pg_worker` exists alongside it. This
+  is tracked upstream as
   [#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522), raised
   during another downstream adoption.
 - The guide says every lifecycle uses `pg_worker` and that both CLI binaries
@@ -79,8 +79,8 @@ or direct experiment:
   say that the setup-only `pgtestkit` invocation (the warm-up command) itself
   requires `pg_worker` on `PATH` or `PG_EMBEDDED_WORKER`. It does: running
   `pgtestkit` from a copy of the setup binary with no worker on `PATH` failed
-  with `bootstrap failed: pg_worker binary not found` and exited 1, even with
-  a warm binary cache. This is a documentation gap for adopters who provision
+  with `bootstrap failed: pg_worker binary not found` and exited 1, even with a
+  warm binary cache. This is a documentation gap for adopters who provision
   only the setup binary for a warm-up job. The error text also suggests
   `cargo install --path . --bin pg_worker`, which is developer-oriented for a
   binstalled end user. This is tracked upstream as
@@ -111,11 +111,11 @@ coverage lanes and `make warm-postgres`.
 - The fresh-extraction time-zone behaviour was verified directly rather than
   inferred from release notes: a fresh 0.9.0 extraction of PostgreSQL 19.0.0
   contains regular files `share/timezone/UTC`, `share/timezone/UCT`, and
-  `share/timezone/Etc/UTC`, and a Diesel connection with
-  `SET TIME ZONE 'UTC'` succeeded. The `warm-postgres` repair from #665 is
-  therefore removed. The guide's cache documentation warns that an old cache
-  entry from a skip-hard-link download can remain stale; that is documented
-  in the developers' guide rather than repaired automatically.
+  `share/timezone/Etc/UTC`, and a Diesel connection with `SET TIME ZONE 'UTC'`
+  succeeded. The `warm-postgres` repair from #665 is therefore removed. The
+  guide's cache documentation warns that an old cache entry from a
+  skip-hard-link download can remain stale; that is documented in the
+  developers' guide rather than repaired automatically.
 
 ## Performance
 
@@ -125,29 +125,29 @@ Representative timings on the development host (6 cores, 64 GB RAM; shared
 compile-admission contention was present throughout, so Cargo build times are
 not attributable to `pgtestkit`):
 
-| Workload                                                       | Before (baseline)                                                                                       | After                                                                                      | Notes                                                                          |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| CI `Install pg-embed-setup-unpriv` / `Install pgtestkit`       | 1–3 s                                                                                                   | not yet measured on a fresh run                                                            | CI step timestamps; after measurement pending                                  |
-| CI `Download the embedded PostgreSQL binaries`                 | 17 s (`main` run 49936266038), 28 s (PR run 49929780939)                                                | not yet measured on a fresh run                                                            | warm-up step before tests                                                      |
-| CI `Generate coverage for Postgres`                            | 115 s on `main`, 192 s on PR 49929780939                                                                | not yet measured                                                                           | includes tests and coverage upload                                             |
-| Local `make warm-postgres`, cold cache                         | not recorded before adoption                                                                            | 8 s wall (8 s setup + cache fill); 118 MB binary cache; 157 MB throwaway install/data tree | `PG_BINARY_CACHE_DIR` cold; includes PostgreSQL 19.0.0 download and extraction |
-| Local `make warm-postgres`, warm cache (fresh cache directory) | not recorded before adoption                                                                            | 5 s wall; 118 MB cache; 157 MB throwaway tree                                              | fresh cache populated for the second run; not a repeat on the same cache       |
-| Local `make test-postgres`                                     | not completed: stopped by background task time limit during cold compilation under admission contention | pending after verification                                                                 | see limitation below                                                           |
-| PostgreSQL test counts and wall time                           | not recorded                                                                                            | pending after verification                                                                 | must be from a run that executes the tests                                     |
+| Workload                                                 | Before (baseline)                                                                                       | After                                                                                   | Notes                                                                                                                                                             |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI `Install pg-embed-setup-unpriv` / `Install pgtestkit` | 1–3 s                                                                                                   | not yet measured on a fresh run                                                         | CI step timestamps; after measurement pending                                                                                                                     |
+| CI `Download the embedded PostgreSQL binaries`           | 17 s (`main` run 49936266038), 28 s (PR run 49929780939)                                                | not yet measured on a fresh run                                                         | warm-up step before tests                                                                                                                                         |
+| CI `Generate coverage for Postgres`                      | 115 s on `main`, 192 s on PR 49929780939                                                                | not yet measured                                                                        | includes tests and coverage upload                                                                                                                                |
+| Local `make warm-postgres`, cold cache                   | not recorded before adoption                                                                            | 8–50 s across runs; 118 MB binary cache; 157 MB throwaway install/data tree             | `PG_BINARY_CACHE_DIR` cold; includes PostgreSQL 19.0.0 download and extraction; 8 s before GitHub API rate limiting, 50 s with `GITHUB_TOKEN` after anonymous 403 |
+| Local `make warm-postgres`, warm cache                   | not recorded before adoption                                                                            | 1 s (two consecutive runs with the same populated cache); 157 MB throwaway tree per run | cache already filled; only extraction of throwaway install/data runs                                                                                              |
+| Local `make test-postgres`                               | not completed: stopped by background task time limit during cold compilation under admission contention | pending after verification                                                              | see limitation below                                                                                                                                              |
+| PostgreSQL test counts and wall time                     | not recorded                                                                                            | pending after verification                                                              | must be from a run that executes the tests                                                                                                                        |
 
 The local `make warm-postgres` runs completed without the timezone repair and
 with the matching `pgtestkit` and `pg_worker` supplied from the install
-directory, confirming the reduced warm-up works end to end. Cache and
-throwaway directory sizes were measured with `du -sh`.
+directory, confirming the reduced warm-up works end to end. Cache and throwaway
+directory sizes were measured with `du -sh`.
 
 ### Limitations
 
 - The baseline local `make test-postgres` did not complete: the background
   task was stopped by the system time limit while Cargo was still compiling,
-  and the compile-admission queue on the shared host was heavily congested.
-  No local baseline test duration or count exists. The CI baseline above is
-  from step timestamps in existing GitHub Actions runs and concerns the
-  PostgreSQL coverage steps, not a controlled benchmark.
+  and the compile-admission queue on the shared host was heavily congested. No
+  local baseline test duration or count exists. The CI baseline above is from
+  step timestamps in existing GitHub Actions runs and concerns the PostgreSQL
+  coverage steps, not a controlled benchmark.
 - The after measurements from CI and from a full local suite run must be
   filled in once the verification pass completes; this postmortem is kept
   current as those results arrive.
@@ -164,17 +164,23 @@ throwaway directory sizes were measured with `du -sh`.
 - **Demonstrated:** worker provisioning is now a first-class prerequisite.
   Both the coverage lanes and `make warm-postgres` obtain `pgtestkit` and
   `pg_worker` from one `cargo binstall pgtestkit@<locked>` archive, and
-  `make check-pgtestkit-tools` fails on setup-binary version drift or a
-  missing worker. The local `warm-postgres` timings confirm the warm-up
-  succeeds on the installed pair.
+  `make check-pgtestkit-tools` fails on setup-binary version drift or a missing
+  worker. The local `warm-postgres` timings confirm the warm-up succeeds on the
+  installed pair.
 - **Demonstrated:** the timezone repair is unnecessary for fresh 0.9.0
   extractions; removing it removes filesystem walking over the cache and
   install tree from the warm-up.
+- **Demonstrated:** a cold warm-up depends on authenticated GitHub API access.
+  An anonymous local run failed with `HTTP status client error (403 Forbidden)`
+  for `https://api.github.com/repos/theseus-rs/postgresql-binaries/releases`;
+  with `GITHUB_TOKEN` set it completed in 50 s and filled the cache. CI already
+  sets the token on the warm-up step, and the developers' guide now records the
+  local symptom.
 - **Hypothesis:** because the parallel PostgreSQL test leg uses separate
   cluster data directories per process and already ran without a nextest
   serializing group before the migration, the adoption should not materially
-  change suite wall time. This requires the after-run measurement to support
-  or refute.
+  change suite wall time. This requires the after-run measurement to support or
+  refute.
 - **Unexplained/not attributable:** the development host's compile-admission
   queue dominates local build durations and made a local baseline impossible
   within the session; it is unrelated to `pgtestkit`.
@@ -185,8 +191,8 @@ throwaway directory sizes were measured with `du -sh`.
 compatibility layer:
 
 - **Shared cluster and process-lifetime ownership:** `pgtestkit::fixtures`
-  supplies `shared_cluster_handle` with process-exit shutdown registration.
-  The fallback path in `shared.rs` uses the documented split constructor
+  supplies `shared_cluster_handle` with process-exit shutdown registration. The
+  fallback path in `shared.rs` uses the documented split constructor
   (`TestCluster::new_split`), `register_shutdown_on_exit`, and the deliberate
   guard leak (`std::mem::forget`) the upstream shared singleton uses. This was
   a direct fit.
@@ -194,21 +200,22 @@ compatibility layer:
   `create_database_from_template`, and `create_database` remain available and
   unchanged through the handle; no workaround was needed.
 - **Async and sync lifecycle:** `TestCluster::new_split` and
-  `start_async_split` remain send-safe split APIs; the existing `spawn_blocking`
-  wrapper in `embedded.rs` stays because the async template helpers tracked in
+  `start_async_split` remain send-safe split APIs; the existing
+  `spawn_blocking` wrapper in `embedded.rs` stays because the async template
+  helpers tracked in
   [leynos/pg-embed-setup-unpriv#515](https://github.com/leynos/pg-embed-setup-unpriv/issues/515)
   are not yet available. This is a feature gap, not a migration blocker.
 - **Injected environment:** the library provides `*_with_env` constructors
   and `MapEnv`; mxd's harness reads ambient `PG_*` configuration and performs
   no process-environment mutation, so no injected-env site was required in the
-  production harness. This matches the repository's design and is
-  intentionally retained.
+  production harness. This matches the repository's design and is intentionally
+  retained.
 - **Worker provisioning:** worker discovery through `PATH`,
-  `PG_EMBEDDED_WORKER`, and `TestBootstrapConfig::with_worker_binary` worked
-  as documented. The missing worker version query is an ergonomics and
-  operability gap, not an expression problem: the single release archive
-  makes version alignment enforceable by checking the sibling setup binary
-  plus worker presence.
+  `PG_EMBEDDED_WORKER`, and `TestBootstrapConfig::with_worker_binary` worked as
+  documented. The missing worker version query is an ergonomics and operability
+  gap, not an expression problem: the single release archive makes version
+  alignment enforceable by checking the sibling setup binary plus worker
+  presence.
 - **Privilege modes:** only unprivileged execution was available on this
   host, so the root-to-`nobody` worker path was not exercised here. The
   library's documented worker rules are unchanged and the harness does not
@@ -228,8 +235,8 @@ compatibility layer:
 - A single warm-cache helper
   ([#519](https://github.com/leynos/pg-embed-setup-unpriv/issues/519)) would
   replace the throwaway-bootstrap recipe in `make warm-postgres` and CI with a
-  verified operation. mxd's empty-cache guard exists only because population
-  is best-effort.
+  verified operation. mxd's empty-cache guard exists only because population is
+  best-effort.
 - Documenting worker discovery for launchers that do not inherit `PATH`
   ([#520](https://github.com/leynos/pg-embed-setup-unpriv/issues/520)) would
   help adopters whose test runners are not interactive shells; mxd's Makefile
@@ -248,10 +255,10 @@ documented `fixtures` module or re-export it from the crate root.
 
 ### Discoverability and naming
 
-The `pgtestkit` name and `pgtestkit::fixtures` module are clearer than the
-old `pg-embed-setup-unpriv` / `test_support` names. The split between
-`fixtures` (documented) and `test_support` (hidden, still needed for
-`hash_directory`) is the main discoverability wrinkle.
+The `pgtestkit` name and `pgtestkit::fixtures` module are clearer than the old
+`pg-embed-setup-unpriv` / `test_support` names. The split between `fixtures`
+(documented) and `test_support` (hidden, still needed for `hash_directory`) is
+the main discoverability wrinkle.
 
 ### Type signatures and defaults
 
@@ -272,8 +279,8 @@ old `pg-embed-setup-unpriv` / `test_support` names. The split between
 
 ### Before and after code
 
-Before the migration, the shared fallback path in `shared.rs` used two
-removed APIs and a wrapper guard:
+Before the migration, the shared fallback path in `shared.rs` used two removed
+APIs and a wrapper guard:
 
 ```rust
 use pg_embedded_setup_unpriv::{
@@ -334,8 +341,8 @@ pgtestkit = { version = "0.9.0", optional = true, features = ["async-api"] }
 
 ### Fit with `rstest`, `rstest-bdd` and nextest
 
-The fixtures continued to work with `rstest` as before the rename. The
-`!Send` guard remains the reason `RSTEST_TIMEOUT` is omitted. Nextest runs the
+The fixtures continued to work with `rstest` as before the rename. The `!Send`
+guard remains the reason `RSTEST_TIMEOUT` is omitted. Nextest runs the
 PostgreSQL leg at default parallelism with the `postgres` profile timeouts and
 no serializing group; no migration change was needed to `.config/nextest.toml`
 beyond comments.
@@ -352,15 +359,14 @@ generated vendored guides, the lockfile, and historical/planning docs:
   `embedded.rs` (+12/-11, import rename and comment updates), `mod.rs` (+1/-1,
   module doc), and `shared.rs` (+10/-14, removed two wrapper calls and the
   guard wrapper, changed the fixture import, added a doc comment). Net
-  production harness code is two lines smaller: the `ensure_worker_env` call
-  and `with_worker_guard` wrapper are gone.
+  production harness code is two lines smaller: the `ensure_worker_env` call and
+  `with_worker_guard` wrapper are gone.
 - `Cargo.lock` removed 15 package entries and added one (`pgtestkit` 0.9.0),
   net 14 fewer (600 to 586): the retired `pg-embed-setup-unpriv` 0.7.0, the
-  duplicate `ortho_config` 0.9.0 and `ortho_config_macros` 0.9.0, the
-  `dirs` 5.0.1, `dirs-sys` 0.4.1 and `redox_users` 0.4.6 subtree, and the
-  nine `windows-sys` 0.48.0, `windows-targets` 0.48.5 and import-library 0.48
-  entries.
-  One `ortho_config` 0.12.0 and one `pgtestkit` 0.9.0 remain.
+  duplicate `ortho_config` 0.9.0 and `ortho_config_macros` 0.9.0, the `dirs`
+  5.0.1, `dirs-sys` 0.4.1 and `redox_users` 0.4.6 subtree, and the nine
+  `windows-sys` 0.48.0, `windows-targets` 0.48.5 and import-library 0.48
+  entries. One `ortho_config` 0.12.0 and one `pgtestkit` 0.9.0 remain.
 - Local infrastructure: `Makefile` gained `check-pgtestkit-tools` and the
   `PGTESTKIT_VERSION` lookup, and lost the UTC/UCT timezone-repair lines from
   `warm-postgres`. The net recipe is smaller.
