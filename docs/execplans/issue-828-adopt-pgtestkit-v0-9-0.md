@@ -128,6 +128,33 @@ Success is observable when:
   by hand. Rationale: it pins relative links to the release commit and inserts
   the canonical provenance note. Date/Author: 2026-12-17.
 
+- Decision: retain the slot-contention retry and cached fallback in
+  `test-util/src/postgres/{embedded,shared}.rs` and link them to
+  [leynos/pg-embed-setup-unpriv#516](https://github.com/leynos/pg-embed-setup-unpriv/issues/516).
+  Rationale: the `.claim-guard` ordering fix is present in 0.9.0 source, but
+  #516 is still open and has no confirming cross-process test or typed
+  slot-contention error; the issue's acceptance criterion removes the retry
+  only if #516 confirms the fix. Date/Author: 2026-12-17.
+
+- Decision: remove the `warm-postgres` UTC/UCT timezone repair. Rationale: a
+  fresh 0.9.0 extraction of PostgreSQL 19.0.0 contains `share/timezone/UTC`,
+  `UTC`, `UCT` and `Etc/UTC` as regular files, and a probe connection is
+  recorded below. Date/Author: 2026-12-17.
+
+- Decision: check worker alignment indirectly with
+  `make check-pgtestkit-tools` (locked version from `Cargo.lock` equals
+  `pgtestkit --version`, and an executable `pg_worker` is on `PATH` or in
+  `PG_EMBEDDED_WORKER`). Rationale: `pg_worker` rejects `--version` and
+  `--help`, so the single `cargo binstall pgtestkit@<locked>` archive is the
+  only alignment boundary the release offers; upstream issue
+  [#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522) tracks a
+  worker version query. Date/Author: 2026-12-17.
+
+- Decision: keep `pgtestkit::test_support::hash_directory` for the template key.
+  Rationale: the users' guide documents that path; upstream issue
+  [#525](https://github.com/leynos/pg-embed-setup-unpriv/issues/525) proposes a
+  documented re-export. Date/Author: 2026-12-17.
+
 ## Progress
 
 - [x] (2026-12-17) Confirmed the `pgtestkit` 0.9.0 crates.io checksum, the
@@ -148,7 +175,8 @@ Success is observable when:
   in commit `8fb9534`.
 - [ ] Verify correctness, behavioural equivalence and test execution.
 - [ ] Evaluate performance before and after.
-- [ ] Publish the post-adoption postmortem and update upstream findings.
+- [x] (2026-12-17) Publish the post-adoption postmortem at
+  `docs/postmortems/pgtestkit-v0-9-0-adoption.md` and record upstream findings.
 - [ ] Run full gates, CodeRabbit review, draft PR and merge.
 
 ## Outcomes & Retrospective
