@@ -193,8 +193,11 @@ Success is observable when:
   requirements and scope in this plan and the repository-owned docs.
 - [x] (2026-12-17) Implement the dependency, code, worker and workflow changes
   in commit `8fb9534`.
-- [ ] Verify correctness, behavioural equivalence and test execution.
-- [ ] Evaluate performance before and after.
+- [x] (2026-12-18) Verify correctness, behavioural equivalence and test
+  execution locally, including the full PostgreSQL suite, the other test
+  targets, and the formatting, typecheck and lint gates.
+- [x] (2026-12-18) Evaluate performance before and after locally and record the
+  CI baseline and the after-measurement limitations in the postmortem.
 - [x] (2026-12-17) Publish the post-adoption postmortem at
   `docs/postmortems/pgtestkit-v0-9-0-adoption.md` and record upstream findings.
 - [ ] Run full gates, CodeRabbit review, draft PR and merge.
@@ -301,6 +304,25 @@ Success is observable when:
   contracts. No postmaster remained after the run; dead slot lock/pgpass files
   remain for the next sweep and the documented best-effort async drop can leave
   one slot data directory until then.
+- Full local gate run on `206a3ac` (2026-12-18, shared compile admission heavily
+  loaded; durations include compile-queue waits):
+  - `make check-fmt` passed (10 s); `make typecheck` passed (1,798 s);
+    `make lint` passed (6,555 s, interrogate 100%).
+  - `make test-postgres` passed 545/545 in 17.5 s of nextest time (21 s warm
+    invocation) after one rerun. The first run in this gate series had one
+    startup failure in
+    `wireframe_xor_compat_xor_encoded_news_article_body_is_accepted` with no
+    underlying cause recorded beneath `failed to start wireframe test server`
+    on a host at load average 14.7 on 6 cores; the scenario passed standalone
+    three times and in the two earlier full-suite runs (545/545), and the
+    rerun passed 545/545.
+  - `make test-sqlite` 633/633; `make test-wireframe-only` 606/606;
+    `make test-rstest-bdd-ui` 3/3; `make test-verification` 69 passed, 1 skipped
+    (pre-existing skip); `make test-fuzz-harness` 8/8; `make test-concurrency`
+    7/7 plus 7 doctests; `make test-members` 28/28; `make test-doc` passed all
+    documentation suites.
+  - `make markdownlint` 0 issues in 84 files; `make nixie` all diagrams valid;
+    `make test-workflow-contracts` 295 passed; `make check-locked` passed.
 - Upstream findings were filed or confirmed:
   [#521](https://github.com/leynos/pg-embed-setup-unpriv/issues/521)
   (`ensure_worker_env` removal),

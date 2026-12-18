@@ -436,6 +436,28 @@ generated vendored guides, the lockfile, and historical/planning docs:
   warm invocation) and reran twice with the same result. The run includes the
   PostgreSQL-named tests, the isolation and force-drop integration tests, and
   the admin server test against embedded PostgreSQL.
+- Full local gate run on `206a3acc` (2026-12-18): `make check-fmt` passed;
+  `make typecheck` passed all three feature sets; `make lint` passed
+  (interrogate 100%, Clippy and Whitaker for all three feature sets);
+  `make test-sqlite` 633/633; `make test-wireframe-only` 606/606;
+  `make test-rstest-bdd-ui` 3/3 with all compile-time UI cases matching;
+  `make test-verification` 69 passed and 1 pre-existing skip;
+  `make test-fuzz-harness` 8/8; `make test-concurrency` 7/7 plus 7 doctests;
+  `make test-members` 28/28; `make test-doc` passed all 7 documentation suites;
+  `make markdownlint` 0 issues in 84 files; `make nixie` all diagrams valid;
+  `make test-workflow-contracts` 295 passed; `make check-locked` passed.
+  Durations include heavy shared compile-admission waits and are not
+  attributable to the change.
+- In that gate series the first `make test-postgres` run failed one of 545
+  tests: `wireframe_xor_compat_xor_encoded_news_article_body_is_accepted`
+  reported `failed to start wireframe test server` at
+  `test-util/src/wireframe_bdd_world.rs:98`, with no underlying bind or I/O
+  cause logged, on a host at load average 14.7 on 6 cores. The scenario passed
+  standalone three times, passed in both earlier full-suite runs on the same
+  head, and the warm rerun passed 545/545 in 21 s. This is recorded as a
+  host-load flake in the existing wireframe server startup path, not a
+  `pgtestkit` regression; the log is preserved at
+  `/tmp/test-postgres-mxd-issue-828-adopt-pgtestkit-v0-9-0-2.out`.
 - The first full run of the postgres feature set failed four
   `disabled_formats` cases because `pgtestkit`'s unconditional `ortho_config`
   format features unify into mxd's single `ortho_config` 0.12.0 dependency
