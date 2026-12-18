@@ -323,6 +323,14 @@ Success is observable when:
     documentation suites.
   - `make markdownlint` 0 issues in 84 files; `make nixie` all diagrams valid;
     `make test-workflow-contracts` 295 passed; `make check-locked` passed.
+- Draft pull request #831 opened at head `c4daf8b` (base `3657c9d`). Hosted
+  pull-request run `50373215444` passed every check, including the `coverage`
+  job: `Install pgtestkit` 4 s, `Download the embedded PostgreSQL binaries` 21
+  s, `Generate coverage for Postgres` 252 s with nextest reporting 709 tests
+  run, 709 passed, 1 skipped; the job log shows `admin_postgres` and
+  `postgres_harness_isolation` passing. CodeRabbit review findings were
+  addressed in `c4daf8b` and the documentation/Python gates rerun (workflow
+  contracts 296 passed).
 - Upstream findings were filed or confirmed:
   [#521](https://github.com/leynos/pg-embed-setup-unpriv/issues/521)
   (`ensure_worker_env` removal),

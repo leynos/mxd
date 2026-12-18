@@ -139,15 +139,15 @@ Representative timings on the development host (6 cores, 64 GB RAM; shared
 compile-admission contention was present throughout, so Cargo build times are
 not attributable to `pgtestkit`):
 
-| Workload                                                 | Before (baseline)                                                                                       | After                                                             | Notes                                                                                                                                                      |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI `Install pg-embed-setup-unpriv` / `Install pgtestkit` | 1–3 s                                                                                                   | not yet measured on a fresh run                                   | CI step timestamps; after measurement pending                                                                                                              |
-| CI `Download the embedded PostgreSQL binaries`           | 17 s (`main` run 49936266038), 28 s (PR run 49929780939)                                                | not yet measured on a fresh run                                   | warm-up step before tests                                                                                                                                  |
-| CI `Generate coverage for Postgres`                      | 115 s on `main`, 192 s on PR 49929780939                                                                | not yet measured                                                  | includes tests and coverage upload                                                                                                                         |
-| Local `make warm-postgres`, cold cache                   | not recorded before adoption                                                                            | 23 s; 119 MB binary cache; 157 MB throwaway install/data tree     | matching 0.9.0 worker via `PG_EMBEDDED_WORKER`; includes authenticated GitHub API lookup, PostgreSQL 19.0.0 download and extraction; 2,753 files extracted |
-| Local `make warm-postgres`, warm cache                   | not recorded before adoption                                                                            | 1 s (same populated cache); 158 MB throwaway tree                 | matching 0.9.0 worker; only extraction of the throwaway install/data tree runs                                                                             |
-| Local `make test-postgres`                               | not completed: stopped by background task time limit during cold compilation under admission contention | 545 tests passed; nextest test wall 18.8 s (23 s warm invocation) | first full run exposed 4 disabled-format failures from `ortho_config` feature unification; fixed and rerun twice; see verification note below              |
-| PostgreSQL test counts and wall time                     | not recorded                                                                                            | 545 passed, 0 failed, 0 skipped across 37 binaries                | `--no-default-features --features "postgres test-support legacy-networking"`; includes 29 PostgreSQL-named tests; nextest profile `postgres`               |
+| Workload                                                 | Before (baseline)                                                                                       | After                                                                                                     | Notes                                                                                                                                                      |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI `Install pg-embed-setup-unpriv` / `Install pgtestkit` | 1–3 s                                                                                                   | 4 s (`ci.yml` run 50373215444, 19:50:24–19:50:28)                                                         | CI step timestamps; `cargo binstall pgtestkit@0.9.0` installs both binaries                                                                                |
+| CI `Download the embedded PostgreSQL binaries`           | 17 s (`main` run 49936266038), 28 s (PR run 49929780939)                                                | 21 s (`ci.yml` run 50373215444, 19:50:28–19:50:49)                                                        | warm-up step before tests; cold cache on the runner                                                                                                        |
+| CI `Generate coverage for Postgres`                      | 115 s on `main`, 192 s on PR 49929780939                                                                | 252 s (`ci.yml` run 50373215444, 19:50:49–19:55:01); nextest summary 709 tests run, 709 passed, 1 skipped | includes tests and coverage upload; includes `admin_postgres` and `postgres_harness_isolation` cases                                                       |
+| Local `make warm-postgres`, cold cache                   | not recorded before adoption                                                                            | 23 s; 119 MB binary cache; 157 MB throwaway install/data tree                                             | matching 0.9.0 worker via `PG_EMBEDDED_WORKER`; includes authenticated GitHub API lookup, PostgreSQL 19.0.0 download and extraction; 2,753 files extracted |
+| Local `make warm-postgres`, warm cache                   | not recorded before adoption                                                                            | 1 s (same populated cache); 158 MB throwaway tree                                                         | matching 0.9.0 worker; only extraction of the throwaway install/data tree runs                                                                             |
+| Local `make test-postgres`                               | not completed: stopped by background task time limit during cold compilation under admission contention | 545 tests passed; nextest test wall 18.8 s (23 s warm invocation)                                         | first full run exposed 4 disabled-format failures from `ortho_config` feature unification; fixed and rerun twice; see verification note below              |
+| PostgreSQL test counts and wall time                     | not recorded                                                                                            | 545 passed locally; 709 passed, 1 skipped in CI coverage lane; 0 failed                                   | local run `--no-default-features --features "postgres test-support legacy-networking"`; includes 29 PostgreSQL-named tests; nextest profile `postgres`     |
 
 The local `make warm-postgres` runs used the installed `pgtestkit` 0.9.0 setup
 binary and, after the tool check was tightened, the matching `pg_worker` named
@@ -167,11 +167,15 @@ Documentation.
   local baseline test duration or count exists. The CI baseline above is from
   step timestamps in existing GitHub Actions runs and concerns the PostgreSQL
   coverage steps, not a controlled benchmark.
-- The after measurements from CI must be filled in once the pull-request run
-  completes; the local after-run measurements are recorded above. The local
-  command times include shared compile-admission waits and package-cache lock
-  contention from other agents, so only the nextest summary duration (18.8 s)
-  is a clean test-wall measurement.
+- The CI after measurements come from pull-request run 50373215444 (`ci.yml`
+  coverage job at head `c4daf8b`, GitHub-hosted runner) and compare a single
+  run against single baseline runs on `main` and a prior PR; the coverage job
+  includes other work whose build/compile cache state varies between runs, so
+  the PostgreSQL step's 252 s versus the 115–192 s baseline is not a controlled
+  comparison. The local command times include shared compile-admission waits
+  and package-cache lock contention from other agents, so only the nextest
+  summary duration (18.8 s local, 73.1 s in CI) is a clean test-wall
+  measurement.
 - No controlled before/after comparison of per-test database provisioning was
   possible without running the old harness on the same host under the same
   admission conditions. The template-clone path and its harness code are
@@ -448,6 +452,15 @@ generated vendored guides, the lockfile, and historical/planning docs:
   `make test-workflow-contracts` 295 passed; `make check-locked` passed.
   Durations include heavy shared compile-admission waits and are not
   attributable to the change.
+- Hosted CI in pull-request run 50373215444 (`ci.yml` at head `c4daf8b`)
+  passed the `coverage` job: `Install pgtestkit` 4 s,
+  `Download the embedded PostgreSQL binaries` 21 s, and
+  `Generate coverage for Postgres` 252 s with the nextest summary reporting 709
+  tests run, 709 passed, 1 skipped. The job log contains the PostgreSQL test
+  names (`admin_postgres`, `postgres_harness_isolation`) as passing, confirming
+  the PostgreSQL tests actually ran. All other pull-request checks passed as
+  well (CodeQL, docs-tooling, Kani, TLC, Loom, Release Dry Run, build-test
+  lanes, and CodeScene Code Health Review with 6 quality gates passed).
 - In that gate series the first `make test-postgres` run failed one of 545
   tests: `wireframe_xor_compat_xor_encoded_news_article_body_is_accepted`
   reported `failed to start wireframe test server` at
@@ -516,8 +529,9 @@ The code change itself is small; the effort was concentrated in three areas:
   unconditional `json5`, `yaml` and `toml` features into mxd's postgres test
   build; the disabled-format contracts are excluded there until upstream gates
   those features (#531).
-- CI after-adoption timings are pending in this document until the
-  pull-request run completes.
+- CI after-adoption timings are recorded in the Performance section from the
+  draft pull-request run; the PostgreSQL coverage step's timing varies with
+  runner cache state and is not a controlled comparison.
 
 ## Upstream recommendations
 
