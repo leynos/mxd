@@ -142,13 +142,14 @@ class CacheLayout(typ.NamedTuple):
     """What the fake setup binary leaves in the cache.
 
     `populates_cache` controls whether anything is downloaded at all.
-    `setup_version` is what `pgtestkit --version` reports. `has_worker`
-    controls whether `pg_worker` is installed beside the setup binary.
+    `setup_version` is what `pgtestkit --version` reports. `worker` controls
+    where `pg_worker` sits: beside the setup binary, in the ambient
+    `~/.cargo/bin` that the Makefile puts first on `PATH`, or absent.
     """
 
     populates_cache: bool = True
     setup_version: str = "pgtestkit 0.9.0"
-    has_worker: bool = True
+    worker: typ.Literal["beside", "ambient", "missing"] = "beside"
 
 
 def _host(tmp_path: Path, layout: CacheLayout = CacheLayout()) -> Host:
@@ -167,16 +168,25 @@ echo "${{PG_RUNTIME_DIR:-}} ${{PG_DATA_DIR:-}}" > "{seen}"
 """
     if layout.populates_cache:
         body += f'echo binary > "{cache}/postgres.tar"\n'
-    fake = bin_dir / FAKE_NAME
+    if layout.worker == "ambient":
+        setup_dir = tmp_path / "install-bin"
+        setup_dir.mkdir()
+        path = f"{setup_dir}:/usr/bin:/bin"
+        worker_dir = bin_dir
+    else:
+        setup_dir = bin_dir
+        path = f"{bin_dir}:/usr/bin:/bin"
+        worker_dir = bin_dir
+    fake = setup_dir / FAKE_NAME
     fake.write_text(body, encoding="utf-8")
     fake.chmod(0o755)
-    if layout.has_worker:
-        worker = bin_dir / "pg_worker"
+    if layout.worker != "missing":
+        worker = worker_dir / "pg_worker"
         worker.write_text("#!/usr/bin/env sh\nexit 0\n", encoding="utf-8")
         worker.chmod(0o755)
     env = {
         "HOME": str(tmp_path / "home"),
-        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "PATH": path,
         "PG_BINARY_CACHE_DIR": str(cache),
     }
     return Host(env=env, cache=cache, seen=seen)
@@ -228,7 +238,7 @@ def test_warm_postgres_fails_when_the_setup_version_drifts(tmp_path: Path) -> No
 
 def test_warm_postgres_fails_when_the_worker_is_missing(tmp_path: Path) -> None:
     """The version check requires an executable `pg_worker` to be present."""
-    host = _host(tmp_path, CacheLayout(has_worker=False))
+    host = _host(tmp_path, CacheLayout(worker="missing"))
     result = _make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
     assert result.returncode != 0, "a missing worker must fail the warm-up"
     assert "pg_worker" in result.stderr, result.stderr
@@ -245,20 +255,8 @@ def test_warm_postgres_fails_when_a_stale_worker_shadows_the_matching_one(
     `pg_worker` ahead on PATH would otherwise run instead of the one beside the
     verified setup binary.
     """
-    host = _host(tmp_path)
-    install_bin = tmp_path / "install-bin"
-    install_bin.mkdir()
-    (install_bin / FAKE_NAME).write_text(
-        (tmp_path / "home" / ".cargo" / "bin" / FAKE_NAME).read_text("utf-8"),
-        encoding="utf-8",
-    )
-    (install_bin / FAKE_NAME).chmod(0o755)
-    (tmp_path / "home" / ".cargo" / "bin" / FAKE_NAME).unlink()
-    stale = tmp_path / "home" / ".cargo" / "bin" / "pg_worker"
-    stale.write_text("#!/usr/bin/env sh\nexit 0\n", encoding="utf-8")
-    stale.chmod(0o755)
-    env = {**host.env, "PATH": f"{install_bin}:/usr/bin:/bin"}
-    result = _make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=env)
+    host = _host(tmp_path, CacheLayout(worker="ambient"))
+    result = _make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
     assert result.returncode != 0, "a shadowing worker must fail the warm-up"
     assert "not beside" in result.stderr, result.stderr
     assert not host.seen.exists(), "the setup binary must not run with a stale worker"
@@ -266,7 +264,7 @@ def test_warm_postgres_fails_when_a_stale_worker_shadows_the_matching_one(
 
 def test_warm_postgres_accepts_a_worker_from_the_environment(tmp_path: Path) -> None:
     """`PG_EMBEDDED_WORKER` satisfies the worker check without `PATH`."""
-    host = _host(tmp_path, CacheLayout(has_worker=False))
+    host = _host(tmp_path, CacheLayout(worker="missing"))
     elsewhere = tmp_path / "worker-bin"
     elsewhere.mkdir()
     worker = elsewhere / "pg_worker"
@@ -281,7 +279,7 @@ def test_test_postgres_requires_the_pgtestkit_tools(tmp_path: Path) -> None:
     """`test-postgres` depends on the tool check, so missing tools fail early."""
     recipe = _dry_run("test-postgres")
     assert "pgtestkit is missing from Cargo.lock" in recipe, recipe
-    host = _host(tmp_path, CacheLayout(has_worker=False))
+    host = _host(tmp_path, CacheLayout(worker="missing"))
     result = _make("test-postgres", env=host.env)
     assert result.returncode != 0, "missing worker must fail test-postgres"
     assert "pg_worker" in result.stderr, result.stderr

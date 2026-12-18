@@ -46,6 +46,7 @@ CRATE: typ.Final = "pgtestkit"
 OLD_CRATE: typ.Final = "pg-embed-setup-unpriv"
 HELPER_VERSION = re.compile(r"(?<![\w-])pgtestkit@([^\s;|&\"'\\]+)")
 BINSTALL = re.compile(r"\bcargo(?:\s+\+\S+)?\s+binstall\b")
+COMMAND_SEPARATOR = re.compile(r"\n|&&|\|\||;|\|")
 
 
 class PostgresTestStep(typ.NamedTuple):
@@ -278,10 +279,11 @@ def _assert_helper_install(
         run = step.get("run")
         if not isinstance(run, str):
             continue
-        uses_binstall = BINSTALL.search(run) is not None
-        versions.extend(
-            (version, uses_binstall) for version in HELPER_VERSION.findall(run)
-        )
+        for command in COMMAND_SEPARATOR.split(run.replace("\\\n", " ")):
+            uses_binstall = BINSTALL.search(command) is not None
+            versions.extend(
+                (version, uses_binstall) for version in HELPER_VERSION.findall(command)
+            )
     assert versions == [(locked, True)], (
         f"{where} must install {CRATE}@{locked} exactly once with cargo "
         f"binstall, found {versions}"
@@ -297,6 +299,7 @@ def _assert_helper_install(
         ("cargo install pgtestkit@0.9.0", False),
         ("cargo binstall pgtestkit@0.9.0 pgtestkit@0.9.1", False),
         ("cargo binstall pgtestkit@0.9.0 pgtestkit@0.9.0", False),
+        ("cargo binstall cargo-nextest\ncargo install pgtestkit@0.9.0", False),
     ],
     ids=[
         "locked",
@@ -305,6 +308,7 @@ def _assert_helper_install(
         "not-binstall",
         "multiple-versions",
         "duplicate",
+        "mixed-command",
     ],
 )
 def test_helper_install_contract_rejects_missing_or_wrong_versions(
