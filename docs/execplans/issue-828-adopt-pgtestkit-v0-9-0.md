@@ -116,6 +116,16 @@ Success is observable when:
   and cached fallback were added for the 0.6.3 race in #668. Impact: the
   assessment must decide whether to retain them as defence or retire them, with
   explicit rationale.
+- Observation: `pgtestkit` 0.9.0 depends on `ortho_config` 0.12.0 with
+  `json5`, `yaml` and `toml` features always enabled. Previously
+  `pg-embed-setup-unpriv` 0.7.0 used a separate `ortho_config` 0.9.0 copy, so
+  its features did not unify with mxd's 0.12.0. With one shared 0.12.0, Cargo
+  unifies those features into a PostgreSQL test build: ortho_config parses
+  JSON5 and YAML even when mxd's own `json5` and `yaml` features are off. The
+  first full `make test-postgres` run failed four `disabled_formats` cases (161
+  passed, 4 failed, 384 not run under fail-fast) for that reason. The mxd
+  binary's non-test dependency graph does not include `pgtestkit`, so the
+  shipped format surface is unchanged.
 
 ## Decision Log
 
@@ -157,6 +167,13 @@ Success is observable when:
   Rationale: the users' guide documents that path; upstream issue
   [#525](https://github.com/leynos/pg-embed-setup-unpriv/issues/525) proposes a
   documented re-export. Date/Author: 2026-12-17.
+
+- Decision: exclude `cli_tests/disabled_formats.rs` from PostgreSQL test
+  builds and document why in `docs/design.md`. Rationale: `pgtestkit`
+  unconditionally enables `ortho_config`'s `json5`, `yaml` and `toml` features,
+  which Cargo unifies into the single 0.12.0 dependency in that test graph, so
+  those formats parse even with mxd's features off; the contracts still run in
+  sqlite, wireframe-only and format-feature lanes. Date/Author: 2026-12-18.
 
 ## Progress
 
@@ -266,6 +283,24 @@ Success is observable when:
   `make check-pgtestkit-tools` now requires the resolved `pg_worker` to sit
   beside the verified `pgtestkit` binary unless `PG_EMBEDDED_WORKER` names one
   explicitly; contract tests cover the shadowing case.
+- Related mxd work was closed with evidence: #526 (no `file_serial` remains and
+  the postgres profile has no serializing group), #148 (the old
+  `postgres-setup-unpriv` crate is gone), and PRs #117 and #121
+  (`POSTGRES_TEST_URL` is rejected by the current design and contracts). #315
+  and #218 remain independent.
+- PostgreSQL suite verification (2026-12-18): `make test-postgres` with the
+  matching 0.9.0 worker and populated cache passed 545 tests, 0 failed, 0
+  skipped across 37 binaries in 18.8 s of nextest test time (23 s warm
+  invocation), including the PostgreSQL-named tests and
+  `postgres_harness_isolation`, `postgres_force_drop_cleanup`, and
+  `admin_postgres`. The first full run failed four `disabled_formats` tests
+  because `pgtestkit`'s unconditional `ortho_config` format features unify into
+  mxd's single 0.12.0 dependency (upstream #531); the module is now excluded
+  from postgres builds and the feature unification is documented in
+  `docs/design.md`. The sqlite and format-feature lanes still exercise those
+  contracts. No postmaster remained after the run; dead slot lock/pgpass files
+  remain for the next sweep and the documented best-effort async drop can leave
+  one slot data directory until then.
 - Upstream findings were filed or confirmed:
   [#521](https://github.com/leynos/pg-embed-setup-unpriv/issues/521)
   (`ensure_worker_env` removal),
@@ -274,15 +309,12 @@ Success is observable when:
   [#524](https://github.com/leynos/pg-embed-setup-unpriv/issues/524)
   (cross-release upgrade index),
   [#525](https://github.com/leynos/pg-embed-setup-unpriv/issues/525) (documented
-  `hash_directory` path), and
+  `hash_directory` path),
   [#526](https://github.com/leynos/pg-embed-setup-unpriv/issues/526)
-  (setup-only CLI worker requirement and error hint). The adoption postmortem
-  links each finding with evidence.
-- Related mxd work was closed with evidence: #526 (no `file_serial` remains and
-  the postgres profile has no serializing group), #148 (the old
-  `postgres-setup-unpriv` crate is gone), and PRs #117 and #121
-  (`POSTGRES_TEST_URL` is rejected by the current design and contracts). #315
-  and #218 remain independent.
+  (setup-only CLI worker requirement and error hint), and
+  [#531](https://github.com/leynos/pg-embed-setup-unpriv/issues/531)
+  (`ortho_config` format features always enabled on a shared 0.12.0 graph). The
+  adoption postmortem links each finding with evidence.
 
 ## Context and orientation
 
