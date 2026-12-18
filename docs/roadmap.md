@@ -300,11 +300,33 @@ and explicit dependencies. Timeframes are intentionally omitted.
   `mxd-wireframe-server`, verifies correlation and terminator handling, and is
   reused by file-transfer and large-payload regression suites. Dependencies:
   1.3.2, 1.6.1.
-- [ ] 1.7.4. Adopt `wireframe_testing` loopback and observability helpers for
-  selected protocol suites. Acceptance: `WireframePair`, `ObservabilityHandle`,
-  and codec-aware fixtures replace custom loopback scaffolding in at least one
-  routing or handshake suite and expose codec/queue metrics for assertions.
-  Dependencies: 1.7.2, 1.7.3.
+- [ ] 1.7.4. Introduce an in-process `rstest-bdd` Wireframe server harness and
+  adopt the `wireframe_testing` helpers that fit Hotline. Acceptance:
+  `MxdWireframeHarness` runs the production application graph in-process on a
+  pre-bound loopback listener, the routing and login behavioural suites use it
+  in place of the subprocess world, and a narrow subprocess suite remains for
+  binary and CLI wiring. `unused_listener`, `ObservabilityHandle`, and
+  codec-aware fixtures replace custom scaffolding where their constraints fit.
+  `WireframePair` is not used, because its client cannot speak Hotline.
+  Dependencies: 1.6.1. See `docs/rstest-bdd-wireframe-server-harness-design.md`.
+  - [ ] Extract a shared, unbound server builder from
+    `WireframeBootstrap::run`. Acceptance: the daemon and
+    `test_support::build_server` share one private builder, and the existing
+    subprocess suites pass unchanged. See issue 768.
+  - [ ] Prove the `rstest-bdd` v0.6.0 custom-harness contract. Acceptance:
+    `rstest-bdd-harness` is a direct dependency, and `tests/rstest-bdd-ui`
+    covers a custom adapter with a non-unit context. See issue 769.
+  - [ ] Build the scenario driver, local server lifecycle wrapper, and typed
+    Hotline client. Acceptance: unit tests cover state transitions, timeouts,
+    idempotent shutdown, and cleanup after success and panic. Requires the two
+    preceding sub-tasks.
+  - [ ] Prove parallel isolation before migrating suites. Acceptance: two
+    concurrent scenarios with different handshake sub-versions each observe
+    their own listener, database, registries, and handshake metadata.
+  - [ ] Replace the local lifecycle wrapper with
+    `wireframe_testing::spawn_wireframe_server_on`. Acceptance: mxd deletes
+    `RunningMxdServer` with no change to Gherkin steps or the driver protocol.
+    Requires the Wireframe v0.4.0 migration tracked by issue 767.
 - [ ] 1.7.5. Add client request hooks, structured tracing, and, where
   justified, pooling to validation tooling. Acceptance: validation and
   load-oriented harnesses use `before_send`/`after_receive` hooks and
