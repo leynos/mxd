@@ -2201,7 +2201,7 @@ transactions:
 ## Toolchain updates
 
 `rust-toolchain.toml` pins a dated nightly. Dependabot's `rust-toolchain` entry
-in `.github/dependabot.yml` (directory `/`, weekly on Thursday at 09:00 UTC, the
+in `.github/dependabot.yml` (directory `/`, weekly on Thursday at 05:30 UTC, the
 `dependencies` and `rust-toolchain` labels, one `minor-and-patch` catch-all
 group) opens a pull request when a newer toolchain exists. Review it like any
 other change: CI builds and tests the project on the new toolchain. Dated
