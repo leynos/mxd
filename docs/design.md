@@ -965,7 +965,12 @@ file sources rather than changing the process environment. The optional `json5`
 and `yaml` features are forwarded through both the runtime crate and
 `cli-defs`, so build-time and runtime consumers resolve the same format
 support. The YAML tests cover YAML 1.2 string scalars and duplicate-key
-failures.
+failures. In a PostgreSQL test build, `pgtestkit` enables `ortho_config`'s
+`json5`, `yaml` and `toml` features and Cargo unifies them into the single
+`ortho_config` 0.12.0 dependency, so those formats parse even when mxd's own
+`json5` and `yaml` features are off; the disabled-format contracts therefore
+run only in feature graphs without that unification. The mxd binary's non-test
+graph does not include `pgtestkit`.
 
 ## Database Support (SQLite and PostgreSQL via Diesel)
 
