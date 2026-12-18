@@ -50,7 +50,7 @@ jobs:
       # tools/kani/snapshot.toml names the reviewed snapshot, whose release
       # attestation the installer verifies.
       - name: Install Kani
-        uses: leynos/shared-actions/.github/actions/install-prover-tools@831023f415c857e92987183505719ad8bf618b42
+        uses: leynos/shared-actions/.github/actions/install-prover-tools@ac64ac454151aefe368a7dbcf5e36b199f895267
         with:
           tools: kani
           prover-tools-sha: 0576ff63a35f702c727a9db9598b4bddb9926434
