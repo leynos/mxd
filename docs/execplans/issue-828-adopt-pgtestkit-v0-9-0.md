@@ -487,16 +487,25 @@ All commands run from the worktree root unless stated otherwise.
    cargo tree -d | rg 'pgtestkit|pg-embed-setup-unpriv'
    ```
 
-2. Warm the cache locally with the matching tools:
+2. Warm the cache locally with the matching tools. Set `PG_EMBEDDED_WORKER` to
+   the absolute path of the worker installed with `pgtestkit`: the Makefile
+   prepends `$(HOME)/.cargo/bin` to `PATH`, so an older worker there shadows a
+   worker installed elsewhere on the caller's `PATH`, and
+   `check-pgtestkit-tools` rejects the mismatch. Removing the shadowing
+   installation first achieves the same result.
 
    ```sh
-   PATH="$PGTESTKIT_BIN:$PATH" PG_BINARY_CACHE_DIR=... make warm-postgres
+   PATH="$PGTESTKIT_BIN:$PATH" \
+     PG_EMBEDDED_WORKER="$PGTESTKIT_BIN/pg_worker" \
+     PG_BINARY_CACHE_DIR=... make warm-postgres
    ```
 
 3. Run the PostgreSQL suite with the installed worker available:
 
    ```sh
-   PATH="$PGTESTKIT_BIN:$PATH" make test-postgres
+   PATH="$PGTESTKIT_BIN:$PATH" \
+     PG_EMBEDDED_WORKER="$PGTESTKIT_BIN/pg_worker" \
+     make test-postgres
    ```
 
 4. Run the commit and documentation gates in order, stopping at the first

@@ -276,12 +276,15 @@ the run.
 
 `pgtestkit` 0.9.0 depends on `postgresql_archive` 0.22.0, which extracts tar
 hard links. The October theseus rebuilds (18.6.1 and later) express their
-time-zone aliases as hard links; the 0.6 extractor skipped them, and every
-diesel connection then failed with
-`invalid value for parameter "TimeZone": "UTC"`. The repository once pinned
+time-zone aliases as hard links; the `postgresql_archive` 0.20.x extractor
+shipped by the 0.6 helper skipped them, and every diesel connection then failed
+with `invalid value for parameter "TimeZone": "UTC"`. The repository once pinned
 `PG_VERSION_REQ` to `=18.6.0` to avoid it. The pin is gone: the Makefile and
-the CI jobs leave `PG_VERSION_REQ` unset and the harness selects the newest
-bundle. `tests/workflow_contracts/test_embedded_postgres.py` and
+the CI jobs leave `PG_VERSION_REQ` unset, so the harness accepts any release.
+As the users' guide documents, a matching binary-cache entry is used first even
+without a version requirement and can be an older release; the newest listed
+release is selected when the helper must consult upstream.
+`tests/workflow_contracts/test_embedded_postgres.py` and
 `test_postgres_make_targets.py` assert that neither sets it. To try a specific
 bundle, export `PG_VERSION_REQ` with an exact requirement, such as `=17.11.0`.
 
@@ -314,18 +317,21 @@ a cold cache on a shared address.
 
 `make warm-postgres` used to walk the cache and throwaway install tree for
 `share/timezone/UCT` and create a missing `share/timezone/UTC` alias. That
-repair was a workaround for `postgresql_archive` 0.22.0 skipping tar hard
-links. A fresh `pgtestkit` 0.9.0 extraction of the newest bundle (19.0.0) with
-the matching 0.9.0 `pg_worker` writes `share/timezone/UTC` and
-`share/timezone/UCT` as regular files, and `UTC`, `UCT` and `Etc/UTC` are
-present in the install tree, so the scan and symlink repair are no longer
-needed and are removed. The extraction is performed by `pg_worker`, so an old
-worker (for example a residual 0.5.2 `pg_worker` in `~/.cargo/bin`) still skips
-hard links and loses those files; that is why the tool check refuses a worker
-from outside the verified install. An old cache written by a skip-hard-link
-download can also be stale; the upstream guide says to remove that version's
-cache entry to force a fresh download. `make warm-postgres` keeps only the
-check that the cache is non-empty.
+repair was a workaround for the older `postgresql_archive` 0.20.x extractor
+shipped by the 0.6 helper skipping tar hard links; `postgresql_archive` 0.22.0,
+used by `pgtestkit` 0.9.0, extracts them. A fresh `pgtestkit` 0.9.0 extraction
+of the newest bundle (19.0.0) with the matching 0.9.0 `pg_worker` writes
+`share/timezone/UTC` and `share/timezone/UCT` as regular files, and `UTC`,
+`UCT` and `Etc/UTC` are present in the install tree, so the scan and symlink
+repair are no longer needed and are removed. The extraction is performed by
+`pg_worker`, so an old worker (for example a residual 0.5.2 `pg_worker` in
+`~/.cargo/bin`, built with the 0.20.x extractor) still skips hard links and
+loses those files; that is why the tool check refuses a worker from outside the
+verified install. An old cache written by a skip-hard-link download can also be
+stale; the upstream guide says to remove that version's cache entry to force a
+fresh download, and if a direct installation still contains `bin/`, replace
+that installation tree as well because the helper reuses it as-is.
+`make warm-postgres` keeps only the check that the cache is non-empty.
 
 `tests/workflow_contracts/test_postgres_make_targets.py` drives the reduced
 warm-up against a stand-in `pgtestkit` binary placed where the Makefile's
@@ -371,7 +377,10 @@ removals; its users' guide is
 upstream guide documents it there. No `ScopedEnv` or `ensure_worker_env` call
 remains, and no `TestBootstrapSettings` struct literal needs the new
 `runtime_preflight` field because mxd constructs settings through the library
-accessors.
+accessors. That constructor path still runs the 0.8.0 Linux runtime preflight
+on the normal bootstrap path, so a host missing the prebuilt archives' shared
+libraries fails the PostgreSQL test bootstrap with a preflight explanation; the
+upstream guide lists the supported host images and runtime packages.
 
 - Run every PostgreSQL test against an embedded cluster. The
   `POSTGRES_TEST_URL` route to an external server, the CI service container

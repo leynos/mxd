@@ -96,5 +96,8 @@ The imported guide and migration guide describe the published `pgtestkit` 0.9.0
 release. The v0.9.0 guide covers the changes from v0.8.0 only; the move from
 mxd's 0.7.0 baseline also crosses the upstream
 [v0.8.0 migration guide](https://github.com/leynos/pg-embed-setup-unpriv/blob/30f421f5ffa9647fd730bff33cf708223d4b7815/docs/v0-8-0-migration-guide.md),
-whose `runtime_preflight` struct-literal and Linux preflight changes do not
-affect mxd because it does not construct `TestBootstrapSettings` literals.
+whose new `runtime_preflight` field needs no source change in mxd because it
+does not construct `TestBootstrapSettings` literals. The Linux
+runtime-compatibility preflight that arrived in 0.8.0 still runs on the normal
+bootstrap path, so an incompatible host fails the PostgreSQL test bootstrap;
+the imported guide lists the supported host images and runtime packages.
