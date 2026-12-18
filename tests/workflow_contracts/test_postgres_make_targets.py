@@ -7,9 +7,10 @@ pinned superuser password, no PostgreSQL bundle pin (the harness chooses),
 throwaway directories for the warm-up, and a warm-up that fails when it
 downloads nothing. The profile runs at default parallelism; the former
 single-slot group is removed. The test recipe is read from `make --dry-run`;
-the warm-up recipe is executed against a fake `pg_embedded_setup_unpriv`
-placed where the Makefile's `PATH` looks first, so the emptiness guard is
-driven rather than merely matched.
+the warm-up recipe is executed against a fake `pgtestkit` placed where the
+Makefile's `PATH` looks first, so the emptiness guard is driven rather than
+merely matched. The time-zone repair was removed once a fresh `pgtestkit`
+0.9.0 extraction proved to carry both `UTC` and `UCT` as regular files.
 """
 
 from __future__ import annotations
@@ -24,14 +25,20 @@ from ci_workflow_reader import REPO_ROOT
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-FAKE_NAME = "pg_embedded_setup_unpriv"
+FAKE_NAME = "pgtestkit"
 
 
 # Make runs `$(CARGO) nextest --version` while parsing. Under the fake home that
 # would send rustup looking for a toolchain, so an inert command stands in: the
 # recipes under test never invoke Cargo.
 INERT_CARGO = "true"
-AMBIENT = ("PG_PASSWORD", "PG_BINARY_CACHE_DIR", "PG_WARM_DIR", "PG_VERSION_REQ")
+AMBIENT = (
+    "PG_PASSWORD",
+    "PG_BINARY_CACHE_DIR",
+    "PG_WARM_DIR",
+    "PG_VERSION_REQ",
+    "PG_EMBEDDED_WORKER",
+)
 
 
 def _make(
@@ -124,7 +131,7 @@ def test_warm_postgres_uses_throwaway_directories() -> None:
 
 
 class Host(typ.NamedTuple):
-    """A fake home whose Cargo bin directory holds the stand-in downloader."""
+    """A fake home whose Cargo bin directory holds the stand-in tools."""
 
     env: dict[str, str]
     cache: Path
@@ -132,54 +139,69 @@ class Host(typ.NamedTuple):
 
 
 class CacheLayout(typ.NamedTuple):
-    """What the fake downloader leaves in the cache and the install tree.
+    """What the fake setup binary leaves in the cache.
 
     `populates_cache` controls whether anything is downloaded at all.
-    `dangling_utc` leaves a broken `UTC` symlink behind in the cache, the shape
-    a half-run warm-up creates. `installs_runtime_root` controls whether the
-    downloader creates the install tree the recipe scans second; without it the
-    scan meets a path that does not exist. `symlinked_cache_root` points
-    `PG_BINARY_CACHE_DIR` at a symbolic link to the cache, as a deployment that
-    keeps the cache on another volume would.
+    `setup_version` is what `pgtestkit --version` reports. `worker` controls
+    where `pg_worker` sits: beside the setup binary, in the ambient
+    `~/.cargo/bin` that the Makefile puts first on `PATH`, or absent.
     """
 
     populates_cache: bool = True
-    dangling_utc: bool = False
-    installs_runtime_root: bool = True
-    symlinked_cache_root: bool = False
+    setup_version: str = "pgtestkit 0.9.0"
+    worker: typ.Literal["beside", "ambient", "missing"] = "beside"
 
 
 def _host(tmp_path: Path, layout: CacheLayout = CacheLayout()) -> Host:
-    """Build a host whose downloader leaves the cache in `layout`'s shape."""
+    """Build a host whose `pgtestkit` leaves the cache in `layout`'s shape."""
     bin_dir = tmp_path / "home" / ".cargo" / "bin"
     bin_dir.mkdir(parents=True)
     cache = tmp_path / "cache"
     cache.mkdir()
-    scan_root = cache
-    if layout.symlinked_cache_root:
-        scan_root = tmp_path / "cache-link"
-        scan_root.symlink_to(cache, target_is_directory=True)
     seen = tmp_path / "seen.txt"
-    body = f'echo "$PG_RUNTIME_DIR $PG_DATA_DIR" > "{seen}"\n'
+    body = f"""#!/usr/bin/env sh
+if [ "${{1:-}}" = "--version" ]; then
+  echo "{layout.setup_version}"
+  exit 0
+fi
+echo "${{PG_RUNTIME_DIR:-}} ${{PG_DATA_DIR:-}}" > "{seen}"
+"""
     if layout.populates_cache:
         body += f'echo binary > "{cache}/postgres.tar"\n'
-        timezone_dir = cache / "18.6.1" / "share" / "timezone"
-        body += f'mkdir -p "{timezone_dir}"\n'
-        body += f'touch "{timezone_dir / "UCT"}"\n'
-        if layout.dangling_utc:
-            body += f'ln -s nowhere "{timezone_dir / "UTC"}"\n'
-        if layout.installs_runtime_root:
-            body += 'mkdir -p "$PG_RUNTIME_DIR/18.6.1/share/timezone"\n'
-            body += 'touch "$PG_RUNTIME_DIR/18.6.1/share/timezone/UCT"\n'
-    fake = bin_dir / FAKE_NAME
-    fake.write_text(f"#!/usr/bin/env sh\n{body}", encoding="utf-8")
+    if layout.worker == "ambient":
+        setup_dir = tmp_path / "install-bin"
+        setup_dir.mkdir()
+        path = f"{setup_dir}:/usr/bin:/bin"
+        worker_dir = bin_dir
+    else:
+        setup_dir = bin_dir
+        path = f"{bin_dir}:/usr/bin:/bin"
+        worker_dir = bin_dir
+    fake = setup_dir / FAKE_NAME
+    fake.write_text(body, encoding="utf-8")
     fake.chmod(0o755)
-    env = {"HOME": str(tmp_path / "home"), "PG_BINARY_CACHE_DIR": str(scan_root)}
+    if layout.worker != "missing":
+        worker = worker_dir / "pg_worker"
+        worker.write_text("#!/usr/bin/env sh\nexit 0\n", encoding="utf-8")
+        worker.chmod(0o755)
+    env = {
+        "HOME": str(tmp_path / "home"),
+        "PATH": path,
+        "PG_BINARY_CACHE_DIR": str(cache),
+    }
     return Host(env=env, cache=cache, seen=seen)
 
 
+def test_warm_postgres_runs_pgtestkit_without_a_timezone_repair() -> None:
+    """The warm-up invokes `pgtestkit` and the obsolete repair is gone."""
+    recipe = _dry_run("warm-postgres", "PG_WARM_DIR=/scratch/warm")
+    assert "pgtestkit" in recipe, recipe
+    assert "pg_embedded_setup_unpriv" not in recipe, recipe
+    assert "timezone" not in recipe, "the time-zone repair must be gone"
+
+
 def test_warm_postgres_succeeds_when_the_cache_is_filled(tmp_path: Path) -> None:
-    """Warm-up fills the cache, fixes its UTC alias and uses throwaway directories."""
+    """Warm-up succeeds and uses throwaway directories when the cache fills."""
     host = _host(tmp_path)
     result = _make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -187,59 +209,10 @@ def test_warm_postgres_succeeds_when_the_cache_is_filled(tmp_path: Path) -> None
         f"{tmp_path}/warm/install",
         f"{tmp_path}/warm/data",
     ]
-    runtime_install = Path(host.seen.read_text("utf-8").split()[0])
-    utc_aliases = [
-        host.cache / "18.6.1" / "share" / "timezone" / "UTC",
-        runtime_install / "18.6.1" / "share" / "timezone" / "UTC",
-    ]
-    for utc_alias in utc_aliases:
-        assert utc_alias.is_symlink(), f"expected {utc_alias} to be a symlink"
-        assert os.readlink(utc_alias) == "UCT", f"expected {utc_alias} to point to UCT"
-
-
-def test_warm_postgres_replaces_a_dangling_utc_alias(tmp_path: Path) -> None:
-    """A broken alias from an earlier run is replaced, not left dangling.
-
-    `ln -s` fails when the link already exists and `-e` is false for a link
-    whose target is gone, so a recipe that only guards on existence would keep
-    the broken link while still reporting success.
-    """
-    host = _host(tmp_path, CacheLayout(dangling_utc=True))
-    result = _make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
-    assert result.returncode == 0, result.stdout + result.stderr
-    cache_alias = host.cache / "18.6.1" / "share" / "timezone" / "UTC"
-    assert cache_alias.is_symlink(), f"expected {cache_alias} to be a symlink"
-    assert os.readlink(cache_alias) == "UCT", f"expected {cache_alias} to be repaired"
-
-
-def test_warm_postgres_follows_a_symlinked_cache_root(tmp_path: Path) -> None:
-    """A cache reached through a symbolic link is still scanned.
-
-    `find` does not descend into a symbolic link named on its command line
-    unless `-H` is given, so a cache kept behind a link would keep its missing
-    `UTC` alias while the recipe still reported the install tree's success.
-    """
-    host = _host(tmp_path, CacheLayout(symlinked_cache_root=True))
-    result = _make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
-    assert result.returncode == 0, result.stdout + result.stderr
-    cache_alias = host.cache / "18.6.1" / "share" / "timezone" / "UTC"
-    assert cache_alias.is_symlink(), f"expected {cache_alias} to be repaired"
-    assert os.readlink(cache_alias) == "UCT", f"expected {cache_alias} to point to UCT"
-
-
-def test_warm_postgres_fails_when_an_alias_root_is_missing(tmp_path: Path) -> None:
-    """A scan root that does not exist fails the recipe, rather than being skipped.
-
-    The loop visits the cache and the install tree. A downloader that leaves the
-    install tree absent must not turn the second scan's failure into success.
-    """
-    host = _host(tmp_path, CacheLayout(installs_runtime_root=False))
-    result = _make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
-    assert result.returncode != 0, "a missing install root must fail the warm-up"
 
 
 def test_warm_postgres_fails_when_nothing_was_downloaded(tmp_path: Path) -> None:
-    """An empty cache after the downloader ran fails the recipe."""
+    """An empty cache after the setup binary ran fails the recipe."""
     host = _host(tmp_path, CacheLayout(populates_cache=False))
     result = _make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
     assert result.returncode != 0, "an empty cache must fail the warm-up"
@@ -252,3 +225,61 @@ def test_warm_postgres_requires_a_cache_directory(tmp_path: Path) -> None:
     result = _make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=env)
     assert result.returncode != 0, "a missing cache directory must fail"
     assert "PG_BINARY_CACHE_DIR" in result.stderr, result.stderr
+
+
+def test_warm_postgres_fails_when_the_setup_version_drifts(tmp_path: Path) -> None:
+    """A setup binary from another release fails the tool-version check."""
+    host = _host(tmp_path, CacheLayout(setup_version="pgtestkit 0.9.1"))
+    result = _make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
+    assert result.returncode != 0, "version drift must fail the warm-up"
+    assert "version mismatch" in result.stderr, result.stderr
+    assert not host.seen.exists(), "the setup binary must not run after a mismatch"
+
+
+def test_warm_postgres_fails_when_the_worker_is_missing(tmp_path: Path) -> None:
+    """The version check requires an executable `pg_worker` to be present."""
+    host = _host(tmp_path, CacheLayout(worker="missing"))
+    result = _make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
+    assert result.returncode != 0, "a missing worker must fail the warm-up"
+    assert "pg_worker" in result.stderr, result.stderr
+    assert not host.seen.exists(), "the setup binary must not run without a worker"
+
+
+def test_warm_postgres_fails_when_a_stale_worker_shadows_the_matching_one(
+    tmp_path: Path,
+) -> None:
+    """A worker from another directory earlier on PATH is refused.
+
+    The worker has no version query, so the only alignment boundary is the
+    directory the one release archive installed into. An older ambient
+    `pg_worker` ahead on PATH would otherwise run instead of the one beside the
+    verified setup binary.
+    """
+    host = _host(tmp_path, CacheLayout(worker="ambient"))
+    result = _make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
+    assert result.returncode != 0, "a shadowing worker must fail the warm-up"
+    assert "not beside" in result.stderr, result.stderr
+    assert not host.seen.exists(), "the setup binary must not run with a stale worker"
+
+
+def test_warm_postgres_accepts_a_worker_from_the_environment(tmp_path: Path) -> None:
+    """`PG_EMBEDDED_WORKER` satisfies the worker check without `PATH`."""
+    host = _host(tmp_path, CacheLayout(worker="missing"))
+    elsewhere = tmp_path / "worker-bin"
+    elsewhere.mkdir()
+    worker = elsewhere / "pg_worker"
+    worker.write_text("#!/usr/bin/env sh\nexit 0\n", encoding="utf-8")
+    worker.chmod(0o755)
+    env = {**host.env, "PG_EMBEDDED_WORKER": str(worker)}
+    result = _make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_test_postgres_requires_the_pgtestkit_tools(tmp_path: Path) -> None:
+    """`test-postgres` depends on the tool check, so missing tools fail early."""
+    recipe = _dry_run("test-postgres")
+    assert "pgtestkit is missing from Cargo.lock" in recipe, recipe
+    host = _host(tmp_path, CacheLayout(worker="missing"))
+    result = _make("test-postgres", env=host.env)
+    assert result.returncode != 0, "missing worker must fail test-postgres"
+    assert "pg_worker" in result.stderr, result.stderr

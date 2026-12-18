@@ -8,12 +8,7 @@ use std::{
 
 use eyre::eyre;
 use futures_util::FutureExt;
-use pg_embedded_setup_unpriv::{
-    BootstrapResult as PgBootstrapResult,
-    ClusterGuard,
-    ClusterHandle,
-    TestCluster,
-};
+use pgtestkit::{BootstrapResult as PgBootstrapResult, ClusterGuard, ClusterHandle, TestCluster};
 
 use super::common::{
     DatabaseName,
@@ -26,12 +21,18 @@ use super::common::{
 /// How many times a cluster start is attempted when it loses a slot race.
 ///
 /// `pg-embed-setup-unpriv` 0.6.3 swept dead cluster slots before taking the
-/// guard that orders slot claims, and it creates a slot's lock file before
-/// locking it. Two processes bootstrapping at once can therefore have the
+/// guard that orders slot claims, and it created a slot's lock file before
+/// locking it. Two processes bootstrapping at once could therefore have the
 /// second process's just-created lock locked by the first process's sweep,
-/// which then removes the slot as dead. The loser sees
-/// `slot lock ... is already held` and gives up, even though a fresh attempt
+/// which then removed the slot as dead. The loser saw
+/// `slot lock ... is already held` and gave up, even though a fresh attempt
 /// would claim a new, differently named slot.
+///
+/// Upstream 0.7.0 fixed that race by holding `.claim-guard` across the sweep
+/// and slot creation, and `pgtestkit` 0.9.0 retains the fix. The retry is
+/// retained as defence until upstream issue
+/// [#516](https://github.com/leynos/pg-embed-setup-unpriv/issues/516) confirms
+/// the fix with a cross-process test and gives slot contention a typed error.
 const SLOT_CONTENTION_ATTEMPTS: u32 = 8;
 
 /// The increment in the pause before retrying a lost slot race.
@@ -42,7 +43,7 @@ const SLOT_CONTENTION_BACKOFF: Duration = Duration::from_millis(25);
 /// For example, an outer `bootstrap failed` error caused by `disk full`
 /// renders as `bootstrap failed: disk full`.
 ///
-/// `pg_embed_setup_unpriv::BootstrapError` displays only its outermost
+/// `pgtestkit::BootstrapError` displays only its outermost
 /// context, and that crate wraps the underlying `postgresql_embedded` failure
 /// as a source rather than folding it into the message. Formatting with
 /// `Display` alone therefore reports `postgresql_embedded::start() failed` and

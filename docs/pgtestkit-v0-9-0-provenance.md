@@ -1,0 +1,103 @@
+# pgtestkit v0.9.0 documentation provenance
+
+The imported documentation is a generated copy of two guides from the
+`leynos/pg-embed-setup-unpriv` repository at annotated tag `v0.9.0`. The
+repository name is unchanged for this release; `pgtestkit` is the new package
+name. No other ref was used.
+
+| Source                                            | Tag object                                 | Peeled commit                              |
+| ------------------------------------------------- | ------------------------------------------ | ------------------------------------------ |
+| `https://github.com/leynos/pg-embed-setup-unpriv` | `4092e89d3529cdf75c8140f19a6d421fbd01eab0` | `30f421f5ffa9647fd730bff33cf708223d4b7815` |
+
+The tag object `4092e89d3529cdf75c8140f19a6d421fbd01eab0` peels to commit
+[`30f421f5ffa9647fd730bff33cf708223d4b7815`](https://github.com/leynos/pg-embed-setup-unpriv/tree/30f421f5ffa9647fd730bff33cf708223d4b7815).
+The published `pgtestkit` 0.9.0 crate has SHA-256
+`be1bf85a822b7a7798c052977ab1936f4a7c945784401cb2a168e02ef46bd5b0`, matching
+crates.io metadata; its `src/` and `docs/` trees are byte-identical to the
+tagged checkout, and its `.cargo_vcs_info.json` names the same commit.
+
+## Vendoring tool
+
+The guides were generated with
+[`agent-helper-scripts`](https://github.com/leynos/agent-helper-scripts) at
+commit `170c087825e98aae753c671ecee79a262264aa64` using
+`scripts/vendor_tagged_guides_cli.py`:
+
+```sh
+uv run --script /home/leynos/git/agent-helper-scripts/scripts/vendor_tagged_guides_cli.py \
+    --tag v0.9.0 \
+    --repository leynos/pg-embed-setup-unpriv \
+    --source /home/leynos/.cache/pgtestkit-828-upstream/docs \
+    --output docs \
+    --map users-guide.md=pgtestkit-users-guide.md \
+    --map v0-9-0-migration-guide.md=pgtestkit-v0-9-0-migration-guide.md
+```
+
+The upstream checkout was verified independently before the tool ran:
+`git rev-parse HEAD` equalled the peeled commit, the annotated tag resolved to
+the tag object above, and the working tree was clean. Following the tool's
+convention, the tool converts relative links outside protected regions to
+absolute URLs pinned to the `v0.9.0` tag, maps links between the vendored
+guides to local paths, and inserts the provenance note under the first
+level-one heading. The annotated tag resolved to the peeled commit above when
+the import was made; the tag-pinned URLs resolve to that verified commit.
+
+## Imported files
+
+| Upstream path                    | Destination path                           | Upstream SHA-256                                                   | Imported SHA-256                                                   |
+| -------------------------------- | ------------------------------------------ | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `docs/users-guide.md`            | `docs/pgtestkit-users-guide.md`            | `a5543f8b025f232db9b6697a385e7d92483878784feca23d8bc06b0b195fc997` | `57580a5475a6c61dac4a912dfbbb4591cf788e4e6576eed87861be794aac213b` |
+| `docs/v0-9-0-migration-guide.md` | `docs/pgtestkit-v0-9-0-migration-guide.md` | `67f51f03ce150ef3b22db82ea00823b227e023b56bc51baf3c51a6c777764398` | `081f2226e979b9f6de50b7b8630687bba237b9da8291a4edaadeab66a1986384` |
+
+The upstream changelog at the same commit was read for provenance but is not
+imported. Its SHA-256 is
+`35285d38adc31e8da8da541cb85b0572a2a0948c9cc06a8f79349738f1bc8bee`.
+
+The superseded local guides `docs/pg-embed-setup-unpriv-users-guide.md`,
+`docs/pg-embed-setup-unpriv-v0-5-0-migration-guide.md` and
+`docs/pg-embed-setup-unpriv-v0-6-0-migration-guide.md` are retired and removed.
+Completed execplans keep their historical references to those paths; they are
+not updated retroactively. The active repository-owned links live in
+`docs/design.md`, `docs/developers-guide.md` and `docs/users-guide.md` and
+point at the imported pgtestkit guides.
+
+## Relative-link mapping
+
+Links between the two imported guides were rewritten to local filenames:
+
+| Upstream target                  | Local guide                                                   |
+| -------------------------------- | ------------------------------------------------------------- |
+| `docs/users-guide.md`            | [pgtestkit users' guide](pgtestkit-users-guide.md)            |
+| `docs/v0-9-0-migration-guide.md` | [v0.9.0 migration guide](pgtestkit-v0-9-0-migration-guide.md) |
+
+All other relative targets are tag-pinned by the vendoring tool and use this
+URL base:
+
+```text
+https://github.com/leynos/pg-embed-setup-unpriv/blob/v0.9.0/
+```
+
+The `v0.9.0` annotated tag resolved to commit
+`30f421f5ffa9647fd730bff33cf708223d4b7815` at import time. Links written by
+hand in this repository (for example to the upstream v0.8.0 migration guide)
+use the full commit SHA so they stay pinned to the verified source.
+
+The upstream targets that are not imported include:
+
+- `docs/cache.md`
+- `docs/extensions.md`
+- `docs/ortho-config-docs.md`
+- `docs/ortho-config-v0-12-0-migration-guide.md`
+- `docs/v0-8-0-migration-guide.md`
+
+## Version boundary and history
+
+The imported guide and migration guide describe the published `pgtestkit` 0.9.0
+release. The v0.9.0 guide covers the changes from v0.8.0 only; the move from
+mxd's 0.7.0 baseline also crosses the upstream
+[v0.8.0 migration guide](https://github.com/leynos/pg-embed-setup-unpriv/blob/30f421f5ffa9647fd730bff33cf708223d4b7815/docs/v0-8-0-migration-guide.md),
+whose new `runtime_preflight` field needs no source change in mxd because it
+does not construct `TestBootstrapSettings` literals. The Linux
+runtime-compatibility preflight that arrived in 0.8.0 still runs on the normal
+bootstrap path, so an incompatible host fails the PostgreSQL test bootstrap;
+the imported guide lists the supported host images and runtime packages.
