@@ -353,7 +353,7 @@ the incomplete entry or tree and re-run the warm-up. The upstream guide's
 manual removal advice, and the need to replace a direct installation tree that
 still contains `bin/`, remain relevant for entries the script rejects.
 
-`tests/workflow_contracts/test_postgres_make_targets.py` drives the warm-up
+`tests/workflow_contracts/test_pgtestkit_warm_cache.py` drives the warm-up
 against a stand-in `pgtestkit` binary placed where the Makefile's `PATH` looks
 first. It asserts the throwaway `PG_RUNTIME_DIR` and `PG_DATA_DIR`, success
 when the cache is valid, repair of missing, dangling and symlink-root `UTC`
@@ -381,11 +381,11 @@ the tests will not read. The jobs it covers are the two coverage jobs,
 `tests/workflow_contracts/test_postgres_make_targets.py` holds the local twins
 of those steps. It reads the `test-postgres` recipe from `make --dry-run` and
 asserts the `postgres` profile and the default and overridden `PG_PASSWORD`,
-and that neither `test-postgres` nor `warm-postgres` sets `PG_VERSION_REQ`. It
-runs `make warm-postgres` against a stand-in `pgtestkit` under a fake home and
-asserts the throwaway directories, cache validation and legacy alias repair,
-and actionable failure for the incomplete-cache, missing-root, empty-cache and
-missing-variable cases.
+and that neither `test-postgres` nor `warm-postgres` sets `PG_VERSION_REQ`.
+`tests/workflow_contracts/test_pgtestkit_warm_cache.py` and the shared
+`tests/workflow_contracts/pgtestkit_make_support.py` cover the warm-up's
+stand-in `pgtestkit`, cache validation, legacy alias repair, and the
+incomplete-cache, missing-root, empty-cache and missing-variable cases.
 
 ## PostgreSQL migration strategy (v0.9.0)
 
@@ -415,8 +415,11 @@ images and runtime packages.
   removed, so a PostgreSQL test either runs against the cluster it started or
   fails.
 - Use template-based provisioning (`postgres_db_fast`) with a process-shared
-  `ClusterHandle` and `CREATE DATABASE ... TEMPLATE` clones so migration
-  amortization remains effective under v0.5.0 cleanup defaults.
+  `ClusterHandle` and `CREATE DATABASE ... TEMPLATE` clones to amortize
+  database preparation under v0.5.0 cleanup defaults. The template is prepared
+  once by `reset_postgres_db` and holds an empty `public` schema; it applies no
+  migrations, and the embedded Diesel migration metadata supplies only the
+  template's cache-key name.
 - Use send-safe split lifecycle APIs (`TestCluster::new_split()` and
   `TestCluster::start_async_split()`) or
   `pgtestkit::fixtures::shared_cluster_handle()` when shared fixtures must

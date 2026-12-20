@@ -114,12 +114,14 @@ pub(super) fn generate_db_name(prefix: &str) -> Result<DatabaseName, DatabaseNam
     DatabaseName::new(name)
 }
 
-/// Generates a stable template name from the embedded PostgreSQL migrations.
+/// Generates a stable template cache-key name from the embedded migrations.
 ///
 /// The latest migration version and the migration count identify the embedded
-/// schema state without reading the working directory or depending on
+/// migration set without reading the working directory or depending on
 /// `pgtestkit`'s hidden test-support module. The name changes when a migration
-/// is added or removed, forcing template recreation.
+/// is added or removed, forcing template recreation; the template's contents
+/// come from the setup callback, and mxd resets it to an empty `public`
+/// schema without applying migrations.
 ///
 /// # Errors
 ///

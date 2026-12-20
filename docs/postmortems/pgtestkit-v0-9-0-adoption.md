@@ -345,18 +345,20 @@ CI timings are from GitHub Actions step timestamps on shared GitHub-hosted
 runners and are not a controlled comparison: build and Cargo cache state vary
 between runs, and the PostgreSQL coverage step includes other work.
 
-| Workload                                                 | Before (baseline)                                          | After                                                                                               |
-| -------------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| CI `Install pg-embed-setup-unpriv` / `Install pgtestkit` | 1 s (`main` run 49936266038), 3 s (PR run 49929780939)     | 4 s (`ci.yml` run 50373215444 at `c4daf8b`), cache hit 0 s (run 50380687386 at `59e6730`)           |
-| CI `Download the embedded PostgreSQL binaries`           | 17 s (`main` run 49936266038), 28 s (PR run 49929780939)   | 21 s (`c4daf8b`), 20 s (`59e6730`)                                                                  |
-| CI `Generate coverage for Postgres`                      | 115 s (`main` run 49936266038), 192 s (PR run 49929780939) | 252 s (`c4daf8b`, 709 tests run, 709 passed, 1 skipped), 142 s (`59e6730`, same 709/709, 1 skipped) |
-| Local `make test-postgres`                               | see full PostgreSQL suite results above                    | see full PostgreSQL suite results above                                                             |
+| Workload                                                 | Before (baseline)                                          | After                                                                                                                                      |
+| -------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| CI `Install pg-embed-setup-unpriv` / `Install pgtestkit` | 1 s (`main` run 49936266038), 3 s (PR run 49929780939)     | 4 s (`ci.yml` run 50373215444 at `c4daf8b`), cache hit 0 s (run 50380687386 at `59e6730`, run 50581799985 at `df6cf99`)                    |
+| CI `Download the embedded PostgreSQL binaries`           | 17 s (`main` run 49936266038), 28 s (PR run 49929780939)   | 21 s (`c4daf8b`), 20 s (`59e6730`, `df6cf99`)                                                                                              |
+| CI `Generate coverage for Postgres`                      | 115 s (`main` run 49936266038), 192 s (PR run 49929780939) | 252 s (`c4daf8b`, 709 tests run, 709 passed, 1 skipped), 142 s (`59e6730`, same 709/709, 1 skipped), 164 s (`df6cf99`, 710/710, 1 skipped) |
+| Local `make test-postgres`                               | see full PostgreSQL suite results above                    | see full PostgreSQL suite results above                                                                                                    |
 
-The two after runs at different heads show the step duration tracking runner
+The after runs at different heads show the step duration tracking runner
 conditions rather than a fixed regression: the same 709-test PostgreSQL
-coverage lane took 252 s and then 142 s. The job logs list the PostgreSQL test
-names (`admin_postgres`, `postgres_harness_isolation`,
-`postgres_force_drop_cleanup`) as passed, so the tests actually ran in CI.
+coverage lane took 252 s and then 142 s, and the 710-test lane at `df6cf99`
+took 164 s. The job logs list the PostgreSQL test names (`admin_postgres`,
+`postgres_harness_isolation`, `postgres_force_drop_cleanup`) as passed,
+including `template_database_name_tracks_embedded_migrations` at `df6cf99`, so
+the tests actually ran in CI.
 
 The local `make warm-postgres` runs used the installed `pgtestkit` 0.9.0 setup
 binary and, after the tool check was tightened, the matching `pg_worker` named
@@ -675,12 +677,13 @@ repairs, excluding generated vendored guides, the lockfile, and
 historical/planning docs:
 
 - Rust production harness code changed in `test-util/Cargo.toml` (+2/-2) and
-  four files under `test-util/src/postgres/`: `common.rs` (+27/-8, public
-  Diesel migration metadata template key), `embedded.rs` (+14/-13, import
-  rename and comment updates), `mod.rs` (+4/-4, doc comment), and `shared.rs`
+  four files under `test-util/src/postgres/`: `common.rs` (+29/-8, public
+  Diesel migration metadata template key and cache-key docs), `embedded.rs`
+  (+22/-18, import rename, template documentation corrections, and template
+  setup error message), `mod.rs` (+4/-4, doc comment), and `shared.rs`
   (+10/-14, removed two wrapper calls and the guard wrapper, changed the
-  fixture import). Net production harness delta is +57/-41 (net +16) across the
-  manifest and four files (+55/-39 in the Rust source alone); the
+  fixture import). Net production harness delta is +67/-46 (net +21) across the
+  manifest and four files (+65/-44 in the Rust source alone); the
   `ensure_worker_env` call, `with_worker_guard` wrapper and hidden
   `hash_directory` import are gone.
 - `Cargo.lock` removed 153 lines and added 13, and its package count fell from
@@ -699,11 +702,15 @@ historical/planning docs:
   `pg-embed-setup-unpriv@0.7.0` to `pgtestkit@0.9.0` (+7/-6 in `ci.yml` and
   +7/-6 in `coverage-main.yml`); no new steps were added, because one archive
   supplies the worker.
-- Tests and contracts: `test_embedded_postgres.py` (+84/-35) and
-  `test_postgres_make_targets.py` (+235/-89) were updated to the new name and
-  now assert the worker requirement, version drift, removal of the old package,
-  and the legacy cache repair/failure cases. Net contract-test delta is
-  +319/-124. `tests/postgres_harness_isolation.rs` (+39/-6) adds a template-key
+- Tests and contracts: `test_embedded_postgres.py` (+84/-35) and the local
+  PostgreSQL recipe/cache contracts were updated to the new name and now assert
+  the worker requirement, version drift, removal of the old package, and the
+  legacy cache repair/failure cases. To keep every source file under 400 lines,
+  the local contracts are split across `test_postgres_make_targets.py`
+  (+12/-215, recipe assertions), `test_pgtestkit_warm_cache.py` (178 new lines,
+  warm-up/cache/worker assertions) and `pgtestkit_make_support.py` (188 new
+  lines, shared probes and fake-host builders). Net contract-test delta is
+  +462/-250. `tests/postgres_harness_isolation.rs` (+40/-6) adds a template-key
   integration test against a real shared cluster. `src/server/cli_tests.rs`
   (+10/-1) and `src/server/cli_tests/disabled_formats.rs` (+2/-1) exclude the
   disabled-format contract module from postgres test builds, and
@@ -742,6 +749,21 @@ historical/planning docs:
   manifest warning from `test-util/Cargo.toml`); `make test-doc` passed all 7
   documentation suites. Durations include heavy shared compile-admission waits
   (lint 96 min, typecheck 38 min) and are not attributable to the change.
+- Second-assessment repair gate run (2026-12-20, on top of `df6cf99`;
+  sequential, logs `/tmp/gate2-*.out`): `make check-fmt` passed;
+  `make markdownlint` 0 issues (85 files); `make nixie` all diagrams valid;
+  `make spelling` passed; `make test-workflow-contracts` 301 passed;
+  `make check-locked` passed; `make typecheck` passed all three feature sets;
+  `make lint` passed (interrogate 100% over 548 definitions, Clippy and
+  Whitaker for all three feature sets); `make test-postgres` 546/546 passed, 0
+  skipped in 23.6 s nextest time; `make test-sqlite` 633/633 in 7.3 s;
+  `make test-wireframe-only` 606/606 in 7.0 s; `make test-rstest-bdd-ui` 3/3 in
+  61.8 s nextest time (worktree-default `target/`); `make test-verification` 69
+  passed and 1 pre-existing skip; `make test-fuzz-harness` 8/8;
+  `make test-concurrency` 7/7 plus 7 doctests; `make test-members` 28/28;
+  `make test-doc` passed all 7 documentation suites. The combined run of the
+  eight Rust test targets plus `make fetch` took 1,952 s including shared
+  compile-admission waiting; the UI target took 145 s.
 - `make test-postgres` with the matching `pgtestkit`/`pg_worker` pair and the
   populated cache passed 545 tests in 18.8 s of nextest test time (23 s for the
   warm invocation) and reran twice with the same result (before the
@@ -754,13 +776,15 @@ historical/planning docs:
   throwaway HOME and a fresh `PG_BINARY_CACHE_DIR` resolved that pair (not the
   user's `~/.cargo/bin`), filled the 119 MB cache, and passed
   `scripts/verify-pgtestkit-cache.sh`.
-- Cache-regression verification: 21 tests in
-  `tests/workflow_contracts/test_postgres_make_targets.py` passed, covering
-  missing, dangling and symlink-root `UTC` alias repair from `UCT`, actionable
-  failure for an unrepairable entry with `share/timezone/UTC` and `rm -rf`,
-  missing install root, empty and lock-only caches, setup-version drift,
-  missing worker, a shadowing ambient worker, and an out-of-tree
-  `PG_EMBEDDED_WORKER`.
+- Cache-regression verification: the 21 local PostgreSQL contract tests across
+  `tests/workflow_contracts/test_postgres_make_targets.py` and
+  `tests/workflow_contracts/test_pgtestkit_warm_cache.py` passed, covering
+  recipe settings, missing, dangling and symlink-root `UTC` alias repair from
+  `UCT`, actionable failure for an unrepairable entry with `share/timezone/UTC`
+  and `rm -rf`, missing install root, empty and lock-only caches, setup-version
+  drift, missing worker, a shadowing ambient worker, and an out-of-tree
+  `PG_EMBEDDED_WORKER`. The full `make test-workflow-contracts` suite reported
+  301 passed.
 - Worker-check verification: `make check-pgtestkit-tools` accepts only an
   executable `pg_worker` in the canonical directory of the verified `pgtestkit`;
   `PG_EMBEDDED_WORKER` may name that sibling but cannot select an outside
@@ -794,6 +818,18 @@ historical/planning docs:
   the PostgreSQL tests actually ran. All other pull-request checks passed as
   well (CodeQL, docs-tooling, Kani, TLC, Loom, Release Dry Run, build-test
   lanes, and CodeScene Code Health Review with 6 quality gates passed).
+- Hosted pull-request CI in `CI` run 50581799985 at `df6cf99` passed all 7 jobs:
+  the `coverage` job (156076390552) ran `Install pgtestkit` in 0 s (cached),
+  `Download the embedded PostgreSQL binaries` in 20 s, and
+  `Generate coverage for Postgres` in 164 s with the nextest summary reporting
+  710 tests run, 710 passed, 1 skipped (62.0 s nextest time); its log shows
+  `postgres_harness_isolation` tests (`cluster_accepts_the_utc_time_zone`,
+  `template_database_name_tracks_embedded_migrations`,
+  `concurrent_test_databases_are_isolated`) passing. The SQLite coverage step
+  reported 786 tests run, 786 passed, 1 skipped. The other pull-request
+  workflows at that head (CodeQL analyses, TLA+ Verification, Loom check,
+  Proofs, CodeScene Code Health Review) passed; the Release Dry Run's
+  `build-linux` jobs were still queued and are not required checks.
 - In that gate series the first `make test-postgres` run failed one of 545
   tests: `wireframe_xor_compat_xor_encoded_news_article_body_is_accepted`
   reported `failed to start wireframe test server` at
@@ -855,7 +891,9 @@ The code change itself is small; the effort was concentrated in three areas:
   `PG_EMBEDDED_WORKER` unable to bypass the location check) because upstream
   provides no worker version query (#522). The check runs for the Make targets
   that depend on it; a raw `cargo nextest` invocation outside those targets is
-  not gated. This indirect-provenance limitation is explicitly accepted.
+  not gated. The issue's literal requirement to check every worker's version is
+  therefore not satisfied directly; this indirect-provenance exception is
+  explicitly accepted.
 - The hidden `test_support::hash_directory` dependency is removed: mxd derives
   the template key from public Diesel migration metadata. The upstream guide
   still points adopters to the hidden path (#525).

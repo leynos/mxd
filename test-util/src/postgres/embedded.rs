@@ -216,12 +216,14 @@ impl StdError for EmbeddedPgError {
 /// Starts an embedded `PostgreSQL` cluster with optional template support.
 ///
 /// When `use_template` is true:
-/// - First test creates a template database from the reset schema setup
-/// - Subsequent tests clone from template (10-50ms vs 2-10s)
-/// - Template name tracks the embedded Diesel migration set via [`migration_template_name`]
+/// - The first database is prepared once by `setup` in the shared cluster
+/// - Subsequent tests clone from that template (10-50ms vs 2-10s)
+/// - The template name is a cache key derived from the embedded Diesel migration set via
+///   [`migration_template_name`]; `setup` decides the template's contents and mxd's reset setup
+///   applies no migrations
 ///
 /// When `use_template` is false:
-/// - Each test gets a fresh database with migrations
+/// - Each test gets a fresh database prepared by `setup`
 /// - Traditional approach, slower but fully isolated
 pub(crate) fn start_embedded_postgres_with_strategy<F>(
     setup: F,
@@ -237,10 +239,11 @@ where
     }
 }
 
-/// Clone a test database from the migrated template in the shared cluster.
+/// Clone a test database from the prepared template in the shared cluster.
 ///
 /// Template-based creation uses per-template locking in the shared handle, so
-/// migration setup runs only once per process.
+/// `setup` runs only once per process. mxd passes `reset_postgres_db`, so the
+/// template holds an empty `public` schema rather than a migrated one.
 fn start_from_template<F>(setup: F) -> Result<EmbeddedPg, EmbeddedPgError>
 where
     F: FnOnce(&DatabaseUrl) -> Result<(), Box<dyn StdError + Send + Sync>>,
@@ -257,7 +260,7 @@ where
             |template_db| -> PgBootstrapResult<()> {
                 let template_url = DatabaseUrl::parse(&connection.database_url(template_db))
                     .map_err(|e| eyre!("failed to parse template URL: {e}"))?;
-                setup(&template_url).map_err(|e| eyre!("migration failed: {e}"))?;
+                setup(&template_url).map_err(|e| eyre!("template setup failed: {e}"))?;
                 Ok(())
             },
         )

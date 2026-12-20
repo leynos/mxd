@@ -11,7 +11,7 @@
 //!   ZONE 'UTC'` before it returns a connection, so a bundle with incomplete time-zone data fails
 //!   every database test at the first connection rather than in an assertion; and
 //! - the shared template database must be named from the embedded Diesel migration metadata, so a
-//!   change in the migration set forces template recreation instead of reusing a stale schema.
+//!   change in the migration set forces template recreation instead of reusing a stale template.
 
 #[cfg(feature = "postgres")]
 use anyhow::{Context, Result};
