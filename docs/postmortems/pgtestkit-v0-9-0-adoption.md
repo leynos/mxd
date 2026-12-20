@@ -345,20 +345,21 @@ CI timings are from GitHub Actions step timestamps on shared GitHub-hosted
 runners and are not a controlled comparison: build and Cargo cache state vary
 between runs, and the PostgreSQL coverage step includes other work.
 
-| Workload                                                 | Before (baseline)                                          | After                                                                                                                                      |
-| -------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| CI `Install pg-embed-setup-unpriv` / `Install pgtestkit` | 1 s (`main` run 49936266038), 3 s (PR run 49929780939)     | 4 s (`ci.yml` run 50373215444 at `c4daf8b`), cache hit 0 s (run 50380687386 at `59e6730`, run 50581799985 at `df6cf99`)                    |
-| CI `Download the embedded PostgreSQL binaries`           | 17 s (`main` run 49936266038), 28 s (PR run 49929780939)   | 21 s (`c4daf8b`), 20 s (`59e6730`, `df6cf99`)                                                                                              |
-| CI `Generate coverage for Postgres`                      | 115 s (`main` run 49936266038), 192 s (PR run 49929780939) | 252 s (`c4daf8b`, 709 tests run, 709 passed, 1 skipped), 142 s (`59e6730`, same 709/709, 1 skipped), 164 s (`df6cf99`, 710/710, 1 skipped) |
-| Local `make test-postgres`                               | see full PostgreSQL suite results above                    | see full PostgreSQL suite results above                                                                                                    |
+| Workload                                                 | Before (baseline)                                          | After                                                                                                                                                                             |
+| -------------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI `Install pg-embed-setup-unpriv` / `Install pgtestkit` | 1 s (`main` run 49936266038), 3 s (PR run 49929780939)     | 4 s (`ci.yml` run 50373215444 at `c4daf8b`), cache hit 0 s (run 50380687386 at `59e6730`, run 50581799985 at `df6cf99`, run 50586711611 at `90f5c43`)                             |
+| CI `Download the embedded PostgreSQL binaries`           | 17 s (`main` run 49936266038), 28 s (PR run 49929780939)   | 21 s (`c4daf8b`), 20 s (`59e6730`, `df6cf99`), 18 s (`90f5c43`)                                                                                                                   |
+| CI `Generate coverage for Postgres`                      | 115 s (`main` run 49936266038), 192 s (PR run 49929780939) | 252 s (`c4daf8b`, 709 tests run, 709 passed, 1 skipped), 142 s (`59e6730`, same 709/709, 1 skipped), 164 s (`df6cf99`, 710/710, 1 skipped), 157 s (`90f5c43`, 710/710, 1 skipped) |
+| Local `make test-postgres`                               | see full PostgreSQL suite results above                    | see full PostgreSQL suite results above                                                                                                                                           |
 
 The after runs at different heads show the step duration tracking runner
 conditions rather than a fixed regression: the same 709-test PostgreSQL
-coverage lane took 252 s and then 142 s, and the 710-test lane at `df6cf99`
-took 164 s. The job logs list the PostgreSQL test names (`admin_postgres`,
-`postgres_harness_isolation`, `postgres_force_drop_cleanup`) as passed,
-including `template_database_name_tracks_embedded_migrations` at `df6cf99`, so
-the tests actually ran in CI.
+coverage lane took 252 s and then 142 s, and the 710-test lane took 164 s at
+`df6cf99` and 157 s at `90f5c43` (65.9 s nextest time). The job logs list the
+PostgreSQL test names (`admin_postgres`, `postgres_harness_isolation`,
+`postgres_force_drop_cleanup`) as passed, including
+`template_database_name_tracks_embedded_migrations` at both heads, so the tests
+actually ran in CI.
 
 The local `make warm-postgres` runs used the installed `pgtestkit` 0.9.0 setup
 binary and, after the tool check was tightened, the matching `pg_worker` named
@@ -672,9 +673,10 @@ beyond comments.
 
 ### Harness code and dependency delta
 
-Measured for the branch diff against merge base `169c02f` after the assessment
-repairs, excluding generated vendored guides, the lockfile, and
-historical/planning docs:
+Measured for the branch diff against its original branch start `169c02f` after
+the assessment repairs, excluding generated vendored guides, the lockfile, and
+historical/planning docs. After the rebase onto `3657c9d`, the per-file deltas
+listed here are unchanged for every in-scope file:
 
 - Rust production harness code changed in `test-util/Cargo.toml` (+2/-2) and
   four files under `test-util/src/postgres/`: `common.rs` (+29/-8, public
@@ -764,6 +766,36 @@ historical/planning docs:
   `make test-doc` passed all 7 documentation suites. The combined run of the
   eight Rust test targets plus `make fetch` took 1,952 s including shared
   compile-admission waiting; the UI target took 145 s.
+- Third-assessment outcome and rebase (2026-12-20, assessed head `90f5c43`):
+  the original-issue assessment accepted the adoption with only the recorded
+  worker-version exception and no other in-scope correctness defect. The
+  ExecPlan assessment's remaining item was
+  `tests/dependabot_policy/test_dependabot_policy.py` appearing modified and
+  over 400 lines in the pull-request diff. That file was untouched by this
+  work; the branch had been cut from `169c02f` and its diff against live `main`
+  (`3657c9d`, which contains `#829`'s edit to the file) reverted `#829`. The
+  branch was rebased cleanly onto `3657c9d` (initial rebased head `040d19d`,
+  followed by the documentation commit); the file is identical to `main` at 495
+  lines and is not in the pull-request diff.
+- Rebased-tree local gate run (2026-12-20, sequential, logs `/tmp/gate3-*.out`):
+  `make check-fmt` passed (4 s); `make markdownlint` 0 issues in 85 files (12
+  s); `make nixie` all diagrams valid (2 s); `make spelling` passed (9 s);
+  `make test-workflow-contracts` 301 passed (10 s); `make check-locked` passed
+  (1 s); `make typecheck` passed all three feature sets (9 s); `make lint`
+  passed (249 s; interrogate 100% over 548 definitions, Clippy and Whitaker for
+  all three feature sets); `make test-postgres` 546/546 in 21.3 s nextest time;
+  `make test-sqlite` 633/633 in 7.5 s; `make test-wireframe-only` 606/606 in
+  7.4 s; `make test-verification` 69 passed and 1 pre-existing skip;
+  `make test-fuzz-harness` 8/8; `make test-concurrency` 7/7 plus 7 doctests;
+  `make test-members` 28/28; `make test-doc` passed all 7 documentation suites
+  (18 doctests, 11 ignored); `make test-rstest-bdd-ui` 3/3 in 61 s
+  (worktree-default `target/`). The eight Rust test targets plus `make fetch`
+  took 327 s; the full gate series took 684 s.
+- Hosted pull-request CI in `CI` run 50586711611 at `90f5c43` passed all jobs:
+  `Install pgtestkit` 0 s (cached), `Download the embedded PostgreSQL binaries`
+  18 s, and `Generate coverage for Postgres` 157 s (65.9 s nextest time), with
+  the nextest summary reporting 710 tests run, 710 passed, 1 skipped and the
+  isolation, UTC and template-key tests passing in the log.
 - `make test-postgres` with the matching `pgtestkit`/`pg_worker` pair and the
   populated cache passed 545 tests in 18.8 s of nextest test time (23 s for the
   warm invocation) and reran twice with the same result (before the

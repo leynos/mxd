@@ -246,6 +246,11 @@ Success is observable when:
   and correct the template documentation to state that `new_from_template`
   clones a reset, empty `public` schema with no migrations applied and that
   migration metadata only keys the template name.
+- [x] (2026-12-20) Address the third CodeRabbit assessments (on `90f5c43`):
+  rebase the branch onto `main` `3657c9d` so the stale-base modification to
+  `tests/dependabot_policy/test_dependabot_policy.py` is no longer in the
+  pull-request diff. The original-issue assessment accepted the adoption with
+  the recorded worker-version exception and found no other in-scope defect.
 - [ ] Run full gates, CodeRabbit review, draft PR and merge.
 
 ## Outcomes & Retrospective
@@ -530,20 +535,55 @@ unverified, and the fresh-cluster UTC timing difference is not attributed
 because host load varied and the in-process versus subprocess worker execution
 mode is a hypothesis.
 
-Final local gate run on this tree (2026-12-20, sequential, logs
-`/tmp/gate2-*.out`): `make check-fmt` passed; `make markdownlint` 0 issues in
-85 files; `make nixie` all diagrams valid; `make spelling` passed;
-`make test-workflow-contracts` 301 passed; `make check-locked` passed;
-`make typecheck` passed all three feature sets; `make lint` passed (interrogate
-100% over 548 definitions, Clippy and Whitaker for all three feature sets);
-`make test-postgres` passed 546/546 in 23.6 s nextest time; `make test-sqlite`
-633/633 in 7.3 s; `make test-wireframe-only` 606/606 in 7.0 s;
-`make test-rstest-bdd-ui` 3/3 in 61.8 s nextest time (worktree-default
-`target/`); `make test-verification` 69 passed with 1 pre-existing skip;
+Final local gate run on the pre-rebase tree (2026-12-20, head `90f5c43`,
+sequential, logs `/tmp/gate2-*.out`): `make check-fmt` passed;
+`make markdownlint` 0 issues in 85 files; `make nixie` all diagrams valid;
+`make spelling` passed; `make test-workflow-contracts` 301 passed;
+`make check-locked` passed; `make typecheck` passed all three feature sets;
+`make lint` passed (interrogate 100% over 548 definitions, Clippy and Whitaker
+for all three feature sets); `make test-postgres` passed 546/546 in 23.6 s
+nextest time; `make test-sqlite` 633/633 in 7.3 s; `make test-wireframe-only`
+606/606 in 7.0 s; `make test-rstest-bdd-ui` 3/3 in 61.8 s nextest time
+(worktree-default `target/`); `make test-verification` 69 passed with 1
+pre-existing skip; `make test-fuzz-harness` 8/8; `make test-concurrency` 7/7
+plus 7 doctests; `make test-members` 28/28; `make test-doc` passed all 7
+documentation suites. The combined run of the eight Rust test targets plus
+`make fetch` took 1,952 s including shared compile-admission waiting; the UI
+target took 145 s.
+
+### Third assessment repair outcomes (rebase onto `3657c9d`, 2026-12-20)
+
+The third CodeRabbit assessments (`pr831-execplan-20261220-90f5c43` and
+`pr831-original-issue-20261220-90f5c43`) were requested at head `90f5c43`. The
+original-issue assessment found the adoption substantially implemented, with
+only the previously accepted worker-version exception, and no other in-scope
+correctness defect. The ExecPlan assessment kept one plan constraint:
+`tests/dependabot_policy/test_dependabot_policy.py` was modified by the
+pull-request diff and exceeded 400 lines.
+
+The file was not changed by this work. The branch had been cut from `169c02f`,
+while the pull-request base had advanced to `3657c9d`, where `#829` changed
+that pre-existing 495-line file. The branch diff against the live base
+therefore showed a reversal of `#829` and kept the file over the line limit.
+The branch was rebased cleanly onto `3657c9d` (14 commits replayed; initial
+rebased head `040d19d`, followed by this documentation commit). The file is now
+identical to `main` at 495 lines and is absent from the pull-request diff. All
+in-scope file deltas and the harness behaviour are unchanged.
+
+Rebased-tree local gate rerun (2026-12-20, sequential, logs `/tmp/gate3-*.out`):
+`make check-fmt` passed (4 s); `make markdownlint` 0 issues in 85 files (12 s);
+`make nixie` all diagrams valid (2 s); `make spelling` passed (9 s);
+`make test-workflow-contracts` 301 passed (10 s); `make check-locked` passed (1
+s); `make typecheck` passed all three feature sets (9 s); `make lint` passed
+(249 s; interrogate 100% over 548 definitions, Clippy and Whitaker for all
+three feature sets); `make test-postgres` passed 546/546 in 21.3 s nextest time;
+`make test-sqlite` 633/633 in 7.5 s; `make test-wireframe-only` 606/606 in 7.4
+s; `make test-verification` 69 passed with 1 pre-existing skip;
 `make test-fuzz-harness` 8/8; `make test-concurrency` 7/7 plus 7 doctests;
-`make test-members` 28/28; `make test-doc` passed all 7 documentation suites.
-The combined run of the eight Rust test targets plus `make fetch` took 1,952 s
-including shared compile-admission waiting; the UI target took 145 s.
+`make test-members` 28/28; `make test-doc` passed all 7 documentation suites
+(18 doctests, 11 ignored); `make test-rstest-bdd-ui` 3/3 in 61 s
+(worktree-default `target/`). The eight Rust test targets plus `make fetch`
+took 327 s; the full gate series took 684 s.
 
 ## Context and orientation
 
@@ -815,3 +855,9 @@ Revision 4, 2026-12-20, after the second CodeRabbit assessments: split the
 workflow contract tests to keep every source file under 400 lines and corrected
 the template documentation so it no longer calls the template migrated or
 migrated schema-bearing.
+
+Revision 5, 2026-12-20, after the third CodeRabbit assessments: rebased onto
+`main` `3657c9d` so the pre-existing
+`tests/dependabot_policy/test_dependabot_policy.py` modification left by the
+stale branch base is no longer in the pull-request diff, and recorded the
+original-issue assessment outcome and the rebased-tree gate rerun.
