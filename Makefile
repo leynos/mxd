@@ -113,6 +113,10 @@ PG_PASSWORD ?= mxd-embedded-test
 # The locked pgtestkit version, read from Cargo.lock without invoking Cargo so
 # the tool check works in the fake-host contract tests too.
 PGTESTKIT_VERSION := $(shell awk '$$0 == "name = \"pgtestkit\"" { found = 1; next } found && /^version = / { gsub(/"/, "", $$3); print $$3; exit }' Cargo.lock)
+# SHA-256 digests of the official pgtestkit release binaries, shared with the
+# runtime worker check in test-util. Contract tests override this path with a
+# manifest matching their fake binaries.
+PGTESTKIT_RELEASE_CHECKSUMS ?= $(CURDIR)/test-util/src/postgres/pgtestkit-release-checksums.txt
 
 all: check-fmt typecheck lint test spelling
 
@@ -324,41 +328,10 @@ test: fetch test-postgres test-sqlite test-wireframe-only test-rstest-bdd-ui tes
 # See "Embedded PostgreSQL in tests" in the developers' guide.
 test-postgres: check-pgtestkit-tools ## Run tests with the postgres backend
 	NEXTEST_PROFILE=postgres PG_PASSWORD="$(PG_PASSWORD)" $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) $(TEST_POSTGRES_FEATURES)
+	$(GATE_RUSTFLAGS) $(CARGO) test --offline --locked -p test-util --lib --no-default-features --features postgres postgres::worker
 
-check-pgtestkit-tools: ## Verify pgtestkit and pg_worker match Cargo.lock
-	@expected="$(PGTESTKIT_VERSION)"; \
-	if [ -z "$$expected" ]; then \
-		echo "pgtestkit is missing from Cargo.lock" >&2; \
-		exit 1; \
-	fi; \
-	setup="$$(command -v pgtestkit 2>/dev/null || true)"; \
-	if [ -z "$$setup" ]; then \
-		echo "pgtestkit not found; run: cargo binstall pgtestkit@$$expected" >&2; \
-		exit 1; \
-	fi; \
-	actual="$$("$$setup" --version 2>/dev/null || true)"; \
-	if [ "$$actual" != "pgtestkit $$expected" ]; then \
-		echo "pgtestkit version mismatch: Cargo.lock requires pgtestkit $$expected, found '$$actual'; run: cargo binstall pgtestkit@$$expected" >&2; \
-		exit 1; \
-	fi; \
-	worker="$${PG_EMBEDDED_WORKER:-}"; \
-	if [ -z "$$worker" ]; then \
-		worker="$$(command -v pg_worker 2>/dev/null || true)"; \
-		if [ -z "$$worker" ]; then \
-			echo "pg_worker not found; run: cargo binstall pgtestkit@$$expected" >&2; \
-			exit 1; \
-		fi; \
-	fi; \
-	worker_dir="$$(cd "$$(dirname "$$worker")" 2>/dev/null && pwd -P || true)"; \
-	setup_dir="$$(cd "$$(dirname "$$setup")" 2>/dev/null && pwd -P || true)"; \
-	if [ "$$worker_dir" != "$$setup_dir" ] || [ "$$(basename "$$worker")" != "pg_worker" ]; then \
-		echo "pg_worker resolves to $$worker, not beside $$setup; install both from one release with: cargo binstall pgtestkit@$$expected (PG_EMBEDDED_WORKER must name the sibling worker)" >&2; \
-		exit 1; \
-	fi; \
-	if [ ! -x "$$worker" ]; then \
-		echo "pg_worker not executable at $$worker; run: cargo binstall pgtestkit@$$expected" >&2; \
-		exit 1; \
-	fi
+check-pgtestkit-tools: ## Verify the pgtestkit version and both release checksums
+	@./scripts/verify-pgtestkit-tools.sh "$(PGTESTKIT_VERSION)" "$(PGTESTKIT_RELEASE_CHECKSUMS)"
 
 warm-postgres: check-pgtestkit-tools ## Download the embedded PostgreSQL binaries into PG_BINARY_CACHE_DIR
 	PG_RUNTIME_DIR="$(PG_WARM_DIR)/install" PG_DATA_DIR="$(PG_WARM_DIR)/data" pgtestkit

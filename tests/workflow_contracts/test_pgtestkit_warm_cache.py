@@ -12,7 +12,15 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from pgtestkit_make_support import CacheLayout, make_host, run_make, warm_up
+from pgtestkit_make_support import (
+    MATCHING_WORKER,
+    STALE_WORKER,
+    CacheLayout,
+    make_host,
+    run_make,
+    warm_up,
+    write_release_checksums,
+)
 
 
 def test_warm_postgres_runs_pgtestkit_and_verifies_the_cache() -> None:
@@ -96,7 +104,10 @@ def test_warm_postgres_fails_when_the_cache_has_no_complete_entry(
 def test_warm_postgres_requires_a_cache_directory(tmp_path: Path) -> None:
     """Without `PG_BINARY_CACHE_DIR` the recipe names the missing variable."""
     host = make_host(tmp_path)
-    env = {"HOME": host.env["HOME"]}
+    env = {
+        "HOME": host.env["HOME"],
+        "PGTESTKIT_RELEASE_CHECKSUMS": host.env["PGTESTKIT_RELEASE_CHECKSUMS"],
+    }
     result = run_make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=env)
     assert result.returncode != 0, "a missing cache directory must fail"
     assert "PG_BINARY_CACHE_DIR" in result.stderr, result.stderr
@@ -123,19 +134,31 @@ def test_warm_postgres_fails_when_the_worker_is_missing(tmp_path: Path) -> None:
 def test_warm_postgres_fails_when_a_stale_worker_shadows_the_matching_one(
     tmp_path: Path,
 ) -> None:
-    """A stale worker earlier on PATH shadows the matching sibling and is refused.
+    """A stale worker earlier on PATH is refused by its release checksum.
 
-    The worker has no version query, so the only alignment boundary is the
-    directory the one release archive installed into. A matching sibling exists
-    beside the setup binary, but the Makefile puts the ambient `~/.cargo/bin`
-    ahead on PATH; the checker must report the location mismatch.
+    A matching sibling exists beside the setup binary, but the Makefile puts
+    the ambient `~/.cargo/bin` ahead on PATH. The selected worker's digest
+    differs from the pinned release digest, so the checker refuses it.
     """
     host = make_host(tmp_path, CacheLayout(worker="ambient"))
     result = run_make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
     assert result.returncode != 0, "a shadowing worker must fail the warm-up"
-    assert "pg_worker resolves to" in result.stderr, result.stderr
-    assert "not beside" in result.stderr, result.stderr
+    assert "pg_worker at" in result.stderr, result.stderr
+    assert "does not match the pinned" in result.stderr, result.stderr
     assert not host.seen.exists(), "the setup binary must not run with a stale worker"
+
+
+def test_warm_postgres_rejects_a_mismatched_sibling_worker(tmp_path: Path) -> None:
+    """A worker beside the setup binary from another release is refused."""
+    host = make_host(tmp_path)
+    sibling = tmp_path / "home" / ".cargo" / "bin" / "pg_worker"
+    sibling.write_text(STALE_WORKER, encoding="utf-8")
+    sibling.chmod(0o755)
+    result = run_make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
+    assert result.returncode != 0, "a mismatched sibling worker must fail the warm-up"
+    assert "pg_worker at" in result.stderr, result.stderr
+    assert "does not match the pinned" in result.stderr, result.stderr
+    assert not host.seen.exists(), "the setup binary must not run with a stale sibling"
 
 
 def test_warm_postgres_accepts_a_sibling_worker_from_the_environment(
@@ -149,23 +172,99 @@ def test_warm_postgres_accepts_a_sibling_worker_from_the_environment(
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_warm_postgres_rejects_a_worker_from_the_environment_outside_the_install(
+def test_warm_postgres_accepts_a_matching_worker_from_the_environment(
     tmp_path: Path,
 ) -> None:
-    """A `PG_EMBEDDED_WORKER` outside the setup binary's directory is refused."""
+    """A matching `PG_EMBEDDED_WORKER` outside the install is accepted."""
+    host = make_host(tmp_path, CacheLayout(worker="beside"))
+    source = tmp_path / "home" / ".cargo" / "bin" / "pg_worker"
+    elsewhere = tmp_path / "worker-bin"
+    elsewhere.mkdir()
+    worker = elsewhere / "pg_worker"
+    worker.write_text(source.read_text("utf-8"), encoding="utf-8")
+    worker.chmod(0o755)
+    env = {**host.env, "PG_EMBEDDED_WORKER": str(worker)}
+    result = warm_up(tmp_path, host, env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_warm_postgres_rejects_a_mismatched_worker_from_the_environment(
+    tmp_path: Path,
+) -> None:
+    """A `PG_EMBEDDED_WORKER` from another release is refused."""
     host = make_host(tmp_path, CacheLayout(worker="beside"))
     elsewhere = tmp_path / "worker-bin"
     elsewhere.mkdir()
     worker = elsewhere / "pg_worker"
-    worker.write_text("#!/usr/bin/env sh\nexit 0\n", encoding="utf-8")
+    worker.write_text("#!/usr/bin/env sh\nexit 3\n", encoding="utf-8")
     worker.chmod(0o755)
     env = {**host.env, "PG_EMBEDDED_WORKER": str(worker)}
     result = warm_up(tmp_path, host, env=env)
-    assert result.returncode != 0, "an out-of-tree explicit worker must be refused"
-    assert "not beside" in result.stderr, result.stderr
+    assert result.returncode != 0, "a mismatched explicit worker must be refused"
+    assert "pg_worker at" in result.stderr, result.stderr
+    assert "does not match the pinned" in result.stderr, result.stderr
     assert not host.seen.exists(), (
         "the setup binary must not run with a mismatched worker"
     )
+
+
+def test_warm_postgres_rejects_an_empty_worker_override(tmp_path: Path) -> None:
+    """An empty `PG_EMBEDDED_WORKER` is rejected rather than treated as unset."""
+    host = make_host(tmp_path)
+    env = {**host.env, "PG_EMBEDDED_WORKER": ""}
+    result = run_make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=env)
+    assert result.returncode != 0, "an empty explicit worker must be refused"
+    assert "PG_EMBEDDED_WORKER is set but empty" in result.stderr, result.stderr
+    assert not host.seen.exists(), (
+        "the setup binary must not run with an empty override"
+    )
+
+
+def test_warm_postgres_rejects_a_manifest_with_the_wrong_version(
+    tmp_path: Path,
+) -> None:
+    """A checksum manifest for another release fails the tool check."""
+    host = make_host(tmp_path)
+    manifest = Path(host.env["PGTESTKIT_RELEASE_CHECKSUMS"])
+    manifest.write_text(
+        manifest.read_text("utf-8").replace("version 0.9.0", "version 0.9.1"),
+        encoding="utf-8",
+    )
+    result = run_make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
+    assert result.returncode != 0, "a manifest version mismatch must fail the warm-up"
+    assert "release checksums are for version '0.9.1'" in result.stderr, result.stderr
+    assert not host.seen.exists(), (
+        "the setup binary must not run with mismatched checksums"
+    )
+
+
+def test_warm_postgres_rejects_a_setup_binary_with_a_wrong_checksum(
+    tmp_path: Path,
+) -> None:
+    """A setup binary that does not match the pinned digest fails the check."""
+    host = make_host(tmp_path)
+    manifest = Path(host.env["PGTESTKIT_RELEASE_CHECKSUMS"])
+    write_release_checksums(manifest, "#!/usr/bin/env sh\nexit 9\n", MATCHING_WORKER)
+    result = run_make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
+    assert result.returncode != 0, "a setup checksum mismatch must fail the warm-up"
+    assert "pgtestkit at" in result.stderr, result.stderr
+    assert "does not match the pinned" in result.stderr, result.stderr
+    assert not host.seen.exists(), "the setup binary must not run after a mismatch"
+
+
+def test_warm_postgres_fails_when_release_checksums_are_missing(
+    tmp_path: Path,
+) -> None:
+    """A missing release checksum manifest fails before setup runs."""
+    host = make_host(tmp_path)
+    env = {
+        **host.env,
+        "PGTESTKIT_RELEASE_CHECKSUMS": str(tmp_path / "missing-checksums.txt"),
+    }
+    result = warm_up(tmp_path, host, env=env)
+    assert result.returncode != 0, "a missing checksum manifest must fail the warm-up"
+    assert "release checksums file not found" in result.stderr, result.stderr
+    assert not host.seen.exists(), "the setup binary must not run without checksums"
 
 
 def test_test_postgres_requires_the_pgtestkit_tools(tmp_path: Path) -> None:

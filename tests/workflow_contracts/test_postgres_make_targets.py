@@ -3,12 +3,13 @@
 `make test-postgres` and `make warm-postgres` are the local twins of the CI
 steps in `test_embedded_postgres.py`: the `postgres` nextest profile, the pinned
 superuser password, no bundle pin, and throwaway warm-up directories. The
-warm-up cache and worker checks live in `test_pgtestkit_warm_cache.py`.
+warm-up cache and worker checks live in `test_pgtestkit_warm_cache.py`, and the
+tool-check help text is asserted here.
 """
 
 from __future__ import annotations
 
-from pgtestkit_make_support import dry_run, recipe_environment
+from pgtestkit_make_support import dry_run, recipe_environment, run_make
 
 
 def test_makefile_exports_no_bundle_requirement() -> None:
@@ -49,3 +50,21 @@ def test_warm_postgres_uses_throwaway_directories() -> None:
     recipe = dry_run("warm-postgres", "PG_WARM_DIR=/scratch/warm")
     assert 'PG_RUNTIME_DIR="/scratch/warm/install"' in recipe
     assert 'PG_DATA_DIR="/scratch/warm/data"' in recipe
+
+
+def test_make_help_advertises_the_release_checksum_check() -> None:
+    """The tool-check help line names both verified release checksums."""
+    result = run_make("help")
+    assert result.returncode == 0, result.stdout + result.stderr
+    help_line = next(
+        (
+            line
+            for line in result.stdout.splitlines()
+            if "check-pgtestkit-tools" in line
+        ),
+        "",
+    )
+    assert help_line, result.stdout
+    assert "Verify the pgtestkit version and both release checksums" in help_line, (
+        help_line
+    )

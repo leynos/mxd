@@ -16,6 +16,28 @@ The published `pgtestkit` 0.9.0 crate has SHA-256
 crates.io metadata; its `src/` and `docs/` trees are byte-identical to the
 tagged checkout, and its `.cargo_vcs_info.json` names the same commit.
 
+## Release binary checksums
+
+The harness and Makefile verify `pgtestkit` and `pg_worker` by SHA-256 against
+the binaries extracted from the five official `v0.9.0` release archives. Each
+archive digest below matched the `.sha256` asset published with the release
+before the binaries were hashed. The extracted binary digests are recorded in
+`test-util/src/postgres/pgtestkit-release-checksums.txt`, which the workflow
+contract tests tie to the locked `Cargo.lock` version.
+
+| Target triple               | Release archive SHA-256                                            |
+| --------------------------- | ------------------------------------------------------------------ |
+| `aarch64-apple-darwin`      | `f403c4326915f6adb43acc4dc46902c473dc5865f810812f63e072ec82b29bf1` |
+| `aarch64-unknown-linux-gnu` | `aaa79e7f56bf0257de06ac8f73ada29d5a55c1d8f250df641870897f9fef777f` |
+| `x86_64-apple-darwin`       | `4372bd6bfc81d4ce7e9fb66cb4517f07e1fc57efc2c2273f5bcfe2d2effcb0e4` |
+| `x86_64-pc-windows-msvc`    | `8444539c7cd3b5242da76d97870d71c9feda30107db5ae1eb861743d0a01fee8` |
+| `x86_64-unknown-linux-gnu`  | `75e9ceb43cde77e3eacffc6c10a7bee465716851a39e031b84e253ff35b7fe10` |
+
+Releases built from source rather than the official archives will not match
+these digests. `pg_worker` has no version query yet (upstream
+[#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522)), so the
+digest identifies the binary as the locked release.
+
 ## Vendoring tool
 
 The guides were generated with

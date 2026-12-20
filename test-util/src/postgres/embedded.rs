@@ -18,6 +18,16 @@ use super::common::{
     migration_template_name,
 };
 
+/// Verifies the selected worker before a cluster lifecycle starts.
+///
+/// Raw Cargo invocations bypass the Makefile preflight, so the harness repeats
+/// the pinned-release check before bootstrapping. The verification is cached
+/// for the process lifetime; each mxd cluster entry point calls this first.
+fn verify_worker_for_cluster() -> Result<(), EmbeddedPgError> {
+    super::worker::ensure_pg_worker_verified()
+        .map_err(|error| EmbeddedPgError::BootstrapFailed(format!("verifying pg_worker: {error}")))
+}
+
 /// How many times a cluster start is attempted when it loses a slot race.
 ///
 /// `pg-embed-setup-unpriv` 0.6.3 swept dead cluster slots before taking the
@@ -232,6 +242,7 @@ pub(crate) fn start_embedded_postgres_with_strategy<F>(
 where
     F: FnOnce(&DatabaseUrl) -> Result<(), Box<dyn StdError + Send + Sync>>,
 {
+    verify_worker_for_cluster()?;
     if use_template {
         start_from_template(setup)
     } else {
@@ -343,6 +354,7 @@ pub(crate) async fn start_embedded_postgres_async<F>(
 where
     F: FnOnce(&DatabaseUrl) -> Result<(), Box<dyn StdError + Send + Sync>> + Send + 'static,
 {
+    verify_worker_for_cluster()?;
     let (handle, guard) = start_cluster_async_retrying_slot_contention(
         TestCluster::start_async_split,
         tokio::time::sleep,

@@ -281,20 +281,27 @@ make warm-postgres
 A `pgtestkit` release archive installs both the `pgtestkit` setup binary and
 the matching `pg_worker` helper. Keep `pg_worker` on `PATH` or set
 `PG_EMBEDDED_WORKER` to its absolute path: every cluster lifecycle, including
-unprivileged execution, runs through the worker. When using
-`make test-postgres` or `make warm-postgres`, the resolved worker must sit
-beside the verified `pgtestkit` binary, because `pg_worker` has no version
-query and co-location with the one release archive is the available alignment
-check. The warm-up stages a PostgreSQL distribution with unprivileged
-ownership, so the `postgresql_embedded` crate can start temporary clusters
-without root access. After warming the cache, run `make test` to execute
-sqlite, postgres, and wireframe-only suites; the postgres jobs automatically
-reuse the cached binaries. Both server binaries honour the same `MXD_DATABASE`
-and `--database` values, allowing the cache to be warmed once and then
-switching between `cargo run --bin mxd` and
-`cargo run --bin mxd-wireframe-server` without additional setup. Refer to
-`docs/pgtestkit-users-guide.md` for cluster path customization and privilege
-troubleshooting details.
+unprivileged execution, runs through the worker. The `make warm-postgres` and
+`make test-postgres` tool checks compare the setup binary's version with
+`Cargo.lock` and verify the SHA-256 digests of both binaries against the pinned
+`pgtestkit` 0.9.0 release archives for the host target. The test harness
+repeats the `pg_worker` digest check before any cluster starts, including raw
+Cargo invocations and `PG_EMBEDDED_WORKER` selections. A matching release
+worker is accepted wherever `PG_EMBEDDED_WORKER` points; a different release or
+a source-built worker is rejected. Published archives cover Linux x86_64 and
+aarch64 GNU, macOS x86_64 and aarch64, and Windows x86_64 MSVC. Because
+`pg_worker` has no version query (upstream
+[#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522)), digest
+identity against the pinned release is the version check. The warm-up stages a
+PostgreSQL distribution with unprivileged ownership, so the
+`postgresql_embedded` crate can start temporary clusters without root access.
+After warming the cache, run `make test` to execute sqlite, postgres, and
+wireframe-only suites; the postgres jobs automatically reuse the cached
+binaries. Both server binaries honour the same `MXD_DATABASE` and `--database`
+values, allowing the cache to be warmed once and then switching between
+`cargo run --bin mxd` and `cargo run --bin mxd-wireframe-server` without
+additional setup. Refer to `docs/pgtestkit-users-guide.md` for cluster path
+customization and privilege troubleshooting details.
 
 `make test-postgres` leaves the PostgreSQL bundle to the harness, which selects
 the newest release. To try another bundle, set `PG_VERSION_REQ` to an exact

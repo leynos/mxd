@@ -19,7 +19,11 @@ execution record, including the living plan's contemporaneous notes, is
 - The Linux release archive `pgtestkit-x86_64-unknown-linux-gnu-v0.9.0.tgz`
   has SHA-256
   `75e9ceb43cde77e3eacffc6c10a7bee465716851a39e031b84e253ff35b7fe10` and
-  contains both `pgtestkit` and `pg_worker`.
+  contains both `pgtestkit` and `pg_worker`. All five official v0.9.0 release
+  archives were checked against their published `.sha256` assets before the
+  extracted binary digests were recorded in
+  `test-util/src/postgres/pgtestkit-release-checksums.txt`; archive digests are
+  listed in the provenance record.
 - Both upstream guides are vendored from that commit; see
   [`docs/pgtestkit-v0-9-0-provenance.md`](../pgtestkit-v0-9-0-provenance.md).
 - The repository-specific migration inventory and the site-by-site assessment
@@ -85,13 +89,17 @@ or direct experiment:
   skipped tar hard links: the fresh 19.0.0 extraction had 253 fewer
   `share/timezone` files, with `UTC`, `UCT` and `Etc/UTC` missing, while the
   matching 0.9.0 worker extracted all 2,753 files with `UTC` and `UCT` present.
-  `make check-pgtestkit-tools` now rejects that shadowing by requiring the
-  resolved `pg_worker` to be the executable named `pg_worker` in the verified
-  `pgtestkit` binary's directory, including when `PG_EMBEDDED_WORKER` is set,
-  so the environment variable cannot bypass the location check. Because the
-  worker cannot report its version, that check is an indirect provenance proxy,
-  not a version proof; the limitation is explicitly accepted and tracked by
-  #522.
+  `make check-pgtestkit-tools` initially rejected that shadowing by requiring
+  the resolved `pg_worker` to be the executable named `pg_worker` in the
+  verified `pgtestkit` binary's directory, including when `PG_EMBEDDED_WORKER`
+  was set. That co-location rule was later superseded by pinned-release SHA-256
+  verification (see the assessment and review reconciliation repair entry in
+  Verification evidence below): the Make preflight and the harness now compare
+  both release binaries with the official v0.9.0 digests, accept a matching
+  worker wherever `PG_EMBEDDED_WORKER` points, and reject a mismatched or
+  source-built worker. Until upstream #522 provides a worker version query,
+  digest identity is the version proof and requires maintaining the pinned
+  digest manifest when the locked release changes.
 - The guide says every lifecycle uses `pg_worker` and that both CLI binaries
   ship in the release archive, but its CLI and warm-cache walkthroughs do not
   say that the setup-only `pgtestkit` invocation (the warm-up command) itself
@@ -409,11 +417,13 @@ throwaway directory sizes were measured with `du -sh`.
 
 - **Demonstrated:** worker provisioning is now a first-class prerequisite.
   Both the coverage lanes and `make warm-postgres` obtain `pgtestkit` and
-  `pg_worker` from one `cargo binstall pgtestkit@<locked>` archive, and
+  `pg_worker` from one `cargo binstall pgtestkit@<locked>` archive.
   `make check-pgtestkit-tools` fails on setup-binary version drift, a missing
-  worker, or a `pg_worker` from another directory shadowing the verified
-  install. The local `warm-postgres` timings confirm the warm-up succeeds on
-  the installed pair.
+  worker, or a worker whose SHA-256 does not match the pinned official release
+  digest, and the harness repeats the worker digest check once per process
+  before every cluster lifecycle, including raw Cargo runs and explicit
+  `PG_EMBEDDED_WORKER` selections. The local `warm-postgres` timings confirm
+  the warm-up succeeds on the installed pair.
 - **Demonstrated:** a fresh 0.9.0 extraction needs no timezone repair; the
   unconditional rewrite was replaced by validation plus legacy repair in
   `scripts/verify-pgtestkit-cache.sh`, so stale entries are still handled but a
@@ -502,10 +512,11 @@ compatibility layer:
 - **Worker provisioning:** worker discovery through `PATH`,
   `PG_EMBEDDED_WORKER`, and `TestBootstrapConfig::with_worker_binary` worked as
   documented. The missing worker version query is an ergonomics and operability
-  gap, not an expression problem: the single release archive makes version
-  alignment enforceable only indirectly, by checking the sibling setup binary
-  plus worker presence; mxd's check enforces that co-location and disallows the
-  `PG_EMBEDDED_WORKER` bypass, but cannot prove the worker's release identity.
+  gap, not an expression problem: mxd proves the worker's release identity by
+  SHA-256 against the official release archives and accepts a matching worker
+  wherever `PG_EMBEDDED_WORKER` points. The library itself offers no built-in
+  digest or version check, so each adopter must maintain such a manifest until
+  upstream provides a direct query.
 - **Privilege modes:** root execution was not available on this host: `sudo -n`
   requires a password, and a user namespace is not the root-to-`nobody`
   environment the upstream path expects. The library's documented worker rules
@@ -521,7 +532,8 @@ compatibility layer:
 - Async database and template helpers (#515) would remove mxd's last
   `spawn_blocking` wrapper in `embedded.rs`. The need is generic.
 - A `pg_worker --version` query (#522) would make worker alignment checkable
-  directly in any CI or local provisioning recipe; the sibling-binary check is
+  directly in any CI or local provisioning recipe and remove the need for mxd's
+  pinned release digest manifest and runtime hash check; digest verification is
   a general workaround, not mxd-specific.
 - A single warm-cache helper
   ([#519](https://github.com/leynos/pg-embed-setup-unpriv/issues/519)) would
@@ -570,8 +582,8 @@ shipped harness no longer imports the hidden module.
   undocumented (#521) but the resulting API is cleaner.
 - The `TestBootstrapConfig::with_worker_binary` escape hatch for a worker not
   on `PATH` is the clear documented injection point; mxd uses `PATH` in CI and
-  the Makefile, and accepts `PG_EMBEDDED_WORKER` only when it names the
-  `pg_worker` beside the verified `pgtestkit` binary.
+  the Makefile, accepts a matching `PG_EMBEDDED_WORKER` path anywhere, and
+  rejects a worker whose pinned release digest does not match.
 
 ### Before and after code
 
@@ -644,10 +656,10 @@ let latest = migrations
 
 ### Boilerplate and error handling
 
-- Provisioning both binaries is one `cargo binstall` step, but checking their
-  alignment required a custom Makefile target and contract tests because the
-  worker has no version query. That is avoidable boilerplate once #522 is
-  addressed.
+- Provisioning both binaries is one `cargo binstall` step, but proving their
+  release identity required pinned digest data, a Make preflight script, a
+  runtime hash check and contract tests because the worker has no version
+  query. That is avoidable boilerplate once #522 is addressed.
 - `pgtestkit::BootstrapError` continues to display only its outermost
   context, so mxd retains `describe_error_chain` to render the full causal
   chain in test bootstrap errors. This was pre-existing.
@@ -678,28 +690,35 @@ the assessment repairs, excluding generated vendored guides, the lockfile, and
 historical/planning docs. After the rebase onto `3657c9d`, the per-file deltas
 listed here are unchanged for every in-scope file:
 
-- Rust production harness code changed in `test-util/Cargo.toml` (+2/-2) and
-  four files under `test-util/src/postgres/`: `common.rs` (+29/-8, public
-  Diesel migration metadata template key and cache-key docs), `embedded.rs`
-  (+22/-18, import rename, template documentation corrections, and template
-  setup error message), `mod.rs` (+4/-4, doc comment), and `shared.rs`
-  (+10/-14, removed two wrapper calls and the guard wrapper, changed the
-  fixture import). Net production harness delta is +67/-46 (net +21) across the
-  manifest and four files (+65/-44 in the Rust source alone); the
+- Rust production harness code changed in `test-util/Cargo.toml`, six Rust
+  files under `test-util/src/postgres/` plus its checksum manifest, and
+  `test-util/src/fixture_fs.rs`: `common.rs` (public Diesel migration metadata
+  template key and cache-key docs), `embedded.rs` (import rename, template
+  documentation corrections, template setup error message and the
+  worker-verification call in both start paths), `mod.rs` (doc comment and
+  worker module), `shared.rs` (removed two wrapper calls and the guard wrapper,
+  changed the fixture import), the new `worker.rs` and `worker_tests.rs`, and
+  `fixture_fs.rs` (crate-internal symlink-following `read_bytes` and `metadata`
+  helpers used by worker verification; its unit tests moved to the new
+  `fixture_fs_tests.rs`). The pinned digest manifest is
+  `test-util/src/postgres/pgtestkit-release-checksums.txt`. The
   `ensure_worker_env` call, `with_worker_guard` wrapper and hidden
-  `hash_directory` import are gone.
-- `Cargo.lock` removed 153 lines and added 13, and its package count fell from
+  `hash_directory` import are gone; `sha2` was added as an optional `test-util`
+  dependency under the `postgres` feature. Exact per-file deltas for this final
+  tree are recorded in the review-repair summary below.
+- `Cargo.lock` removed 153 lines and added 14, and its package count fell from
   600 to 586 (net 14 fewer): the retired `pg-embed-setup-unpriv` 0.7.0, the
   duplicate `ortho_config` 0.9.0 and `ortho_config_macros` 0.9.0, the `dirs`
   5.0.1, `dirs-sys` 0.4.1 and `redox_users` 0.4.6 subtree, and the nine
   `windows-sys` 0.48.0, `windows-targets` 0.48.5 and import-library 0.48
   entries. One `ortho_config` 0.12.0 and one `pgtestkit` 0.9.0 remain.
-- Local infrastructure: `Makefile` changed +51/-26, including the
-  `check-pgtestkit-tools` version and sibling-worker check, the
-  `PGTESTKIT_VERSION` lookup, and the `verify-pgtestkit-cache.sh` invocation;
-  `scripts/verify-pgtestkit-cache.sh` adds 90 new lines, and
-  `.config/nextest.toml` changed +3/-3 (comment only). Net local automation
-  delta is +144/-29 across those three files.
+- Local infrastructure: the `Makefile` contains the `PGTESTKIT_VERSION` and
+  `PGTESTKIT_RELEASE_CHECKSUMS` lookups, the `check-pgtestkit-tools` preflight
+  invocation, the `test-postgres` worker unit-test run, and the
+  `verify-pgtestkit-cache.sh` invocation; `scripts/verify-pgtestkit-cache.sh`
+  adds 90 new lines; `scripts/verify-pgtestkit-tools.sh` adds the pinned-digest
+  preflight; and `.config/nextest.toml` changed +3/-3 (comment only). Exact
+  deltas for the final tree are recorded below.
 - CI workflows: both coverage lanes changed the binstall step from
   `pg-embed-setup-unpriv@0.7.0` to `pgtestkit@0.9.0` (+7/-6 in `ci.yml` and
   +7/-6 in `coverage-main.yml`); no new steps were added, because one archive
@@ -709,12 +728,18 @@ listed here are unchanged for every in-scope file:
   the worker requirement, version drift, removal of the old package, and the
   legacy cache repair/failure cases. To keep every source file under 400 lines,
   the local contracts are split across `test_postgres_make_targets.py`
-  (+12/-215, recipe assertions), `test_pgtestkit_warm_cache.py` (176 new lines,
-  warm-up/cache/worker assertions) and `pgtestkit_make_support.py` (190 new
-  lines, shared probes and fake-host builders). The formal review added
-  `workflow_install_commands.py` (83 new lines) for shell-command tokenization;
-  net contract-test delta is +544/-251. `tests/postgres_harness_isolation.rs`
-  (+40/-6) adds a template-key integration test against a real shared cluster.
+  (+28/-212, recipe and tool-check help assertions),
+  `test_pgtestkit_warm_cache.py` (275 new lines, warm-up/cache/worker
+  assertions) and `pgtestkit_make_support.py` (230 new lines, shared probes and
+  fake-host builders). The formal review added `workflow_install_commands.py`
+  (83 new lines) for shell-command tokenization; the checksum repair added
+  `test_pgtestkit_release_checksums.py` (79 new lines) and expanded the
+  warm-cache and support fixtures with pinned release manifests, matching and
+  stale workers and checksum-failure cases.
+  `tests/postgres_harness_isolation.rs` adds a template-key integration test
+  against a real shared cluster and a child-process test for mismatched
+  `PG_EMBEDDED_WORKER` across `new`, `new_from_template` and `new_async`. Exact
+  final counts are recorded in the review-repair summary below.
   `src/server/cli_tests.rs` (+10/-1) and
   `src/server/cli_tests/disabled_formats.rs` (+2/-1) exclude the
   disabled-format contract module from postgres test builds, and
@@ -770,8 +795,10 @@ listed here are unchanged for every in-scope file:
   compile-admission waiting; the UI target took 145 s.
 - Third-assessment outcome and rebase (2026-12-20, assessed head `90f5c43`):
   the original-issue assessment accepted the adoption with only the recorded
-  worker-version exception and no other in-scope correctness defect. The
-  ExecPlan assessment's remaining item was
+  worker-version exception and no other in-scope correctness defect (that
+  exception was later superseded by pinned-release checksum verification; see
+  the assessment and review reconciliation repair entry below). The ExecPlan
+  assessment's remaining item was
   `tests/dependabot_policy/test_dependabot_policy.py` appearing modified and
   over 400 lines in the pull-request diff. That file was untouched by this
   work; the branch had been cut from `169c02f` and its diff against live `main`
@@ -802,8 +829,9 @@ listed here are unchanged for every in-scope file:
   worker fixture creates a matching sibling plus a stale ambient worker and the
   shadowing test asserts the location-mismatch diagnostic, and the workflow
   installation contract tokenizes shell commands so comments and quoted `echo`
-  text cannot satisfy it. The worker-version pre-merge warning remains the
-  accepted upstream-#522 exception evidenced by both assessments.
+  text cannot satisfy it. At that head the worker-version pre-merge warning
+  remained an accepted upstream-#522 exception; it was superseded by the
+  pinned-release checksum repair recorded below.
 - Review-repair local gate run (2026-12-20, sequential, logs
   `/tmp/gate4-*.out`): `make check-fmt` passed (3 s); `make markdownlint` 0
   issues in 85 files (10 s); `make nixie` all diagrams valid (1 s);
@@ -834,6 +862,80 @@ listed here are unchanged for every in-scope file:
   633/633, wireframe-only 606/606, verification 69 passed with 1 skip,
   fuzz-harness 8/8, concurrency 7/7 plus 7 doctests, members 28/28,
   documentation suites all passing, and rstest-bdd UI 3/3.
+- Assessment and review reconciliation repair (2026-12-20, on top of `0051338`;
+  local gate results recorded below): CodeRabbit's reconciliation and
+  assessments required a verifiable worker check on every lifecycle and
+  corrected Makefile help text. The repair adds
+  `test-util/src/postgres/pgtestkit-release-checksums.txt` (official v0.9.0
+  worker and setup digests for all five release targets, archive digests
+  checked against the published `.sha256` assets),
+  `scripts/verify-pgtestkit-tools.sh` (locked setup version plus both binary
+  digests, accepting a matching explicit worker anywhere),
+  `test-util/src/postgres/worker.rs` (one-time-per-process worker resolution,
+  validation and SHA-256 verification called before sync, template and async
+  cluster starts), 12 worker unit tests in `worker_tests.rs`,
+  `test-util/src/fixture_fs.rs` (crate-internal symlink-following `read_bytes`
+  and `metadata` helpers used by the worker verifier, with its tests moved to
+  `fixture_fs_tests.rs` so every source file stays under 400 lines), the
+  `mismatched_worker_override_is_rejected` child-process integration test for
+  `new`, `new_async` and `new_from_template`, expanded Make contract tests for
+  matching/mismatched explicit and sibling workers, wrong setup digest, empty
+  explicit override, wrong manifest version and missing manifest, a
+  `test_postgres_make_targets.py` case asserting the corrected help line, and
+  `test_pgtestkit_release_checksums.py` tying the manifest version to
+  `Cargo.lock`. The workflow contract suite reports 313 passed. The Makefile
+  help text now reads "Verify the pgtestkit version and both release
+  checksums". Delivered delta against `3657c9d`: `Cargo.lock` +14/-153;
+  `Makefile` +24/-26; `test-util/Cargo.toml` +4/-2;
+  `test-util/src/fixture_fs.rs` +80/-194; new `fixture_fs_tests.rs` (178 lines);
+  `test-util/src/postgres/embedded.rs` +34/-18; `mod.rs` +5/-4; new
+  `worker.rs` (361 lines), `worker_tests.rs` (252 lines) and
+  `pgtestkit-release-checksums.txt` (12 lines); new
+  `scripts/verify-pgtestkit-tools.sh` (136 lines);
+  `tests/postgres_harness_isolation.rs` +118/-32;
+  `tests/workflow_contracts/test_postgres_make_targets.py` +28/-212,
+  `test_pgtestkit_warm_cache.py` +275/-0 and `pgtestkit_make_support.py`
+  +230/-0; new `test_pgtestkit_release_checksums.py` (79 lines). Documentation
+  is updated in `README.md`, `docs/users-guide.md`, `docs/design.md`,
+  `docs/developers-guide.md`, `docs/pgtestkit-v0-9-0-provenance.md`, the
+  ExecPlan and this postmortem.
+- Assessment and review reconciliation gate run (2026-12-20, on top of
+  `0051338`, sequential, logs `/tmp/gate10-*.out`): `make check-fmt` passed (4
+  s); `make markdownlint` 0 issues in 85 files (15 s); `make nixie` all
+  diagrams valid (2 s); `make spelling` passed (8 s);
+  `make test-workflow-contracts` 312 passed in 6.16 s (7 s);
+  `make check-locked` passed (1 s); `make typecheck` passed all three feature
+  sets (5 s); `make lint` passed (409 s; interrogate 100% over 568 definitions,
+  Clippy and Whitaker for all three feature sets); `make test-postgres` 547/547
+  passed, 0 skipped in 20.940 s nextest time, followed by the second recipe's
+  12/12 `postgres::worker` unit tests; `make test-sqlite` 633/633 in 6.809 s;
+  `make test-wireframe-only` 606/606 in 6.617 s; `make test-rstest-bdd-ui` 3/3
+  in 41.147 s nextest time (worktree-default `target/`; the gate took 836 s
+  including the 5m18s trybuild dependency compile and shared compile-admission
+  waits); `make test-verification` 69 passed and 1 pre-existing skip;
+  `make test-fuzz-harness` 8/8; `make test-concurrency` 7/7 plus 7 doctests;
+  `make test-members` 28/28; `make test-doc` passed all 7 documentation suites
+  (18 passed, 11 ignored). Three earlier lint attempts in this gate series were
+  fixed before the final pass: an unused `PermissionsExt` import in
+  `fixture_fs_tests.rs`, a Whitaker `bumpy_road_function` finding in
+  `resolve_final` (split into `resolve_link_target` and `open_link_step`), and
+  sqlite-only dead code for `fixture_fs::metadata` (gated on
+  `test`/`postgres`). The help-line contract test and the final documentation
+  edits were added after this run; the affected doc, contract and lint gates
+  were rerun (recorded below).
+- Final documentation and help-line contract-test gate run (2026-12-20, logs
+  `/tmp/gate11-*.out`): after the help-line contract test and documentation
+  edits, `make check-fmt` passed (3 s); `make markdownlint` 0 issues in 85
+  files (10 s); `make nixie` all diagrams valid (1 s); `make spelling` passed
+  (7 s); `make test-workflow-contracts` 313 passed in 6.76 s (8 s) after
+  formatting the new test with ruff; `make check-locked` passed (2 s);
+  `make typecheck` passed all three feature sets (3 s); `make lint` passed (18
+  s cached; interrogate 100% over 569 definitions, Clippy and Whitaker for all
+  three feature sets). The first `make test-workflow-contracts` attempt failed
+  only `ruff format --check` on `test_postgres_make_targets.py`; the file was
+  formatted and the gate rerun. `cs delta 3657c9d` reported no issues with the
+  uncommitted changes included.
+
 - Hosted pull-request CI in `CI` run 50589385543 at `4d97bec` passed all jobs:
   `Install pgtestkit` 0 s (cached), `Download the embedded PostgreSQL binaries`
   18 s, and `Generate coverage for Postgres` 133 s (60.4 s nextest time), with
@@ -868,13 +970,16 @@ listed here are unchanged for every in-scope file:
   drift, missing worker, a shadowing ambient worker, and an out-of-tree
   `PG_EMBEDDED_WORKER`. The full `make test-workflow-contracts` suite reported
   301 passed.
-- Worker-check verification: `make check-pgtestkit-tools` accepts only an
-  executable `pg_worker` in the canonical directory of the verified `pgtestkit`;
-  `PG_EMBEDDED_WORKER` may name that sibling but cannot select an outside
-  worker. Because `pg_worker` exposes no version query, this remains an
-  indirect provenance check (accepted limitation; upstream #522). The check
-  runs through the `make` targets; a raw `cargo nextest` invocation is outside
-  its enforcement.
+- Worker-check verification (updated 2026-12-20): `make check-pgtestkit-tools`
+  checks `pgtestkit --version` against the locked version and SHA-256 digests
+  of both `pgtestkit` and `pg_worker` against the pinned official v0.9.0
+  release manifest. A matching worker selected by `PG_EMBEDDED_WORKER` is
+  accepted anywhere; mismatched siblings, mismatched explicit workers, wrong
+  setup digests, missing manifests and missing workers fail before setup runs.
+  The Rust harness repeats the worker digest check once per process before
+  `new`, `new_from_template` and `new_async` start a cluster, so raw Cargo
+  invocations are covered as well. Because `pg_worker` exposes no version query
+  (upstream #522), digest identity is the version check.
 - Root-mode evidence: `sudo -n true` reports `sudo: a password is required`,
   and `unshare -Ur sh -c 'id; su nobody'` produced uid 0 but
   `su: cannot set groups: Operation not permitted`; root-to-`nobody` was not
@@ -942,11 +1047,16 @@ listed here are unchanged for every in-scope file:
   `ortho_config`/`dirs` dependency trees;
   `ensure_worker_env`/`with_worker_guard` guard plumbing; vendored pg-embed
   guides; hidden `test_support::hash_directory` import.
-- **Introduced:** Makefile tool-version check and `PGTESTKIT_VERSION`;
-  `scripts/verify-pgtestkit-cache.sh` for cache completeness and legacy
-  timezone repair; contract tests for worker presence, version drift, legacy
-  cache states, and the retired package; provenance record; ExecPlan and this
-  postmortem.
+- **Introduced:** Makefile tool-version and release-checksum preflight with
+  `PGTESTKIT_VERSION` and `PGTESTKIT_RELEASE_CHECKSUMS`;
+  `scripts/verify-pgtestkit-tools.sh`; `scripts/verify-pgtestkit-cache.sh` for
+  cache completeness and legacy timezone repair; one-time runtime worker digest
+  verification in `test-util/src/postgres/worker.rs`; crate-internal
+  symlink-following `read_bytes` and `metadata` helpers in `fixture_fs.rs` used
+  by the worker verifier; pinned release manifest and contract tests for the
+  locked version and the tool-check help line; contract tests for worker
+  presence, version drift, matching and mismatched workers, legacy cache states
+  and the retired package; provenance record; ExecPlan and this postmortem.
 - **Retained with justification:** slot-contention retry with bounded
   backoff and cached fallback (linked to #516, pending upstream confirmation);
   `describe_error_chain`; template provisioning and process-shared cluster;
@@ -960,23 +1070,24 @@ The code change itself is small; the effort was concentrated in three areas:
 
 1. Discovering and adapting the undocumented `ensure_worker_env` removal,
    including verifying that every lifecycle now needs `pg_worker`.
-2. Provisioning and version-aligning `pg_worker` without a worker version
-   query, resulting in `check-pgtestkit-tools` and contract tests; the
-   remaining indirectness is tracked upstream in #522.
+2. Provisioning and verifying `pg_worker` without a worker version query,
+   resulting in a pinned official release digest manifest, the Make preflight,
+   a one-time runtime hash check and contract tests; the direct query remains
+   tracked upstream in #522.
 3. Verification under heavy shared-host compile admission contention, which
    made full-gate runs time-consuming and required a dedicated baseline source
    tree and cache for the controlled local comparison.
 
 ### Remaining technical debt and limitations
 
-- Worker/library alignment is checked indirectly (locked setup-binary version
-  plus executable `pg_worker` in the same canonical directory, with
-  `PG_EMBEDDED_WORKER` unable to bypass the location check) because upstream
-  provides no worker version query (#522). The check runs for the Make targets
-  that depend on it; a raw `cargo nextest` invocation outside those targets is
-  not gated. The issue's literal requirement to check every worker's version is
-  therefore not satisfied directly; this indirect-provenance exception is
-  explicitly accepted.
+- Worker/library alignment is verified by SHA-256 against the official v0.9.0
+  release binaries in both the Make preflight and a one-time runtime check
+  before every cluster lifecycle, including raw Cargo runs and explicit
+  `PG_EMBEDDED_WORKER` selections. The remaining burden is maintenance: each
+  locked pgtestkit upgrade must refresh the pinned digest manifest, and the
+  contract test fails if the manifest version drifts from `Cargo.lock`.
+  Upstream provides no worker version query (#522), so digest identity is the
+  version proof until it does.
 - The hidden `test_support::hash_directory` dependency is removed: mxd derives
   the template key from public Diesel migration metadata. The upstream guide
   still points adopters to the hidden path (#525).
@@ -1006,7 +1117,7 @@ The code change itself is small; the effort was concentrated in three areas:
 | Finding                                                             | Evidence                                                                                                                                   | Affected boundary                                             | Proposed direction                                                                                              | Priority   | Issue                                                              |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------ |
 | `ensure_worker_env` removal undocumented                            | Compile error when adopting 0.9.0; neither changelog nor migration guide names it                                                          | v0.9.0 changelog, migration guide task 6                      | Add the removal and its replacement model to both, and audit the public-API diff for other omissions            | Medium     | [#521](https://github.com/leynos/pg-embed-setup-unpriv/issues/521) |
-| No `pg_worker --version` / `--help`                                 | `pg_worker --version` exits 1 with `InvalidArgs`; adopters cannot check worker alignment directly                                          | `pg_worker` argument parser; users' guide worker provisioning | Handle version/help before loading config; document sibling-binary check for older releases                     | Low/Medium | [#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522) |
+| No `pg_worker --version` / `--help`                                 | `pg_worker --version` exits 1 with `InvalidArgs`; mxd had to pin official release binary SHA-256 digests and hash the worker at runtime    | `pg_worker` argument parser; users' guide worker provisioning | Handle version/help before loading config; document how to verify older releases until a query exists           | Low/Medium | [#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522) |
 | `hash_directory` documented under hidden `test_support`             | Users' guide uses `pgtestkit::test_support::hash_directory`; module is `#[doc(hidden)]`                                                    | `pgtestkit::fixtures` / crate root docs                       | Re-export `hash_directory` from the documented `fixtures` module (or root) while keeping the old path as alias  | Low        | [#525](https://github.com/leynos/pg-embed-setup-unpriv/issues/525) |
 | Slot contention retry and typed error                               | Local message-matching retry linked to open upstream issue; `.claim-guard` fix present in source but not confirmed by a cross-process test | Direct and async cluster constructors                         | Add bounded retry and a typed slot-contention error as already requested                                        | Medium     | [#516](https://github.com/leynos/pg-embed-setup-unpriv/issues/516) |
 | Async database and template helpers                                 | `embedded.rs` keeps a `spawn_blocking` wrapper                                                                                             | Async API                                                     | Provide async template/database helper methods                                                                  | Low        | [#515](https://github.com/leynos/pg-embed-setup-unpriv/issues/515) |

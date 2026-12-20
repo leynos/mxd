@@ -3116,17 +3116,25 @@ PostgreSQL tests use `pgtestkit` 0.9.0 through the fixtures in
 `test-util/src/postgres/`. Every cluster lifecycle launches `pg_worker`.
 `cargo binstall pgtestkit@0.9.0` provisions both binaries from the same release
 archive, and both coverage workflows and `make warm-postgres` use that archive.
-A matching worker is required, not guaranteed: the Make check compares the
-setup binary's version with `Cargo.lock` and verifies worker co-location, but
-`pg_worker` has no version query, so a different-version sibling can pass, and
-raw Cargo runs bypass the check (upstream
-[#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522)).
-Fresh-start fixtures create independent clusters; each cluster has its own data
-directory, so the test leg runs at default parallelism. Template-based fixtures
-use `pgtestkit::fixtures::shared_cluster_handle` to share one process-wide
-cluster handle and create isolated databases from a reset template. The
-template key is derived from the embedded Diesel migration metadata rather than
-the hidden `pgtestkit` test-support helper.
+A worker matching the locked release is required and checked. The setup binary's
+`--version` is compared with `Cargo.lock`, and both binaries' SHA-256 digests
+are compared with the pinned release archive checksums in
+`test-util/src/postgres/pgtestkit-release-checksums.txt` for the host target.
+`scripts/verify-pgtestkit-tools.sh` runs this check from
+`make check-pgtestkit-tools`, and the harness repeats the `pg_worker` digest
+check once per process before any cluster lifecycle, covering raw Cargo
+invocations and explicit `PG_EMBEDDED_WORKER` selections. `pg_worker` has no
+version query (upstream
+[#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522)), so digest
+identity against the pinned release is the version check; a mismatched,
+source-built or unsupported-target worker is rejected. A workflow contract test
+keeps the manifest version aligned with `Cargo.lock`. Fresh-start fixtures
+create independent clusters; each cluster has its own data directory, so the
+test leg runs at default parallelism. Template-based fixtures use
+`pgtestkit::fixtures::shared_cluster_handle` to share one process-wide cluster
+handle and create isolated databases from a reset template. The template key is
+derived from the embedded Diesel migration metadata rather than the hidden
+`pgtestkit` test-support helper.
 
 Fresh cluster starts and template fallback retain the bounded slot-contention
 retry and cached fallback from #668. Upstream 0.7.0 moved `.claim-guard` across

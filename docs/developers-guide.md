@@ -186,32 +186,39 @@ that no `pg-embed-setup-unpriv` package remains in the lockfile.
 
 `pg_worker` accepts only the lifecycle operations `setup`, `start`, `stop`,
 `cleanup` and `cleanup-full`; it has no `--version` flag. Version alignment is
-therefore checked indirectly: it rests on installing both binaries from the one
-`pgtestkit@<locked>` release archive rather than on querying the worker.
-`make check-pgtestkit-tools` verifies the setup binary's `pgtestkit --version`
-against `Cargo.lock` and requires the resolved `pg_worker` to be an executable
-named `pg_worker` in that verified setup binary's directory, following symbolic
-links when comparing directories. This applies even when `PG_EMBEDDED_WORKER`
-is set: the variable may select the sibling worker, but it cannot bypass the
-co-location check. A stale `pg_worker` elsewhere on `PATH` would otherwise run
-silently; one observed local case was a 0.5.2 `pg_worker` ahead of the 0.9.0
-install producing an extraction 253 files short, with `share/timezone/UTC` and
-`UCT` missing. Note that the Makefile prepends `$(HOME)/.cargo/bin` to `PATH`,
-so a caller's `PATH` order cannot move its own directory ahead of an ambient
-worker; set `PG_EMBEDDED_WORKER` to the sibling worker beside the verified
-`pgtestkit` binary, or remove the stale install. The worker has no version
-query, so this remains an indirect provenance check that cannot detect a wrong
-binary placed beside a verified setup binary; upstream issue
-[#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522) tracks a
-worker version query, and the limitation is explicitly accepted in the
-[postmortem](postmortems/pgtestkit-v0-9-0-adoption.md). The check runs for
-`make test-postgres` and `make warm-postgres`; a test process started outside
-those targets relies on the library's worker discovery. The upstream users'
-guide at [`docs/pgtestkit-users-guide.md`](pgtestkit-users-guide.md) documents
-the supported APIs and configuration; the
+therefore checked by binary identity against the pinned release.
+`test-util/src/postgres/pgtestkit-release-checksums.txt` records the SHA-256
+digests of `pg_worker` and `pgtestkit` from each official v0.9.0 release
+archive (Linux x86_64 and aarch64 GNU, macOS x86_64 and aarch64, Windows x86_64
+MSVC), together with the release version. The archive digests were verified
+against the published release `.sha256` assets before extracting the binary
+digests, and `tests/workflow_contracts/test_pgtestkit_release_checksums.py`
+keeps the manifest version aligned with `Cargo.lock` and requires every
+published target.
+
+`make check-pgtestkit-tools` runs `scripts/verify-pgtestkit-tools.sh`. The
+script compares the setup binary's `pgtestkit --version` with `Cargo.lock`,
+requires the manifest version to match, resolves `pg_worker` from
+`PG_EMBEDDED_WORKER` or `PATH`, and verifies both selected binaries' digests
+for the host target. `PG_EMBEDDED_WORKER` may select a matching release worker
+anywhere; a stale worker or one from another release fails its digest check
+with the selected path and expected digest. The Makefile prepends
+`$(HOME)/.cargo/bin` to `PATH`, so a stale ambient worker there is selected
+first and must be removed or overridden. The harness repeats the `pg_worker`
+digest check in `test-util/src/postgres/worker.rs` once per process before any
+cluster lifecycle, covering raw Cargo invocations that bypass the Make targets
+and explicit worker selections; a missing worker, digest mismatch, or host
+target with no published release archive fails cluster startup with an
+actionable message. Upstream issue
+[#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522) still tracks
+a native worker version query, which would replace the digest check with a
+direct query. The upstream users' guide at
+[`docs/pgtestkit-users-guide.md`](pgtestkit-users-guide.md) documents the
+supported APIs and configuration; the
 [v0.9.0 migration guide](pgtestkit-v0-9-0-migration-guide.md) covers the API
 removals, and the [provenance record](pgtestkit-v0-9-0-provenance.md) records
-the verified source commit and checksums.
+the verified source commit, release archive digests and extracted binary
+checksums.
 
 ### The postgres leg runs in parallel
 
@@ -337,8 +344,9 @@ download can still be present locally or on a persisted runner, and `pgtestkit`
 trusts an entry that has `.complete` and `bin/` without validating its
 time-zone data. The extraction is performed by `pg_worker`, so an old worker
 (for example a residual 0.5.2 `pg_worker` in `~/.cargo/bin`, built with the
-0.20.x extractor) still skips hard links and loses those files; that is why the
-tool check refuses a worker from outside the verified install.
+0.20.x extractor) still skips hard links and loses those files; the tool check
+and runtime verification reject any worker whose digest does not match the
+pinned release.
 
 `make warm-postgres` therefore runs `scripts/verify-pgtestkit-cache.sh` over
 both the binary cache and the throwaway install tree. The script repairs a
@@ -355,12 +363,21 @@ still contains `bin/`, remain relevant for entries the script rejects.
 
 `tests/workflow_contracts/test_pgtestkit_warm_cache.py` drives the warm-up
 against a stand-in `pgtestkit` binary placed where the Makefile's `PATH` looks
-first. It asserts the throwaway `PG_RUNTIME_DIR` and `PG_DATA_DIR`, success
-when the cache is valid, repair of missing, dangling and symlink-root `UTC`
-aliases, and actionable failure for an unrepairable entry, a missing install
-root, an empty cache, a lock-only cache, a missing `PG_BINARY_CACHE_DIR`,
-setup-version drift, a missing worker, a shadowing ambient worker, and an
-out-of-tree `PG_EMBEDDED_WORKER`.
+first, with a generated checksum manifest matching the fake binaries. It
+asserts the throwaway `PG_RUNTIME_DIR` and `PG_DATA_DIR`, success when the
+cache is valid, repair of missing, dangling and symlink-root `UTC` aliases, and
+actionable failure for an unrepairable entry, a missing install root, an empty
+cache, a lock-only cache, a missing `PG_BINARY_CACHE_DIR`, setup-version drift,
+a missing worker, a shadowing stale worker, a mismatched sibling worker, a
+mismatched explicit worker, a matching explicit worker outside the install, a
+setup checksum mismatch, and a missing release checksum manifest.
+`tests/workflow_contracts/test_postgres_make_targets.py` asserts that
+`make help` advertises the version and both release checksums.
+`test-util/src/postgres/worker.rs` unit tests cover manifest parsing, worker
+selection and digest comparison, and `tests/postgres_harness_isolation.rs`
+spawns a child test process per cluster entry point (`new`, `new_async` and
+`new_from_template`) with a mismatched `PG_EMBEDDED_WORKER` to prove raw
+cluster startup rejects it.
 
 ### The contract
 
@@ -1200,10 +1217,12 @@ attributes do not silence it. Stage and read fixture files through
 `test_util::fixture_fs` instead. It opens a file's parent directory as a
 `cap_std` `Dir` and performs the operation through that handle, so the ambient
 authority is requested in one place. Permitted callers are tests that stage
-fixtures and the validator's configuration read, which follows symbolic links
-like `std::fs::read_to_string`. Production code in the server takes explicit
-capability handles and does not use this module. A new test crate that needs a
-different shape of access extends `fixture_fs` rather than excluding itself.
+fixtures, the validator's configuration read, and the embedded-PostgreSQL
+worker verifier, which uses the crate-internal `read_bytes` and `metadata`
+helpers to follow symbolic links like the standard library. Production code in
+the server takes explicit capability handles and does not use this module. A
+new test crate that needs a different shape of access extends `fixture_fs`
+rather than excluding itself.
 
 ### Markdown formatting
 

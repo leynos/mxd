@@ -9,6 +9,7 @@ asserts.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 import typing as typ
@@ -31,7 +32,17 @@ AMBIENT = (
     "PG_WARM_DIR",
     "PG_VERSION_REQ",
     "PG_EMBEDDED_WORKER",
+    "PGTESTKIT_RELEASE_CHECKSUMS",
 )
+RELEASE_TARGETS = (
+    "aarch64-apple-darwin",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+)
+MATCHING_WORKER = "#!/usr/bin/env sh\nexit 0\n"
+STALE_WORKER = "#!/usr/bin/env sh\nexit 1\n"
 
 
 def run_make(
@@ -127,6 +138,24 @@ def populate_tree(root: Path, layout: CacheLayout, *, complete: bool) -> None:
         (timezone / "UTC").symlink_to("nowhere")
 
 
+def sha256_text(text: str) -> str:
+    """Return the lowercase SHA-256 digest of UTF-8 text."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def write_release_checksums(path: Path, setup_body: str, worker_body: str) -> Path:
+    """Write a fake release checksum manifest covering every release target."""
+    worker_digest = sha256_text(worker_body)
+    setup_digest = sha256_text(setup_body)
+    lines = [
+        "# fake release checksums",
+        "version 0.9.0",
+        *(f"{target} {worker_digest} {setup_digest}" for target in RELEASE_TARGETS),
+    ]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
 def make_host(tmp_path: Path, layout: CacheLayout | None = None) -> Host:
     """Build a host whose `pgtestkit` leaves the cache in `layout`'s shape."""
     layout = layout or CacheLayout()
@@ -156,21 +185,32 @@ echo "${{PG_RUNTIME_DIR:-}} ${{PG_DATA_DIR:-}}" > "{seen}"
         setup_dir = tmp_path / "install-bin"
         setup_dir.mkdir()
         path = f"{setup_dir}:/usr/bin:/bin"
-        workers = [setup_dir / "pg_worker", bin_dir / "pg_worker"]
+        worker_files = [
+            (setup_dir / "pg_worker", MATCHING_WORKER),
+            (bin_dir / "pg_worker", STALE_WORKER),
+        ]
     else:
         setup_dir = bin_dir
         path = f"{bin_dir}:/usr/bin:/bin"
-        workers = [] if layout.worker == "missing" else [setup_dir / "pg_worker"]
+        worker_files = (
+            []
+            if layout.worker == "missing"
+            else [(setup_dir / "pg_worker", MATCHING_WORKER)]
+        )
     fake = setup_dir / FAKE_NAME
     fake.write_text(body, encoding="utf-8")
     fake.chmod(0o755)
-    for worker in workers:
-        worker.write_text("#!/usr/bin/env sh\nexit 0\n", encoding="utf-8")
+    for worker, contents in worker_files:
+        worker.write_text(contents, encoding="utf-8")
         worker.chmod(0o755)
+    manifest = write_release_checksums(
+        tmp_path / "pgtestkit-release-checksums.txt", body, MATCHING_WORKER
+    )
     env = {
         "HOME": str(tmp_path / "home"),
         "PATH": path,
         "PG_BINARY_CACHE_DIR": str(cache_root),
+        "PGTESTKIT_RELEASE_CHECKSUMS": str(manifest),
     }
     return Host(env=env, cache=cache, seen=seen)
 
