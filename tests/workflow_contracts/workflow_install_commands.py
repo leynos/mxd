@@ -9,39 +9,53 @@ from __future__ import annotations
 
 import re
 import shlex
+from collections.abc import Iterator
 
 _PACKAGE = re.compile(r"pgtestkit@(.+)")
 _SEPARATOR_CHARS = frozenset(";&|<>()\n")
 
 
-def _shell_commands(run: str) -> list[list[str]]:
-    """Split a shell run body into executable token lists."""
+def _shell_tokens(run: str) -> Iterator[str]:
+    """Yield tokens from a shell run body, with newlines as separators."""
     lexer = shlex.shlex(
         run.replace("\\\n", " "), posix=True, punctuation_chars=";&|<>()\n"
     )
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     lexer.commenters = ""
+    yield from lexer
+
+
+def _uncommented(tokens: Iterator[str]) -> Iterator[str]:
+    """Drop shell comment text while keeping newline separators."""
+    in_comment = False
+    for token in tokens:
+        if in_comment:
+            in_comment = token != "\n"
+            if not in_comment:
+                yield token
+        elif token.startswith("#"):
+            in_comment = True
+        else:
+            yield token
+
+
+def _is_separator(token: str) -> bool:
+    """Report whether the token separates shell commands."""
+    return bool(token) and all(ch in _SEPARATOR_CHARS for ch in token)
+
+
+def _shell_commands(run: str) -> list[list[str]]:
+    """Split a shell run body into executable token lists."""
     commands: list[list[str]] = []
     current: list[str] = []
-    in_comment = False
-    for token in lexer:
-        if in_comment:
-            if token == "\n":
-                in_comment = False
-                if current:
-                    commands.append(current)
-                    current = []
-            continue
-        if token.startswith("#"):
-            in_comment = True
-            continue
-        if token and all(ch in _SEPARATOR_CHARS for ch in token):
+    for token in _uncommented(_shell_tokens(run)):
+        if _is_separator(token):
             if current:
                 commands.append(current)
                 current = []
-            continue
-        current.append(token)
+        else:
+            current.append(token)
     if current:
         commands.append(current)
     return commands

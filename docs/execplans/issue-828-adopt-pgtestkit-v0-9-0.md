@@ -618,7 +618,8 @@ review-repair commit addresses them:
   sibling.
 - New `tests/workflow_contracts/workflow_install_commands.py` tokenizes shell
   run bodies with `shlex`, so installer and package matches come only from
-  executable command words rather than comments or quoted `echo` text.
+  executable command words rather than comments or quoted `echo` text; small
+  tokenizer helpers keep its CodeScene complexity below the thresholds.
   `test_embedded_postgres.py` uses it and adds parameterized commented-out,
   quoted-echo and trailing-comment cases; the workflow contract suite now has
   304 tests.
@@ -644,6 +645,23 @@ s; `make test-verification` 69 passed with 1 pre-existing skip;
 504.9 s worktree rebuild). The eight Rust test targets plus `make fetch` took
 222 s. The documentation gates were rerun after the final documentation edits
 and `make fmt`.
+
+A follow-up commit splits the workflow tokenizer into small helpers so its
+CodeScene complexity stays below thresholds. Verification of that final tree
+(2026-12-20, sequential, logs `/tmp/gate5-*.out` and
+`/tmp/gate5-test-postgres-rerun.out`) passed `make check-fmt`,
+`make markdownlint` (85 files, 0 issues), `make nixie`, `make spelling`,
+`make test-workflow-contracts` (304 passed), `make check-locked`,
+`make typecheck`, and `make lint` (16 s; interrogate 100% over 555 definitions,
+Clippy and Whitaker for all three feature sets). One `make test-postgres` run
+hit a transient embedded `pg_ctl` start failure
+(`session_privileges_authenticated_user_can_post_news`) while host load was
+about 15; its isolated rerun passed 546/546 in 28.2 s nextest time. The
+remaining suites also passed: SQLite 633/633, wireframe-only 606/606,
+verification 69 passed with 1 skip, fuzz-harness 8/8, concurrency 7/7 plus 7
+doctests, members 28/28, documentation suites all passing, and rstest-bdd UI
+3/3. `make test-rstest-bdd-ui` used the worktree `target/` because the trybuild
+fixtures resolve from it.
 
 ## Context and orientation
 

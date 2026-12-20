@@ -712,8 +712,8 @@ listed here are unchanged for every in-scope file:
   (+12/-215, recipe assertions), `test_pgtestkit_warm_cache.py` (176 new lines,
   warm-up/cache/worker assertions) and `pgtestkit_make_support.py` (190 new
   lines, shared probes and fake-host builders). The formal review added
-  `workflow_install_commands.py` (69 new lines) for shell-command tokenization;
-  net contract-test delta is +530/-251. `tests/postgres_harness_isolation.rs`
+  `workflow_install_commands.py` (83 new lines) for shell-command tokenization;
+  net contract-test delta is +544/-251. `tests/postgres_harness_isolation.rs`
   (+40/-6) adds a template-key integration test against a real shared cluster.
   `src/server/cli_tests.rs` (+10/-1) and
   `src/server/cli_tests/disabled_formats.rs` (+2/-1) exclude the
@@ -820,6 +820,20 @@ listed here are unchanged for every in-scope file:
   rebuild). The eight Rust test targets plus `make fetch` took 222 s. The
   documentation gates were rerun after the final documentation edits and
   `make fmt`.
+- Tokenizer-refactor local gate run (2026-12-20, sequential, logs
+  `/tmp/gate5-*.out` and `/tmp/gate5-test-postgres-rerun.out`): the workflow
+  tokenizer was split into small helpers to keep CodeScene complexity below
+  thresholds. All gates passed: `make check-fmt`, `make markdownlint` (85
+  files, 0 issues), `make nixie`, `make spelling`,
+  `make test-workflow-contracts` (304 passed), `make check-locked`,
+  `make typecheck`, and `make lint` (interrogate 100% over 555 definitions,
+  Clippy and Whitaker for all three feature sets). One `make test-postgres` run
+  hit a transient embedded `pg_ctl` start failure
+  (`session_privileges_authenticated_user_can_post_news`) while host load was
+  about 15; an isolated rerun passed 546/546 in 28.2 s nextest time. SQLite
+  633/633, wireframe-only 606/606, verification 69 passed with 1 skip,
+  fuzz-harness 8/8, concurrency 7/7 plus 7 doctests, members 28/28,
+  documentation suites all passing, and rstest-bdd UI 3/3.
 - Hosted pull-request CI in `CI` run 50589385543 at `4d97bec` passed all jobs:
   `Install pgtestkit` 0 s (cached), `Download the embedded PostgreSQL binaries`
   18 s, and `Generate coverage for Postgres` 133 s (60.4 s nextest time), with
