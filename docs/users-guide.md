@@ -277,16 +277,20 @@ pgtestkit
 A `pgtestkit` release archive installs both the `pgtestkit` setup binary and
 the matching `pg_worker` helper. Keep `pg_worker` on `PATH` or set
 `PG_EMBEDDED_WORKER` to its absolute path: every cluster lifecycle, including
-unprivileged execution, runs through the worker. The setup command stages a
-PostgreSQL distribution with unprivileged ownership, so the
-`postgresql_embedded` crate can start temporary clusters without root access.
-After invoking the setup command, run `make test` to execute sqlite, postgres,
-and wireframe-only suites; the postgres jobs automatically reuse the staged
-binaries. Both server binaries honour the same `MXD_DATABASE` and `--database`
-values, allowing the setup command to be re-run once and then switching between
-`cargo run --bin mxd` and `cargo run --bin mxd-wireframe-server` without
-additional setup. Refer to `docs/pgtestkit-users-guide.md` for cluster path
-customization and privilege troubleshooting details.
+unprivileged execution, runs through the worker. When using
+`make test-postgres` or `make warm-postgres`, the resolved worker must sit
+beside the verified `pgtestkit` binary, because `pg_worker` has no version
+query and co-location with the one release archive is the available alignment
+check. The setup command stages a PostgreSQL distribution with unprivileged
+ownership, so the `postgresql_embedded` crate can start temporary clusters
+without root access. After invoking the setup command, run `make test` to
+execute sqlite, postgres, and wireframe-only suites; the postgres jobs
+automatically reuse the staged binaries. Both server binaries honour the same
+`MXD_DATABASE` and `--database` values, allowing the setup command to be re-run
+once and then switching between `cargo run --bin mxd` and
+`cargo run --bin mxd-wireframe-server` without additional setup. Refer to
+`docs/pgtestkit-users-guide.md` for cluster path customization and privilege
+troubleshooting details.
 
 `make test-postgres` leaves the PostgreSQL bundle to the harness, which selects
 the newest release. To try another bundle, set `PG_VERSION_REQ` to an exact

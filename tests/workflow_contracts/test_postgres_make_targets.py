@@ -1,16 +1,14 @@
 """The local PostgreSQL recipes carry the settings the embedded cluster needs.
 
 `make test-postgres` and `make warm-postgres` are the local twins of the CI
-steps that `test_embedded_postgres.py` holds, so a local run must not differ
-from CI on the points that made CI fail: the PostgreSQL nextest profile, the
-pinned superuser password, no PostgreSQL bundle pin (the harness chooses),
-throwaway directories for the warm-up, and a warm-up that fails when it
-downloads nothing. The profile runs at default parallelism; the former
-single-slot group is removed. The test recipe is read from `make --dry-run`;
-the warm-up recipe is executed against a fake `pgtestkit` placed where the
-Makefile's `PATH` looks first, so the emptiness guard is driven rather than
-merely matched. The time-zone repair was removed once a fresh `pgtestkit`
-0.9.0 extraction proved to carry both `UTC` and `UCT` as regular files.
+steps in `test_embedded_postgres.py`: the `postgres` nextest profile, the pinned
+superuser password, no bundle pin, throwaway warm-up directories, and a warm-up
+that fails when it downloads nothing or leaves an incomplete cache entry. The
+test recipe is read from `make --dry-run`; the warm-up recipe runs against a
+fake `pgtestkit` placed where the Makefile's `PATH` looks first. The
+verification script repairs legacy missing or dangling `UTC` aliases from `UCT`
+and fails with an actionable removal command when the timezone data cannot be
+repaired.
 """
 
 from __future__ import annotations
@@ -139,25 +137,54 @@ class Host(typ.NamedTuple):
 
 
 class CacheLayout(typ.NamedTuple):
-    """What the fake setup binary leaves in the cache.
+    """What the fake setup binary leaves in the cache and install tree.
 
-    `populates_cache` controls whether anything is downloaded at all.
+    `populates_cache` controls whether the cache holds a complete entry.
     `setup_version` is what `pgtestkit --version` reports. `worker` controls
     where `pg_worker` sits: beside the setup binary, in the ambient
     `~/.cargo/bin` that the Makefile puts first on `PATH`, or absent.
+    `timezone` selects the timezone shape: valid, missing `UTC`, dangling
+    `UTC`, or both files absent. `installs_runtime_root` controls the throwaway
+    installation tree, and `symlinked_cache_root` reaches the cache by symlink.
     """
 
     populates_cache: bool = True
     setup_version: str = "pgtestkit 0.9.0"
     worker: typ.Literal["beside", "ambient", "missing"] = "beside"
+    timezone: typ.Literal["valid", "missing_utc", "dangling_utc", "missing_both"] = (
+        "valid"
+    )
+    installs_runtime_root: bool = True
+    symlinked_cache_root: bool = False
 
 
-def _host(tmp_path: Path, layout: CacheLayout = CacheLayout()) -> Host:
+def _populate_tree(root: Path, layout: CacheLayout, *, complete: bool) -> None:
+    """Create a version entry in `root` shaped by `layout`."""
+    entry = root / "19.0.0"
+    (entry / "bin").mkdir(parents=True, exist_ok=True)
+    if complete:
+        (entry / ".complete").touch()
+    timezone = entry / "share" / "timezone"
+    timezone.mkdir(parents=True, exist_ok=True)
+    if layout.timezone != "missing_both":
+        (timezone / "UCT").touch()
+    if layout.timezone == "valid":
+        (timezone / "UTC").touch()
+    elif layout.timezone == "dangling_utc":
+        (timezone / "UTC").symlink_to("nowhere")
+
+
+def _host(tmp_path: Path, layout: CacheLayout | None = None) -> Host:
     """Build a host whose `pgtestkit` leaves the cache in `layout`'s shape."""
+    layout = layout or CacheLayout()
     bin_dir = tmp_path / "home" / ".cargo" / "bin"
     bin_dir.mkdir(parents=True)
     cache = tmp_path / "cache"
     cache.mkdir()
+    cache_root = cache
+    if layout.symlinked_cache_root:
+        cache_root = tmp_path / "cache-link"
+        cache_root.symlink_to(cache, target_is_directory=True)
     seen = tmp_path / "seen.txt"
     body = f"""#!/usr/bin/env sh
 if [ "${{1:-}}" = "--version" ]; then
@@ -167,7 +194,9 @@ fi
 echo "${{PG_RUNTIME_DIR:-}} ${{PG_DATA_DIR:-}}" > "{seen}"
 """
     if layout.populates_cache:
-        body += f'echo binary > "{cache}/postgres.tar"\n'
+        _populate_tree(cache, layout, complete=True)
+    if layout.installs_runtime_root:
+        _populate_tree(tmp_path / "warm" / "install", layout, complete=False)
     if layout.worker == "ambient":
         setup_dir = tmp_path / "install-bin"
         setup_dir.mkdir()
@@ -187,23 +216,38 @@ echo "${{PG_RUNTIME_DIR:-}} ${{PG_DATA_DIR:-}}" > "{seen}"
     env = {
         "HOME": str(tmp_path / "home"),
         "PATH": path,
-        "PG_BINARY_CACHE_DIR": str(cache),
+        "PG_BINARY_CACHE_DIR": str(cache_root),
     }
     return Host(env=env, cache=cache, seen=seen)
 
 
-def test_warm_postgres_runs_pgtestkit_without_a_timezone_repair() -> None:
-    """The warm-up invokes `pgtestkit` and the obsolete repair is gone."""
+def _warm(
+    tmp_path: Path,
+    host: Host,
+    *extra: str,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Run `warm-postgres` against the fake host."""
+    return _make(
+        "warm-postgres",
+        f"PG_WARM_DIR={tmp_path}/warm",
+        *extra,
+        env=env or host.env,
+    )
+
+
+def test_warm_postgres_runs_pgtestkit_and_verifies_the_cache() -> None:
+    """The warm-up invokes `pgtestkit` and then the cache verification script."""
     recipe = _dry_run("warm-postgres", "PG_WARM_DIR=/scratch/warm")
     assert "pgtestkit" in recipe, recipe
+    assert "verify-pgtestkit-cache.sh" in recipe, recipe
     assert "pg_embedded_setup_unpriv" not in recipe, recipe
-    assert "timezone" not in recipe, "the time-zone repair must be gone"
 
 
 def test_warm_postgres_succeeds_when_the_cache_is_filled(tmp_path: Path) -> None:
-    """Warm-up succeeds and uses throwaway directories when the cache fills."""
+    """Warm-up succeeds and uses throwaway directories when the cache is valid."""
     host = _host(tmp_path)
-    result = _make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
+    result = _warm(tmp_path, host)
     assert result.returncode == 0, result.stdout + result.stderr
     assert host.seen.read_text("utf-8").split() == [
         f"{tmp_path}/warm/install",
@@ -211,11 +255,62 @@ def test_warm_postgres_succeeds_when_the_cache_is_filled(tmp_path: Path) -> None
     ]
 
 
+def test_warm_postgres_repairs_legacy_utc_aliases(tmp_path: Path) -> None:
+    """Missing, dangling, and symlink-root UTC aliases are repaired from UCT."""
+    cases = (
+        CacheLayout(timezone="missing_utc"),
+        CacheLayout(timezone="dangling_utc"),
+        CacheLayout(timezone="missing_utc", symlinked_cache_root=True),
+    )
+    for index, layout in enumerate(cases):
+        case_dir = tmp_path / str(index)
+        case_dir.mkdir()
+        host = _host(case_dir, layout)
+        result = _warm(case_dir, host)
+        assert result.returncode == 0, f"case {index}: {result.stdout}{result.stderr}"
+        for tree in (host.cache, case_dir / "warm" / "install"):
+            utc = tree / "19.0.0" / "share" / "timezone" / "UTC"
+            assert utc.is_symlink(), f"case {index}: {utc} must be repaired"
+            assert os.readlink(utc) == "UCT", f"case {index}: {utc} must point to UCT"
+
+
+def test_warm_postgres_rejects_an_unrepairable_cache_entry(tmp_path: Path) -> None:
+    """An entry missing both timezone files fails with removal instructions."""
+    host = _host(tmp_path, CacheLayout(timezone="missing_both"))
+    result = _warm(tmp_path, host)
+    assert result.returncode != 0, "a stale cache entry must fail the warm-up"
+    assert "share/timezone/UTC" in result.stderr, result.stderr
+    assert "rm -rf" in result.stderr, result.stderr
+
+
+def test_warm_postgres_fails_when_the_install_root_is_missing(
+    tmp_path: Path,
+) -> None:
+    """A warm-up that does not create its throwaway install tree fails."""
+    host = _host(tmp_path, CacheLayout(installs_runtime_root=False))
+    result = _warm(tmp_path, host)
+    assert result.returncode != 0, "a missing install root must fail the warm-up"
+    assert "did not create" in result.stderr, result.stderr
+
+
 def test_warm_postgres_fails_when_nothing_was_downloaded(tmp_path: Path) -> None:
     """An empty cache after the setup binary ran fails the recipe."""
     host = _host(tmp_path, CacheLayout(populates_cache=False))
-    result = _make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
+    result = _warm(tmp_path, host)
     assert result.returncode != 0, "an empty cache must fail the warm-up"
+
+
+def test_warm_postgres_fails_when_the_cache_has_no_complete_entry(
+    tmp_path: Path,
+) -> None:
+    """A non-empty cache holding only lock files is rejected."""
+    host = _host(tmp_path, CacheLayout(populates_cache=False))
+    locks = host.cache / ".locks"
+    locks.mkdir()
+    (locks / "19.0.0.lock").touch()
+    result = _warm(tmp_path, host)
+    assert result.returncode != 0, "a lock-only cache must fail the warm-up"
+    assert "no complete version entry" in result.stderr, result.stderr
 
 
 def test_warm_postgres_requires_a_cache_directory(tmp_path: Path) -> None:
@@ -262,8 +357,24 @@ def test_warm_postgres_fails_when_a_stale_worker_shadows_the_matching_one(
     assert not host.seen.exists(), "the setup binary must not run with a stale worker"
 
 
-def test_warm_postgres_accepts_a_worker_from_the_environment(tmp_path: Path) -> None:
-    """`PG_EMBEDDED_WORKER` satisfies the worker check without `PATH`."""
+def test_warm_postgres_accepts_a_sibling_worker_from_the_environment(
+    tmp_path: Path,
+) -> None:
+    """`PG_EMBEDDED_WORKER` may name the worker beside the setup binary."""
+    host = _host(tmp_path, CacheLayout(worker="ambient"))
+    setup_dir = tmp_path / "install-bin"
+    worker = setup_dir / "pg_worker"
+    worker.write_text("#!/usr/bin/env sh\nexit 0\n", encoding="utf-8")
+    worker.chmod(0o755)
+    env = {**host.env, "PG_EMBEDDED_WORKER": str(worker)}
+    result = _warm(tmp_path, host, env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_warm_postgres_rejects_a_worker_from_the_environment_outside_the_install(
+    tmp_path: Path,
+) -> None:
+    """A `PG_EMBEDDED_WORKER` outside the setup binary's directory is refused."""
     host = _host(tmp_path, CacheLayout(worker="missing"))
     elsewhere = tmp_path / "worker-bin"
     elsewhere.mkdir()
@@ -271,8 +382,12 @@ def test_warm_postgres_accepts_a_worker_from_the_environment(tmp_path: Path) -> 
     worker.write_text("#!/usr/bin/env sh\nexit 0\n", encoding="utf-8")
     worker.chmod(0o755)
     env = {**host.env, "PG_EMBEDDED_WORKER": str(worker)}
-    result = _make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=env)
-    assert result.returncode == 0, result.stdout + result.stderr
+    result = _warm(tmp_path, host, env=env)
+    assert result.returncode != 0, "an out-of-tree explicit worker must be refused"
+    assert "not beside" in result.stderr, result.stderr
+    assert not host.seen.exists(), (
+        "the setup binary must not run with a mismatched worker"
+    )
 
 
 def test_test_postgres_requires_the_pgtestkit_tools(tmp_path: Path) -> None:

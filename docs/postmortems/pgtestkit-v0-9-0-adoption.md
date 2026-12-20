@@ -66,7 +66,12 @@ or direct experiment:
   [#487](https://github.com/leynos/pg-embed-setup-unpriv/issues/487) proposed a
   documented `fixtures` module but did not extend it to this hash helper. A
   follow-up was raised as
-  [#525](https://github.com/leynos/pg-embed-setup-unpriv/issues/525).
+  [#525](https://github.com/leynos/pg-embed-setup-unpriv/issues/525). mxd
+  initially followed the guide, then removed the dependency: the template key
+  is now derived from the embedded Diesel migrations through the public
+  `diesel::migration::MigrationSource` API, so the harness imports no hidden
+  `test_support` path. The upstream documentation gap remains for other
+  adopters.
 - The guide does not state that `pg_worker` has no `--version` (and no
   `--help`). Verifying alignment from the worker binary is therefore
   impossible; the only supported indirect check is the sibling `pgtestkit`
@@ -81,8 +86,12 @@ or direct experiment:
   `share/timezone` files, with `UTC`, `UCT` and `Etc/UTC` missing, while the
   matching 0.9.0 worker extracted all 2,753 files with `UTC` and `UCT` present.
   `make check-pgtestkit-tools` now rejects that shadowing by requiring the
-  resolved `pg_worker` to sit beside the resolved `pgtestkit`, unless
-  `PG_EMBEDDED_WORKER` names one explicitly.
+  resolved `pg_worker` to be the executable named `pg_worker` in the verified
+  `pgtestkit` binary's directory, including when `PG_EMBEDDED_WORKER` is set,
+  so the environment variable cannot bypass the location check. Because the
+  worker cannot report its version, that check is an indirect provenance proxy,
+  not a version proof; the limitation is explicitly accepted and tracked by
+  #522.
 - The guide says every lifecycle uses `pg_worker` and that both CLI binaries
   ship in the release archive, but its CLI and warm-cache walkthroughs do not
   say that the setup-only `pgtestkit` invocation (the warm-up command) itself
@@ -125,70 +134,273 @@ coverage lanes and `make warm-postgres`.
   `PgConnection::establish`, `SET TIME ZONE 'UTC'`, and
   `SELECT current_setting('TimeZone')` against the fresh cache
   `/home/leynos/.cache/pgtestkit-828-perf-valid`) printed `timezone=UTC` and
-  exited 0; no postmaster process remained afterwards. The `warm-postgres`
-  repair from #665 is therefore removed. The guide's cache documentation warns
-  that an old cache entry from a skip-hard-link download can remain stale, and
-  an old worker can produce one; that is documented in the developers' guide
-  and guarded by the tool check rather than repaired automatically.
+  exited 0; no postmaster process remained afterwards. A fresh extraction needs
+  no timezone repair. However, an older cache entry from a skip-hard-link
+  download can remain stale locally or on a persisted runner, and `pgtestkit`
+  trusts an entry with `.complete` and `bin/` without checking its timezone
+  data. `make warm-postgres` therefore runs
+  `scripts/verify-pgtestkit-cache.sh`, which repairs a missing or dangling
+  `share/timezone/UTC` alias from `UCT` (including through a symlinked cache
+  root) and otherwise fails with an actionable `rm -rf` command for an
+  incomplete entry or tree. This preserves the effect of the old #665 repair
+  for legacy entries while documenting that fresh 0.9.0 extractions need none.
 
 ## Performance
 
-### Measurements taken
+### Method and environment
 
-Representative timings on the development host (6 cores, 64 GB RAM; shared
-compile-admission contention was present throughout, so Cargo build times are
-not attributable to `pgtestkit`):
+The controlled local comparison ran the unchanged baseline source snapshot
+(`git archive 3657c9d`, the pull-request base) against the migrated worktree on
+the same host, same day, with consistent 0.2 s RSS sampling.
 
-| Workload                                                 | Before (baseline)                                                                                       | After                                                                                                     | Notes                                                                                                                                                      |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI `Install pg-embed-setup-unpriv` / `Install pgtestkit` | 1–3 s                                                                                                   | 4 s (`ci.yml` run 50373215444, 19:50:24–19:50:28)                                                         | CI step timestamps; `cargo binstall pgtestkit@0.9.0` installs both binaries                                                                                |
-| CI `Download the embedded PostgreSQL binaries`           | 17 s (`main` run 49936266038), 28 s (PR run 49929780939)                                                | 21 s (`ci.yml` run 50373215444, 19:50:28–19:50:49)                                                        | warm-up step before tests; cold cache on the runner                                                                                                        |
-| CI `Generate coverage for Postgres`                      | 115 s on `main`, 192 s on PR 49929780939                                                                | 252 s (`ci.yml` run 50373215444, 19:50:49–19:55:01); nextest summary 709 tests run, 709 passed, 1 skipped | includes tests and coverage upload; includes `admin_postgres` and `postgres_harness_isolation` cases                                                       |
-| Local `make warm-postgres`, cold cache                   | not recorded before adoption                                                                            | 23 s; 119 MB binary cache; 157 MB throwaway install/data tree                                             | matching 0.9.0 worker via `PG_EMBEDDED_WORKER`; includes authenticated GitHub API lookup, PostgreSQL 19.0.0 download and extraction; 2,753 files extracted |
-| Local `make warm-postgres`, warm cache                   | not recorded before adoption                                                                            | 1 s (same populated cache); 158 MB throwaway tree                                                         | matching 0.9.0 worker; only extraction of the throwaway install/data tree runs                                                                             |
-| Local `make test-postgres`                               | not completed: stopped by background task time limit during cold compilation under admission contention | 545 tests passed; nextest test wall 18.8 s (23 s warm invocation)                                         | first full run exposed 4 disabled-format failures from `ortho_config` feature unification; fixed and rerun twice; see verification note below              |
-| PostgreSQL test counts and wall time                     | not recorded                                                                                            | 545 passed locally; 709 passed, 1 skipped in CI coverage lane; 0 failed                                   | local run `--no-default-features --features "postgres test-support legacy-networking"`; includes 29 PostgreSQL-named tests; nextest profile `postgres`     |
+- Host: Rocky Linux 10.2 (kernel 6.12.0-211.62.1.el10_2.x86_64), AMD Ryzen 9
+  3900 with 24 logical CPUs visible, 125 GiB RAM. This session's cgroup allowed
+  18 CPUs and 96 GiB. Shared compile-admission capacity was four, and the host
+  load average from other agents was roughly 26–112 during the measured runs,
+  so wall-clock times are noisy; raw repetitions and medians are shown rather
+  than a single number.
+- Tools: baseline used the published `pg-embed-setup-unpriv` 0.7.0 helper pair
+  in `/home/leynos/.cache/pgtestkit-828-baseline-070` with its own populated
+  cache (`...-baseline-cache`); after used the installed `pgtestkit` 0.9.0 pair
+  with the populated cache `...-after-cold1-cache`. The separately verified
+  clean-install pair (the same two binaries from
+  `cargo binstall pgtestkit@0.9.0` into `...-clean-install`) is used for the
+  suite runs. Both sides used PostgreSQL 19.0.0 from the same upstream release
+  archive.
+- Warm-up: `make warm-postgres` with a fresh throwaway `PG_RUNTIME_DIR` and
+  `PG_DATA_DIR` under `/tmp` each repetition. Cold repetitions used a new empty
+  `PG_BINARY_CACHE_DIR` with a scoped `GITHUB_TOKEN` for the release lookup;
+  warm repetitions used the already-populated cache. Five warm repetitions and
+  three cold repetitions per side. Where a run failed for an unrelated reason
+  (an anonymous GitHub 403, an empty token), that attempt was discarded and
+  repeated; the discarded attempts are listed below.
+- Rust suite: `cargo nextest run --locked` with `--no-default-features` and
+  features `postgres test-support legacy-networking` through
+  `/tmp/bench_runner3.py`, with `NEXTEST_PROFILE=postgres`, a fresh
+  `PG_EMBED_ROOT` per run, and prebuilt target directories
+  (`...-baseline-target` and `~/.cache/pgtestkit-828-after-target`) so
+  compilation was outside the measured window. The worktree `target/` directory
+  was removed by an external host cleanup partway through the focused runs, so
+  the after side was rebuilt with the same flags into the stable cache
+  directory before measurements resumed. The after side used
+  `RUSTFLAGS="-D warnings -Zthreads=8 -Clink-arg=-fuse-ld=mold"`, matching the
+  repository gate; the baseline side used the same toolchain without gate
+  flags, which does not affect test execution. The runner sampled descendant
+  process RSS every 0.2 s, plus any `postgres` process whose command line
+  contained the run's unique `PG_EMBED_ROOT`, and recorded `du` sizes, slot
+  directories, and leftover processes after each run.
+- Focused provisioning: individual PostgreSQL tests selected with nextest's
+  `-E` filter, each in a fresh `PG_EMBED_ROOT`, to compare per-test database
+  provisioning and check serial (`-j 1`) versus default parallelism.
+- Caveat: 0.7.0 runs unprivileged bootstrap in-process and ignores the worker
+  (`test_support/fixtures.rs`
+  `worker_binary_from_env_ignores_env_for_unprivileged_bootstrap`), while 0.9.0
+  selects the subprocess worker when one resolves. The comparison therefore
+  includes that execution-mode change, which is part of adopting 0.9.0 rather
+  than a controllable variable.
+
+### Warm-up results
+
+`make warm-postgres` (seconds; median in bold):
+
+| Side     | Cold cache (3 reps)                 | Warm cache (5 reps)                           | Cold peak descendant RSS sum     | Single-process peak           | Warm directory size                                      |
+| -------- | ----------------------------------- | --------------------------------------------- | -------------------------------- | ----------------------------- | -------------------------------------------------------- |
+| Baseline | 22.356, 21.731, 19.487 → **21.731** | 1.181, 1.294, 1.099, 1.565, 1.232 → **1.232** | **117,128 KB** (110,356–123,980) | **85,156 KB** (79,436–92,780) | 119 MB install only                                      |
+| After    | 20.449, 20.337, 18.819 → **20.337** | 1.258, 1.182, 1.232, 1.216, 1.488 → **1.232** | **124,224 KB** (117,208–125,556) | **86,108 KB** (80,100–91,484) | **158 MB** (119 MB install + 40 MB initialized data dir) |
+
+Warm-cache peak descendant RSS sum median was 80,328 KB baseline and 83,672 KB
+after (single-process median 58,760 KB vs 56,676 KB). The warm-up cost is
+therefore comparable within host noise: cold is about 6% faster after and warm
+is identical at the median, while the after side leaves a 40 MB initialized
+`data` directory in the throwaway tree (157–158 MB versus 118–119 MB). The
+binary cache is 119 MB on both sides. The after timings include the new
+`scripts/verify-pgtestkit-cache.sh` pass over the cache and install tree.
+
+Discarded failed attempts: one baseline anonymous cold run returned GitHub HTTP
+403 during release lookup, and one after cold run with an empty token exited 2
+after 0.3 s. Earlier non-controlled runs that resolved an ambient 0.5.2
+`pg_worker` produced a 253-file-short extraction without `UTC`/`UCT`; those
+timings are excluded and the failure mode is described under Documentation.
+
+### Full PostgreSQL suite results
+
+Three repetitions per side at nextest's default parallelism, each with a fresh
+`PG_EMBED_ROOT`:
+
+| Run        | Host load before → after | Process wall | nextest wall | Sum of test times | Longest test | Avg concurrency | Tests passed       | Peak RSS sum (marked)       | Peak postmasters | Root size | Leftover processes |
+| ---------- | ------------------------ | ------------ | ------------ | ----------------- | ------------ | --------------- | ------------------ | --------------------------- | ---------------- | --------- | ------------------ |
+| Baseline 1 | 26.24 → 31.44            | 25.484 s     | 23.077 s     | 340.031 s         | 7.271 s      | 14.73           | 549/549            | 1,219,780 KB (843,096 KB)   | 13               | 119 MB    | 0                  |
+| Baseline 2 | 29.67 → 28.62            | 21.224 s     | 18.117 s     | 259.220 s         | 6.779 s      | 14.31           | 548/549 (1 failed) | 1,734,092 KB (1,267,408 KB) | 17               | 119 MB    | 0                  |
+| Baseline 3 | 42.85 → 58.75            | 39.161 s     | 35.186 s     | 599.024 s         | 10.810 s     | 17.02           | 549/549            | 1,659,360 KB (1,156,612 KB) | 18               | 119 MB    | 0                  |
+| After 1    | 29.88 → 35.58            | 28.365 s     | 25.380 s     | 390.969 s         | 9.937 s      | 15.40           | 546/546            | 1,475,500 KB (1,040,608 KB) | 16               | 174 MB    | 0                  |
+| After 2    | 28.62 → 28.23            | 23.929 s     | 20.758 s     | 312.537 s         | 7.480 s      | 15.06           | 546/546            | 1,944,876 KB (1,420,380 KB) | 17               | 174 MB    | 0                  |
+| After 3    | 61.31 → 111.91           | 100.217 s    | 80.801 s     | 1,386.403 s       | 22.100 s     | 17.16           | 546/546            | 2,067,696 KB (1,581,908 KB) | 18               | 174 MB    | 0                  |
+
+Medians per side (baseline / after): process wall 25.484 / 28.365 s, nextest
+wall 23.077 / 25.380 s, sum of test times 340.031 / 390.969 s, longest test
+7.271 / 9.937 s, average concurrency 14.73 / 15.40, peak RSS sum 1,659,360 /
+1,944,876 KB. All after repetitions passed. The one baseline failure was
+`wireframe_xor_compat::wireframe_xor_compat_xor_encoded_login_succeeds` in
+repetition 2, panicking at `tests/wireframe_xor_compat.rs:138` with
+`failed to start wireframe test server`; that test passed in baseline
+repetitions 1 and 3 and in every after repetition, and belongs to the same
+host-load-sensitive wireframe test-server startup class observed before the
+migration. It is reported rather than discarded.
+
+The baseline ran 549 tests and the after tree ran 546: the four
+`mxd::server::cli::tests::disabled_formats` cases are excluded from PostgreSQL
+test builds because `pgtestkit`'s `ortho_config` features unify format parsing
+(the contract is covered by the default test build), and the after tree adds
+the template-name integration test
+(`template_database_name_tracks_embedded_migrations`).
+
+Test counts and wall time are close, but the medians are 10–15% longer on the
+after side in repetitions 1 and 2 (paired at moderate host load), and
+repetition 3 was 2.3× longer during a load spike to 112. Test-time sums
+normalize out some of the scheduling difference: the after sum is 15% higher in
+repetitions 1 and 2 and 2.3× higher in repetition 3. The difference was not
+uniform across workloads: in the focused runs below, the fresh-cluster UTC test
+was slower after (median 6.995 vs 1.880 s), the two-cluster isolation test was
+faster after under lower host load (3.734 vs 9.214 s, baseline load 69.8–76.6
+versus after 53.8–69.0), and template-clone and admin medians were close (2.310
+vs 2.818 s and 2.662 vs 2.386 s). Wireframe BDD binaries, which start a fresh
+cluster per scenario, were markedly slower after in paired suite runs. That
+fresh-cluster pattern is consistent with the execution-mode change (0.7.0
+bootstraps in-process for unprivileged runs; 0.9.0 launches the `pg_worker`
+subprocess for setup, start, stop and cleanup), because tests that start fresh
+clusters pay for worker spawns while template-clone tests do not. The
+measurements do not isolate that variable from host load, so the effect on
+fresh-cluster tests is recorded as a hypothesis rather than a proven
+attribution; the suite is not shown to be faster or slower beyond host noise.
+
+Both sides left zero processes under the run's root after completion and no
+slot data directories in the reported run (`slot_entries=0`). The after root
+was 174 MB versus 119 MB baseline; one after repetition showed one leftover
+`base` data directory from an async cluster dropped without an explicit
+`stop_async()`, consistent with the documented best-effort async-drop caveat,
+and it is swept on the next bootstrap. Peak postmasters were 13–18 per side,
+matching nextest's concurrent cluster count.
+
+### Focused provisioning and contention results
+
+Single-test workloads, five repetitions per side, each in a fresh
+`PG_EMBED_ROOT`; test time is nextest's per-test duration and process wall is
+the complete `cargo nextest run` invocation. The UTC and admin tests start one
+fresh cluster each via `PostgresTestDb::new()`; isolation starts two fresh
+clusters concurrently; the template test uses
+`PostgresTestDb::new_from_template()` and forcibly drops a leaked connection.
+
+| Workload              | Side     | Test time median (range) | Process wall median (range) | Peak RSS sum median (range)  | Marked RSS median | Peak postmasters | Root   | Leftovers | Host load range |
+| --------------------- | -------- | ------------------------ | --------------------------- | ---------------------------- | ----------------- | ---------------- | ------ | --------- | --------------- |
+| UTC, fresh cluster    | Baseline | 1.880 s (1.799–3.021)    | 3.648 s (3.625–6.731)       | 125,800 KB (121,200–131,284) | 85,272 KB         | 1                | 119 MB | 0         | 33.8–36.7       |
+| UTC, fresh cluster    | After    | 6.995 s (2.699–9.767)    | 14.816 s (4.975–16.539)     | 125,236 KB (120,060–165,952) | 56,380 KB         | 1                | 119 MB | 0         | 33.4–62.7       |
+| Isolation, 2 clusters | Baseline | 9.214 s (3.991–20.590)   | 19.938 s (9.059–26.080)     | 219,248 KB (209,916–258,840) | 176,892 KB        | 2                | 119 MB | 0         | 69.8–76.6       |
+| Isolation, 2 clusters | After    | 3.734 s (3.184–4.573)    | 5.415 s (4.770–7.407)       | 203,372 KB (198,240–254,496) | 144,728 KB        | 2                | 119 MB | 0         | 53.8–69.0       |
+| Template clone + drop | Baseline | 2.818 s (2.479–3.945)    | 5.506 s (4.326–8.546)       | 135,592 KB (125,596–166,216) | 93,748 KB         | 1                | 119 MB | 0         | 48.2–52.8       |
+| Template clone + drop | After    | 2.310 s (1.963–3.315)    | 4.131 s (3.893–6.491)       | 129,728 KB (125,232–151,808) | 89,244 KB         | 1                | 119 MB | 0         | 40.9–49.7       |
+| Admin, fresh cluster  | Baseline | 2.386 s (2.282–3.281)    | 4.238 s (4.118–7.154)       | 127,972 KB (119,264–147,012) | 84,720 KB         | 1                | 119 MB | 0         | 33.1–39.0       |
+| Admin, fresh cluster  | After    | 2.662 s (2.357–4.152)    | 4.896 s (3.977–7.744)       | 134,928 KB (126,048–149,584) | 92,500 KB         | 1                | 119 MB | 0         | 34.5–35.7       |
+
+All focused runs passed and left no process under the run root. The UTC
+fresh-cluster test is the clearest after-side cost in this set: baseline
+repetitions at load 33.8–36.7 took 1.80–3.02 s, whereas after repetition 1 at
+load 33.4 took 2.70 s, repetitions 2–3 at load 33.6–35.8 took 6.22–7.00 s, and
+repetitions 4–5 at load 55.2–62.7 took 7.40–9.77 s. Host load does not explain
+the difference between baseline and after repetitions 2–3 at the same load; the
+subprocess worker lifecycle is a plausible contributor but was not isolated.
+The isolation result moves the other way while its baseline load was 70–77
+versus after 54–69, and its baseline range (3.99–20.59 s) is wide, so it is not
+evidence of a speedup beyond load noise. Template-clone and admin medians are
+close (differences smaller than their ranges). Root size was 119 MB on both
+sides for every single-test run, and peak RSS scales with the number of live
+clusters: about 120–166 MB for one cluster and 198–259 MB for two.
+
+Contention was tested with a four-test subset (UTC, isolation, template drop
+and admin) at nextest's default parallelism (`par`) and with `--jobs 1`
+(`serial`), three repetitions per side in fresh roots:
+
+| Side     | Mode     | Process wall (reps) → median    | Sum of test times (reps) → median | Peak postmasters | Leftovers | Host loads       |
+| -------- | -------- | ------------------------------- | --------------------------------- | ---------------- | --------- | ---------------- |
+| Baseline | `par`    | 23.757, 6.365, 5.799 → 6.365    | 37.900, 12.117, 11.201 → 12.117   | 4                | 0         | 79.2, 70.7, 59.6 |
+| After    | `par`    | 19.466, 6.819, 5.866 → 6.819    | 32.283, 13.851, 10.417 → 13.851   | 4                | 0         | 74.4, 65.2, 57.4 |
+| Baseline | `serial` | 11.897, 11.046, 9.323 → 11.046  | 10.416, 9.174, 7.672 → 9.174      | 2                | 0         | 54.3, 54.1, 43.5 |
+| After    | `serial` | 14.724, 10.264, 11.560 → 11.560 | 13.177, 8.150, 9.643 → 9.643      | 2                | 0         | 56.3, 46.8, 40.5 |
+
+All runs passed four of four tests. The parallel median was 6.365 s baseline
+and 6.819 s after versus 11.046 s and 11.560 s serial, a 1.74× and 1.70×
+wall-time gain from running the four tests at once. Average concurrency (sum of
+test times divided by wall) was 1.60, 1.90 and 1.93 baseline and 1.66, 2.03 and
+1.78 after in the three parallel repetitions. The first parallel repetition on
+each side ran at host load 74–79 and took 3–4× longer than the later parallel
+repetitions (23.757 s baseline, 19.466 s after), showing cluster-start
+contention under host load rather than a nextest lock or serializing group:
+neither side configures a test group for the postgres profile. The serial run
+is the serial share of this subset: forcing `--jobs 1` roughly doubles the wall
+time versus parallel while halving the peak postmasters from four to two, which
+is the expected one-cluster-per-test-process behaviour.
+
+### CI results
+
+CI timings are from GitHub Actions step timestamps on shared GitHub-hosted
+runners and are not a controlled comparison: build and Cargo cache state vary
+between runs, and the PostgreSQL coverage step includes other work.
+
+| Workload                                                 | Before (baseline)                                          | After                                                                                               |
+| -------------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| CI `Install pg-embed-setup-unpriv` / `Install pgtestkit` | 1 s (`main` run 49936266038), 3 s (PR run 49929780939)     | 4 s (`ci.yml` run 50373215444 at `c4daf8b`), cache hit 0 s (run 50380687386 at `59e6730`)           |
+| CI `Download the embedded PostgreSQL binaries`           | 17 s (`main` run 49936266038), 28 s (PR run 49929780939)   | 21 s (`c4daf8b`), 20 s (`59e6730`)                                                                  |
+| CI `Generate coverage for Postgres`                      | 115 s (`main` run 49936266038), 192 s (PR run 49929780939) | 252 s (`c4daf8b`, 709 tests run, 709 passed, 1 skipped), 142 s (`59e6730`, same 709/709, 1 skipped) |
+| Local `make test-postgres`                               | see full PostgreSQL suite results above                    | see full PostgreSQL suite results above                                                             |
+
+The two after runs at different heads show the step duration tracking runner
+conditions rather than a fixed regression: the same 709-test PostgreSQL
+coverage lane took 252 s and then 142 s. The job logs list the PostgreSQL test
+names (`admin_postgres`, `postgres_harness_isolation`,
+`postgres_force_drop_cleanup`) as passed, so the tests actually ran in CI.
 
 The local `make warm-postgres` runs used the installed `pgtestkit` 0.9.0 setup
 binary and, after the tool check was tightened, the matching `pg_worker` named
-explicitly with `PG_EMBEDDED_WORKER`. They completed without the timezone
-repair and with a cache containing `share/timezone/UTC` and `UCT`, confirming
-the reduced warm-up works end to end. Cache and throwaway directory sizes were
-measured with `du -sh`. Earlier runs that resolved an ambient 0.5.2 `pg_worker`
-from `~/.cargo/bin` produced a 253-file-short extraction without `UTC`/`UCT`;
-their timings are excluded, and that failure mode is described under
-Documentation.
+explicitly with `PG_EMBEDDED_WORKER`. They completed without an unconditional
+timezone repair and with a cache containing `share/timezone/UTC` and `UCT`,
+confirming the cache verification works end to end; the legacy repair path is
+covered by contract tests rather than by a fresh extraction. Cache and
+throwaway directory sizes were measured with `du -sh`.
 
 ### Limitations
 
-- The baseline local `make test-postgres` did not complete: the background
-  task was stopped by the system time limit while Cargo was still compiling,
-  and the compile-admission queue on the shared host was heavily congested. No
-  local baseline test duration or count exists. The CI baseline above is from
-  step timestamps in existing GitHub Actions runs and concerns the PostgreSQL
-  coverage steps, not a controlled benchmark.
-- The CI after measurements come from pull-request run 50373215444 (`ci.yml`
-  coverage job at head `c4daf8b`, GitHub-hosted runner) and compare a single
-  run against single baseline runs on `main` and a prior PR; the coverage job
-  includes other work whose build/compile cache state varies between runs, so
-  the PostgreSQL step's 252 s versus the 115–192 s baseline is not a controlled
-  comparison. The local command times include shared compile-admission waits
-  and package-cache lock contention from other agents, so only the nextest
-  summary duration (18.8 s local, 73.1 s in CI) is a clean test-wall
-  measurement.
-- No controlled before/after comparison of per-test database provisioning was
-  possible without running the old harness on the same host under the same
-  admission conditions. The template-clone path and its harness code are
-  unchanged by the migration, so the expected provisioning cost is the same;
-  this is a reasoned expectation, not a measurement.
-- Peak resident memory was not measured. After the full local run, no
-  `/var/tmp/pg-embed-1000` postmaster process remained; dead slot lock and
-  pgpass files remain under `/var/tmp/pg-embed-1000/data` and are swept by the
-  next bootstrap. Async clusters dropped without an explicit `stop_async()`
-  (the documented best-effort path used by the existing `new_async` wrapper)
-  can leave one slot data directory behind until that sweep; the full run left
-  one 56 MB directory, while a library-only run using the same async helper
-  left six. The `pgtestkit` guide documents this async-drop caveat.
+- The host was shared with other agents throughout: load averages of roughly
+  26–112 on 24 logical CPUs (cgroup limit 18 CPUs), and compile-admission
+  contention from four shared slots. Local wall-clock times include that noise.
+  The benchmark was run on one machine (AMD Ryzen 9 3900, Rocky Linux 10.2) and
+  is not a cross-platform or CI-runner measurement; CI timings are reported
+  separately and are not controlled.
+- Warm-up repetitions were not perfectly interleaved: the warm baseline set ran
+  before the warm after set, and the cold sets were run on either side of the
+  22:49–22:51 UTC window. The raw repetitions and medians are reported so the
+  spread is visible. Cold runs used a freshly populated cache and therefore
+  contacted the GitHub release API; timings include the network download and
+  vary with that service.
+- Baseline ran `pg-embed-setup-unpriv` 0.7.0, whose unprivileged bootstrap runs
+  in-process and ignores `pg_worker`, while `pgtestkit` 0.9.0 launches the
+  `pg_worker` subprocess when one resolves. That execution-mode difference is
+  inherent in the adoption and is included in the after timings; it is not a
+  variable the benchmark could separate unchanged.
+- Peak RSS is sampled every 0.2 s over the process tree and by root-path marker;
+  short spikes between samples could be missed. Single-process peak and sum of
+  descendant processes are reported separately because Rust test binaries and
+  spawned `postgres` processes are not comparable 1:1.
+- Root privilege mode could not be exercised: `sudo -n` requires a password,
+  and an unprivileged user namespace cannot switch to `nobody`
+  (`su: cannot set groups: Operation not permitted`). Only unprivileged mode
+  was measured; root mode is an explicitly accepted unverified path.
+- The main-branch coverage workflow runs only on pushes to `main`, so its
+  result at this head can only be verified after merge; this is an accepted
+  pre-merge limitation. The pull-request coverage lane was run and passed.
+- Async clusters dropped without an explicit `stop_async()` (the documented
+  best-effort path used by the existing `new_async` wrapper) can leave one slot
+  data directory behind until the next bootstrap sweep; the post-run directory
+  observations are recorded with the suite results above. The `pgtestkit` guide
+  documents this async-drop caveat.
 
 ### Findings and hypotheses
 
@@ -199,21 +411,28 @@ Documentation.
   worker, or a `pg_worker` from another directory shadowing the verified
   install. The local `warm-postgres` timings confirm the warm-up succeeds on
   the installed pair.
-- **Demonstrated:** the timezone repair is unnecessary for fresh 0.9.0
-  extractions; removing it removes filesystem walking over the cache and
-  install tree from the warm-up.
+- **Demonstrated:** a fresh 0.9.0 extraction needs no timezone repair; the
+  unconditional rewrite was replaced by validation plus legacy repair in
+  `scripts/verify-pgtestkit-cache.sh`, so stale entries are still handled but a
+  healthy cache is only checked. The warm-up cost is comparable to 0.7.0 (see
+  warm-up results), while the after side leaves a 40 MB initialized data
+  directory in the throwaway tree.
 - **Demonstrated:** a cold warm-up depends on authenticated GitHub API access.
   An anonymous local run failed with `HTTP status client error (403 Forbidden)`
   for `https://api.github.com/repos/theseus-rs/postgresql-binaries/releases`;
   with `GITHUB_TOKEN` set, the matching 0.9.0 worker completed the cold warm-up
-  in 23 s and filled the cache. CI already sets the token on the warm-up step,
-  and the developers' guide now records the local symptom.
-- **Demonstrated:** the local PostgreSQL suite executed and passed: 545 tests
-  run, 545 passed, 0 skipped across 37 binaries in 18.8 s of nextest test time.
-  The PostgreSQL-named tests all ran, including
-  `postgres_harness_isolation::{concurrent_test_databases_are_isolated,cluster_accepts_the_utc_time_zone}`,
-  `postgres_force_drop_cleanup::dropping_fast_database_forcibly_terminates_leaked_connections`,
-  and `admin_postgres::create_user_against_embedded_postgres`.
+  in 20.3 s (median) and filled the cache. CI already sets the token on the
+  warm-up step, and the developers' guide now records the local symptom.
+- **Demonstrated:** the PostgreSQL suites executed and passed. The full
+  PostgreSQL-feature nextest suite ran 546 tests on the after side and passed
+  all three controlled repetitions, with the PostgreSQL-named tests present
+  (`postgres_harness_isolation`, `postgres_force_drop_cleanup`,
+  `admin_postgres`), and the local `make test-postgres` gate runs 546 root
+  package tests. The controlled baseline-versus-after suite results are
+  recorded above; the after medians were 10–15% slower in paired repetitions 1
+  and 2 and 2.3× slower during a load spike in repetition 3, which the noise
+  and the in-process versus subprocess execution-mode change do not allow
+  attributing to one cause.
 - **Demonstrated:** adopting the single `ortho_config` 0.12.0 unified format
   features across the test graph. `pgtestkit` enables `ortho_config`'s `json5`,
   `yaml` and `toml` features, so a postgres test build parsed those formats
@@ -223,14 +442,31 @@ Documentation.
   unification is documented in `docs/design.md`; the mxd binary's non-test
   graph does not include `pgtestkit`, so the shipped format surface is
   unchanged.
-- **Hypothesis (supported, not controlled):** because the parallel PostgreSQL
-  test leg uses separate cluster data directories per process and already ran
-  without a nextest serializing group before the migration, the adoption should
-  not materially change suite wall time. The after-run is 18.8 s for 545 tests
-  at default parallelism; no local baseline exists for comparison.
+- **Demonstrated:** the postgres nextest profile has no serializing test group
+  on either side (the configuration is unchanged apart from a comment), and the
+  four-test contention subset ran faster with default parallelism than with
+  `--jobs 1` on both sides: median process wall 6.365 vs 11.046 s baseline
+  (1.74×) and 6.819 vs 11.560 s after (1.70×), with peak postmasters falling
+  from four to two. The first parallel repetition on each side coincided with
+  host load 74–79 and took 19–24 s; later parallel repetitions at load 57–71
+  took about 6 s. This is host-load contention on cluster startup, not a test
+  lock or serializing group.
+- **Hypothesis (supported by focused runs and paired per-test timings, not
+  isolated):** the after side's slower fresh-cluster UTC runs (median 6.995 vs
+  1.880 s) and wireframe BDD binaries reflect 0.9.0's subprocess worker mode:
+  unprivileged 0.7.0 bootstraps in-process, whereas 0.9.0 spawns `pg_worker`
+  for setup, start, stop and cleanup. Template-clone operations run as direct
+  handle methods and do not pay a worker spawn per cluster; the template-clone
+  and admin focused medians were close between sides (2.310 vs 2.818 s and
+  2.662 vs 2.386 s). Host load varied too much to separate the effects, and the
+  isolation test median moved the other way under different load; the
+  controlled focused provisioning and contention runs are summarized in the
+  section above.
 - **Unexplained/not attributable:** the development host's compile-admission
-  queue dominates local build durations and made a local baseline impossible
-  within the session; it is unrelated to `pgtestkit`.
+  queue dominates local build durations; the worktree `target/` directory was
+  removed by external host cleanup partway through the focused benchmark runs
+  and the after tree was rebuilt into a cache directory. Neither is related to
+  `pgtestkit` behaviour.
 
 ## API flexibility
 
@@ -245,7 +481,10 @@ compatibility layer:
   a direct fit.
 - **Template databases:** `ensure_template_exists`,
   `create_database_from_template`, and `create_database` remain available and
-  unchanged through the handle; no workaround was needed.
+  unchanged through the handle. The template key no longer uses the hidden
+  `test_support::hash_directory`; it is derived from the embedded Diesel
+  migrations through the public `diesel::migration::MigrationSource` API, so no
+  hidden `pgtestkit` module is imported.
 - **Async and sync lifecycle:** `TestCluster::new_split` and
   `start_async_split` remain send-safe split APIs; the existing
   `spawn_blocking` wrapper in `embedded.rs` stays because the async template
@@ -261,12 +500,14 @@ compatibility layer:
   `PG_EMBEDDED_WORKER`, and `TestBootstrapConfig::with_worker_binary` worked as
   documented. The missing worker version query is an ergonomics and operability
   gap, not an expression problem: the single release archive makes version
-  alignment enforceable by checking the sibling setup binary plus worker
-  presence.
-- **Privilege modes:** only unprivileged execution was available on this
-  host, so the root-to-`nobody` worker path was not exercised here. The
-  library's documented worker rules are unchanged and the harness does not
-  branch on privilege mode.
+  alignment enforceable only indirectly, by checking the sibling setup binary
+  plus worker presence; mxd's check enforces that co-location and disallows the
+  `PG_EMBEDDED_WORKER` bypass, but cannot prove the worker's release identity.
+- **Privilege modes:** root execution was not available on this host: `sudo -n`
+  requires a password, and a user namespace is not the root-to-`nobody`
+  environment the upstream path expects. The library's documented worker rules
+  are unchanged and the harness does not branch on privilege mode; root mode is
+  an explicitly accepted unverified path.
 
 ### Proposed extensions and fit
 
@@ -282,18 +523,21 @@ compatibility layer:
 - A single warm-cache helper
   ([#519](https://github.com/leynos/pg-embed-setup-unpriv/issues/519)) would
   replace the throwaway-bootstrap recipe in `make warm-postgres` and CI with a
-  verified operation. mxd's empty-cache guard exists only because population is
-  best-effort.
+  verified operation. mxd's cache-validation guard exists only because
+  population is best-effort and an existing complete entry is trusted without
+  timezone validation.
 - Documenting worker discovery for launchers that do not inherit `PATH`
   ([#520](https://github.com/leynos/pg-embed-setup-unpriv/issues/520)) would
   help adopters whose test runners are not interactive shells; mxd's Makefile
   and CI both inherit `PATH`, so this did not block it.
 
-None of these proposals would require mxd-specific behaviour. The only
+None of these proposals would require mxd-specific behaviour. The one
 repository-interaction point worth noting upstream is `hash_directory`: the
 v0.9.0 guide documents `test_support::hash_directory` while the module is
 hidden from docs.rs, so adopters following the guide use a path absent from
-generated API docs. Issue
+generated API docs. mxd no longer depends on it after replacing the template
+key with embedded Diesel migration metadata, but the upstream guide still
+points at the hidden helper. Issue
 [#487](https://github.com/leynos/pg-embed-setup-unpriv/issues/487) addressed
 the fixtures module; a follow-up could expose `hash_directory` under the
 documented `fixtures` module or re-export it from the crate root.
@@ -304,8 +548,9 @@ documented `fixtures` module or re-export it from the crate root.
 
 The `pgtestkit` name and `pgtestkit::fixtures` module are clearer than the old
 `pg-embed-setup-unpriv` / `test_support` names. The split between `fixtures`
-(documented) and `test_support` (hidden, still needed for `hash_directory`) is
-the main discoverability wrinkle.
+(documented) and `test_support` (hidden, and still the guide's suggested path
+for `hash_directory`) is the main discoverability wrinkle, although mxd's
+shipped harness no longer imports the hidden module.
 
 ### Type signatures and defaults
 
@@ -322,7 +567,8 @@ the main discoverability wrinkle.
   undocumented (#521) but the resulting API is cleaner.
 - The `TestBootstrapConfig::with_worker_binary` escape hatch for a worker not
   on `PATH` is the clear documented injection point; mxd uses `PATH` in CI and
-  the Makefile and accepts `PG_EMBEDDED_WORKER` in the tool check.
+  the Makefile, and accepts `PG_EMBEDDED_WORKER` only when it names the
+  `pg_worker` beside the verified `pgtestkit` binary.
 
 ### Before and after code
 
@@ -368,6 +614,31 @@ pg-embedded-setup-unpriv = {
 pgtestkit = { version = "0.9.0", optional = true, features = ["async-api"] }
 ```
 
+The template-key helper also moved from the hidden test-support helper to
+supported public metadata:
+
+```rust
+// before
+use pg_embedded_setup_unpriv::test_support::hash_directory;
+let hash = hash_directory("migrations")?;
+let prefix = hash.get(..8).unwrap_or(&hash);
+DatabaseName::new(format!("template_{prefix}"))
+
+// after
+use diesel::{
+    migration::{Migration, MigrationSource},
+    pg::Pg,
+};
+use mxd::db::MIGRATIONS;
+
+let migrations =
+    <diesel_migrations::EmbeddedMigrations as MigrationSource<Pg>>::migrations(&MIGRATIONS)?;
+let latest = migrations
+    .iter()
+    .map(|migration| migration.name().version().to_string())
+    .max();
+```
+
 ### Boilerplate and error handling
 
 - Provisioning both binaries is one `cargo binstall` step, but checking their
@@ -382,9 +653,10 @@ pgtestkit = { version = "0.9.0", optional = true, features = ["async-api"] }
   injected test environment through it must move to `*_with_env` constructors.
 - The failure mode when the worker is missing is clear (`WorkerBinaryMissing`)
   and immediate for every lifecycle operation, including the setup-only CLI.
-- The `warm-postgres` recipe works, but its cache-emptiness guard and
-  throwaway layout remain local glue because cache population is best-effort;
-  #519 proposes returning a verified complete entry.
+- The `warm-postgres` recipe works, but its cache validation and throwaway
+  layout remain local glue because cache population is best-effort and an old
+  cache entry is trusted without timezone validation; #519 proposes returning a
+  verified complete entry.
 
 ### Fit with `rstest`, `rstest-bdd` and nextest
 
@@ -398,48 +670,109 @@ beyond comments.
 
 ### Harness code and dependency delta
 
-Measured from commit `8fb9534` against its parent `169c02f`, excluding
-generated vendored guides, the lockfile, and historical/planning docs:
+Measured for the branch diff against merge base `169c02f` after the assessment
+repairs, excluding generated vendored guides, the lockfile, and
+historical/planning docs:
 
-- Rust harness code changed only in `test-util/Cargo.toml` and four small
-  files under `test-util/src/postgres/`: `common.rs` (+1/-1, import rename),
-  `embedded.rs` (+12/-11, import rename and comment updates), `mod.rs` (+1/-1,
-  module doc), and `shared.rs` (+10/-14, removed two wrapper calls and the
-  guard wrapper, changed the fixture import, added a doc comment). Net
-  production harness code is two lines smaller: the `ensure_worker_env` call and
-  `with_worker_guard` wrapper are gone.
-- `Cargo.lock` removed 15 package entries and added one (`pgtestkit` 0.9.0),
-  net 14 fewer (600 to 586): the retired `pg-embed-setup-unpriv` 0.7.0, the
+- Rust production harness code changed in `test-util/Cargo.toml` (+2/-2) and
+  four files under `test-util/src/postgres/`: `common.rs` (+27/-8, public
+  Diesel migration metadata template key), `embedded.rs` (+14/-13, import
+  rename and comment updates), `mod.rs` (+4/-4, doc comment), and `shared.rs`
+  (+10/-14, removed two wrapper calls and the guard wrapper, changed the
+  fixture import). Net production harness delta is +57/-41 (net +16) across the
+  manifest and four files (+55/-39 in the Rust source alone); the
+  `ensure_worker_env` call, `with_worker_guard` wrapper and hidden
+  `hash_directory` import are gone.
+- `Cargo.lock` removed 153 lines and added 13, and its package count fell from
+  600 to 586 (net 14 fewer): the retired `pg-embed-setup-unpriv` 0.7.0, the
   duplicate `ortho_config` 0.9.0 and `ortho_config_macros` 0.9.0, the `dirs`
   5.0.1, `dirs-sys` 0.4.1 and `redox_users` 0.4.6 subtree, and the nine
   `windows-sys` 0.48.0, `windows-targets` 0.48.5 and import-library 0.48
   entries. One `ortho_config` 0.12.0 and one `pgtestkit` 0.9.0 remain.
-- Local infrastructure: `Makefile` gained `check-pgtestkit-tools` (setup
-  version and worker-location check) and the `PGTESTKIT_VERSION` lookup, and
-  lost the UTC/UCT timezone-repair lines from `warm-postgres`. The net recipe
-  is slightly larger because the worker check guards against shadowing.
+- Local infrastructure: `Makefile` changed +51/-26, including the
+  `check-pgtestkit-tools` version and sibling-worker check, the
+  `PGTESTKIT_VERSION` lookup, and the `verify-pgtestkit-cache.sh` invocation;
+  `scripts/verify-pgtestkit-cache.sh` adds 90 new lines, and
+  `.config/nextest.toml` changed +3/-3 (comment only). Net local automation
+  delta is +144/-29 across those three files.
 - CI workflows: both coverage lanes changed the binstall step from
-  `pg-embed-setup-unpriv@0.7.0` to `pgtestkit@0.9.0`; no new steps were added,
-  because one archive supplies the worker.
-- Tests and contracts: `test_embedded_postgres.py` and
-  `test_postgres_make_targets.py` were updated to the new name and now assert
-  the worker requirement, version drift, the removed timezone repair, and
-  absence of the old package. Added coverage is roughly 100 lines across the
-  two contract modules, offset by the removed timezone-repair assertions.
-  `src/server/cli_tests.rs` excludes the disabled-format contract module from
-  postgres test builds, and `docs/design.md` records the feature-unification
-  reason.
-- Documentation: two v0.9.0 guides vendored (2,517 lines including generated
-  notices), three superseded pg-embed guides retired (1,315 lines), provenance
-  record added, and repository docs updated.
+  `pg-embed-setup-unpriv@0.7.0` to `pgtestkit@0.9.0` (+7/-6 in `ci.yml` and
+  +7/-6 in `coverage-main.yml`); no new steps were added, because one archive
+  supplies the worker.
+- Tests and contracts: `test_embedded_postgres.py` (+84/-35) and
+  `test_postgres_make_targets.py` (+235/-89) were updated to the new name and
+  now assert the worker requirement, version drift, removal of the old package,
+  and the legacy cache repair/failure cases. Net contract-test delta is
+  +319/-124. `tests/postgres_harness_isolation.rs` (+39/-6) adds a template-key
+  integration test against a real shared cluster. `src/server/cli_tests.rs`
+  (+10/-1) and `src/server/cli_tests/disabled_formats.rs` (+2/-1) exclude the
+  disabled-format contract module from postgres test builds, and
+  `docs/design.md` records the feature-unification reason.
+- Documentation: two v0.9.0 guides vendored (2,131 and 386 lines, plus a
+  103-line provenance record), three superseded pg-embed guides retired (697,
+  429 and 189 lines, 1,315 in total), and repository docs updated.
+- Related repository work: #667 (precedent) and #665 (time zone repair) stay
+  closed; mxd #526 and #148 were closed with evidence during this adoption (no
+  `file_serial` remains and the old setup crate is gone); #315 and #218 remain
+  independent; PRs #117 and #121 (`POSTGRES_TEST_URL`) are out of scope and
+  were closed. Upstream issue #526, an unrelated CLI documentation gap, stays
+  open in the upstream tracker.
 
 ### Verification evidence
 
+- Final local gate run on the assessment-repair tree (2026-12-20, on top of
+  `59e6730`; sequential, logs `/tmp/gate-issue-828-*.out`): `make check-fmt`
+  passed; `make markdownlint` 0 issues (85 files); `make nixie` all diagrams
+  valid; `make test-workflow-contracts` 301 passed; `make check-locked` passed;
+  `make typecheck` passed all three feature sets; `make lint` passed
+  (interrogate 100% over 546 definitions, Clippy and Whitaker for all three
+  feature sets); `make test-postgres` 546/546 passed, 0 skipped in 29.5 s
+  nextest time, including
+  `postgres_harness_isolation::cluster_accepts_the_utc_time_zone`,
+  `template_database_name_tracks_embedded_migrations`,
+  `concurrent_test_databases_are_isolated`,
+  `postgres_force_drop_cleanup::dropping_fast_database_forcibly_terminates_leaked_connections`,
+  and `admin_postgres::create_user_against_embedded_postgres`;
+  `make test-sqlite` 633/633; `make test-wireframe-only` 606/606;
+  `make test-rstest-bdd-ui` 3/3 (run with the worktree-default `target/`
+  because its trybuild fixtures resolve feature-file paths relative to the
+  Cargo target directory); `make test-verification` 69 passed and 1
+  pre-existing skip; `make test-fuzz-harness` 8/8; `make test-concurrency` 7/7
+  plus 7 doctests; `make test-members` 28/28 (one pre-existing unused-`rstest`
+  manifest warning from `test-util/Cargo.toml`); `make test-doc` passed all 7
+  documentation suites. Durations include heavy shared compile-admission waits
+  (lint 96 min, typecheck 38 min) and are not attributable to the change.
 - `make test-postgres` with the matching `pgtestkit`/`pg_worker` pair and the
   populated cache passed 545 tests in 18.8 s of nextest test time (23 s for the
-  warm invocation) and reran twice with the same result. The run includes the
-  PostgreSQL-named tests, the isolation and force-drop integration tests, and
-  the admin server test against embedded PostgreSQL.
+  warm invocation) and reran twice with the same result (before the
+  template-name integration test was added; the final tree runs 546). The run
+  includes the PostgreSQL-named tests, the isolation and force-drop integration
+  tests, and the admin server test against embedded PostgreSQL.
+- Clean-install verification (2026-12-18): a fresh
+  `cargo binstall --no-confirm --install-path <dir> pgtestkit@0.9.0` installed
+  both `pgtestkit` and `pg_worker` in 3.84 s; a `make warm-postgres` with a
+  throwaway HOME and a fresh `PG_BINARY_CACHE_DIR` resolved that pair (not the
+  user's `~/.cargo/bin`), filled the 119 MB cache, and passed
+  `scripts/verify-pgtestkit-cache.sh`.
+- Cache-regression verification: 21 tests in
+  `tests/workflow_contracts/test_postgres_make_targets.py` passed, covering
+  missing, dangling and symlink-root `UTC` alias repair from `UCT`, actionable
+  failure for an unrepairable entry with `share/timezone/UTC` and `rm -rf`,
+  missing install root, empty and lock-only caches, setup-version drift,
+  missing worker, a shadowing ambient worker, and an out-of-tree
+  `PG_EMBEDDED_WORKER`.
+- Worker-check verification: `make check-pgtestkit-tools` accepts only an
+  executable `pg_worker` in the canonical directory of the verified `pgtestkit`;
+  `PG_EMBEDDED_WORKER` may name that sibling but cannot select an outside
+  worker. Because `pg_worker` exposes no version query, this remains an
+  indirect provenance check (accepted limitation; upstream #522). The check
+  runs through the `make` targets; a raw `cargo nextest` invocation is outside
+  its enforcement.
+- Root-mode evidence: `sudo -n true` reports `sudo: a password is required`,
+  and `unshare -Ur sh -c 'id; su nobody'` produced uid 0 but
+  `su: cannot set groups: Operation not permitted`; root-to-`nobody` was not
+  exercised and is recorded as an accepted unverified limitation. Unprivileged
+  execution is verified locally and in CI.
 - Full local gate run on `206a3acc` (2026-12-18): `make check-fmt` passed;
   `make typecheck` passed all three feature sets; `make lint` passed
   (interrogate 100%, Clippy and Whitaker for all three feature sets);
@@ -465,7 +798,7 @@ generated vendored guides, the lockfile, and historical/planning docs:
   tests: `wireframe_xor_compat_xor_encoded_news_article_body_is_accepted`
   reported `failed to start wireframe test server` at
   `test-util/src/wireframe_bdd_world.rs:98`, with no underlying bind or I/O
-  cause logged, on a host at load average 14.7 on 6 cores. The scenario passed
+  cause logged, on the shared host at load average 14.7. The scenario passed
   standalone three times, passed in both earlier full-suite runs on the same
   head, and the warm rerun passed 545/545 in 21 s. This is recorded as a
   host-load flake in the existing wireframe server startup path, not a
@@ -484,13 +817,17 @@ generated vendored guides, the lockfile, and historical/planning docs:
 
 ### Eliminated and retained mechanisms
 
-- **Eliminated:** `warm-postgres` UTC/UCT repair (verified redundant);
-  old package alias and duplicate `ortho_config`/`dirs` dependency trees;
+- **Eliminated:** unconditional `warm-postgres` UTC/UCT repair for fresh
+  extractions (replaced by validation plus legacy repair in
+  `scripts/verify-pgtestkit-cache.sh`); old package alias and duplicate
+  `ortho_config`/`dirs` dependency trees;
   `ensure_worker_env`/`with_worker_guard` guard plumbing; vendored pg-embed
-  guides.
+  guides; hidden `test_support::hash_directory` import.
 - **Introduced:** Makefile tool-version check and `PGTESTKIT_VERSION`;
-  contract tests for worker presence, version drift, and the retired package;
-  provenance record; ExecPlan and this postmortem.
+  `scripts/verify-pgtestkit-cache.sh` for cache completeness and legacy
+  timezone repair; contract tests for worker presence, version drift, legacy
+  cache states, and the retired package; provenance record; ExecPlan and this
+  postmortem.
 - **Retained with justification:** slot-contention retry with bounded
   backoff and cached fallback (linked to #516, pending upstream confirmation);
   `describe_error_chain`; template provisioning and process-shared cluster;
@@ -505,33 +842,43 @@ The code change itself is small; the effort was concentrated in three areas:
 1. Discovering and adapting the undocumented `ensure_worker_env` removal,
    including verifying that every lifecycle now needs `pg_worker`.
 2. Provisioning and version-aligning `pg_worker` without a worker version
-   query, resulting in `check-pgtestkit-tools` and contract tests.
+   query, resulting in `check-pgtestkit-tools` and contract tests; the
+   remaining indirectness is tracked upstream in #522.
 3. Verification under heavy shared-host compile admission contention, which
-   prevented a local baseline run from completing and made full-gate runs
-   time-consuming.
+   made full-gate runs time-consuming and required a dedicated baseline source
+   tree and cache for the controlled local comparison.
 
 ### Remaining technical debt and limitations
 
-- Worker/library alignment is checked indirectly (setup binary version plus
-  worker presence) because upstream provides no worker version query (#522).
-- `hash_directory` is imported from the hidden `test_support` module,
-  following the upstream guide; this depends on a hidden path until upstream
-  exposes it (#525).
+- Worker/library alignment is checked indirectly (locked setup-binary version
+  plus executable `pg_worker` in the same canonical directory, with
+  `PG_EMBEDDED_WORKER` unable to bypass the location check) because upstream
+  provides no worker version query (#522). The check runs for the Make targets
+  that depend on it; a raw `cargo nextest` invocation outside those targets is
+  not gated. This indirect-provenance limitation is explicitly accepted.
+- The hidden `test_support::hash_directory` dependency is removed: mxd derives
+  the template key from public Diesel migration metadata. The upstream guide
+  still points adopters to the hidden path (#525).
 - The slot retry and cached fallback remain as defence until #516 is
   resolved; they are not known to be redundant today.
 - `spawn_blocking` remains in `embedded.rs` until async template helpers
   (#515) exist.
-- Root privilege mode was not exercised locally; only unprivileged mode was
-  available on this host.
-- `warm-postgres` still relies on a local empty-cache check because cache
-  population is best-effort (#519).
+- Root privilege mode was not exercised locally: `sudo -n` requires a password
+  on this host, and an unprivileged user namespace cannot switch to `nobody`
+  (`su: cannot set groups: Operation not permitted`). Only unprivileged mode
+  was verified; root-to-`nobody` is an accepted unverified path.
+- `warm-postgres` still relies on local cache validation and legacy timezone
+  repair because cache population is best-effort and an existing entry is
+  trusted without timezone validation (#519).
 - The single-`ortho_config` dependency graph unifies `pgtestkit`'s
   unconditional `json5`, `yaml` and `toml` features into mxd's postgres test
   build; the disabled-format contracts are excluded there until upstream gates
   those features (#531).
 - CI after-adoption timings are recorded in the Performance section from the
   draft pull-request run; the PostgreSQL coverage step's timing varies with
-  runner cache state and is not a controlled comparison.
+  runner cache state and is not a controlled comparison. The main-branch
+  coverage workflow runs only on pushes to `main`, so its result at this head
+  can only be verified after merge; this is an accepted pre-merge limitation.
 
 ## Upstream recommendations
 
@@ -542,7 +889,7 @@ The code change itself is small; the effort was concentrated in three areas:
 | `hash_directory` documented under hidden `test_support`             | Users' guide uses `pgtestkit::test_support::hash_directory`; module is `#[doc(hidden)]`                                                    | `pgtestkit::fixtures` / crate root docs                       | Re-export `hash_directory` from the documented `fixtures` module (or root) while keeping the old path as alias  | Low        | [#525](https://github.com/leynos/pg-embed-setup-unpriv/issues/525) |
 | Slot contention retry and typed error                               | Local message-matching retry linked to open upstream issue; `.claim-guard` fix present in source but not confirmed by a cross-process test | Direct and async cluster constructors                         | Add bounded retry and a typed slot-contention error as already requested                                        | Medium     | [#516](https://github.com/leynos/pg-embed-setup-unpriv/issues/516) |
 | Async database and template helpers                                 | `embedded.rs` keeps a `spawn_blocking` wrapper                                                                                             | Async API                                                     | Provide async template/database helper methods                                                                  | Low        | [#515](https://github.com/leynos/pg-embed-setup-unpriv/issues/515) |
-| Cache warming is best-effort with no complete-entry helper          | `warm-postgres` needs a throwaway bootstrap plus an empty-cache guard                                                                      | Cache API                                                     | Export a single verified warm-cache operation                                                                   | Low        | [#519](https://github.com/leynos/pg-embed-setup-unpriv/issues/519) |
+| Cache warming is best-effort with no complete-entry helper          | `warm-postgres` needs a throwaway bootstrap plus cache validation and legacy timezone repair                                               | Cache API                                                     | Export a single verified warm-cache operation                                                                   | Low        | [#519](https://github.com/leynos/pg-embed-setup-unpriv/issues/519) |
 | Worker discovery when `PATH` is not inherited is undocumented       | Launchers without user `PATH` miss `pg_worker`                                                                                             | Users' guide prerequisites/troubleshooting                    | Document discovery order and worker location                                                                    | Low        | [#520](https://github.com/leynos/pg-embed-setup-unpriv/issues/520) |
 | Setup-only CLI needs `pg_worker` but the walkthroughs do not say so | `pgtestkit` fails with `bootstrap failed: pg_worker binary not found` even with a warm cache; hint suggests `cargo install --path .`       | Users' guide CLI/warm-up sections; worker error text          | Document worker prerequisite for CLI and warm-up; improve binstalled-user hint                                  | Low/Medium | [#526](https://github.com/leynos/pg-embed-setup-unpriv/issues/526) |
 | No composite upgrade path for consumers crossing several releases   | v0.9.0 guide links only adjacent step; v0.7.0/v0.8.0 guides linked from deep sections                                                      | Migration guides index                                        | Add an index or "upgrading from earlier releases" section linking the steps in order                            | Low        | [#524](https://github.com/leynos/pg-embed-setup-unpriv/issues/524) |

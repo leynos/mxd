@@ -3120,7 +3120,9 @@ PostgreSQL tests use `pgtestkit` 0.9.0 through the fixtures in
 independent clusters; each cluster has its own data directory, so the test leg
 runs at default parallelism. Template-based fixtures use
 `pgtestkit::fixtures::shared_cluster_handle` to share one process-wide cluster
-handle and create isolated databases from a migrated template.
+handle and create isolated databases from a reset template. The template key is
+derived from the embedded Diesel migration metadata rather than the hidden
+`pgtestkit` test-support helper.
 
 Fresh cluster starts and template fallback retain the bounded slot-contention
 retry and cached fallback from #668. Upstream 0.7.0 moved `.claim-guard` across

@@ -82,9 +82,9 @@ impl PostgresTestDb {
     ///
     /// The template is created once per process in the shared cluster and
     /// holds a reset, empty `public` schema: no migrations are applied, and
-    /// the migrations hash only names the template as a cache key. Each later
-    /// database is cloned from it, which takes tens of milliseconds rather
-    /// than seconds.
+    /// the embedded migration metadata names the template as a cache key. Each
+    /// later database is cloned from it, which takes tens of milliseconds
+    /// rather than seconds.
     ///
     /// # Errors
     ///

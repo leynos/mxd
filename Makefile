@@ -341,20 +341,19 @@ check-pgtestkit-tools: ## Verify pgtestkit and pg_worker match Cargo.lock
 		echo "pgtestkit version mismatch: Cargo.lock requires pgtestkit $$expected, found '$$actual'; run: cargo binstall pgtestkit@$$expected" >&2; \
 		exit 1; \
 	fi; \
-	if [ -n "$${PG_EMBEDDED_WORKER:-}" ]; then \
-		worker="$$PG_EMBEDDED_WORKER"; \
-	else \
+	worker="$${PG_EMBEDDED_WORKER:-}"; \
+	if [ -z "$$worker" ]; then \
 		worker="$$(command -v pg_worker 2>/dev/null || true)"; \
 		if [ -z "$$worker" ]; then \
 			echo "pg_worker not found; run: cargo binstall pgtestkit@$$expected" >&2; \
 			exit 1; \
 		fi; \
-		worker_dir="$$(cd "$$(dirname "$$worker")" 2>/dev/null && pwd -P || true)"; \
-		setup_dir="$$(cd "$$(dirname "$$setup")" 2>/dev/null && pwd -P || true)"; \
-		if [ "$$worker_dir" != "$$setup_dir" ] || [ "$$(basename "$$worker")" != "pg_worker" ]; then \
-			echo "pg_worker resolves to $$worker, not beside $$setup; remove the stale worker from PATH or set PG_EMBEDDED_WORKER to the matching pg_worker" >&2; \
-			exit 1; \
-		fi; \
+	fi; \
+	worker_dir="$$(cd "$$(dirname "$$worker")" 2>/dev/null && pwd -P || true)"; \
+	setup_dir="$$(cd "$$(dirname "$$setup")" 2>/dev/null && pwd -P || true)"; \
+	if [ "$$worker_dir" != "$$setup_dir" ] || [ "$$(basename "$$worker")" != "pg_worker" ]; then \
+		echo "pg_worker resolves to $$worker, not beside $$setup; install both from one release with: cargo binstall pgtestkit@$$expected (PG_EMBEDDED_WORKER must name the sibling worker)" >&2; \
+		exit 1; \
 	fi; \
 	if [ ! -x "$$worker" ]; then \
 		echo "pg_worker not executable at $$worker; run: cargo binstall pgtestkit@$$expected" >&2; \
@@ -364,6 +363,7 @@ check-pgtestkit-tools: ## Verify pgtestkit and pg_worker match Cargo.lock
 warm-postgres: check-pgtestkit-tools ## Download the embedded PostgreSQL binaries into PG_BINARY_CACHE_DIR
 	PG_RUNTIME_DIR="$(PG_WARM_DIR)/install" PG_DATA_DIR="$(PG_WARM_DIR)/data" pgtestkit
 	test -n "$$(ls -A "$${PG_BINARY_CACHE_DIR:?set PG_BINARY_CACHE_DIR}")"
+	./scripts/verify-pgtestkit-cache.sh "$${PG_BINARY_CACHE_DIR:?set PG_BINARY_CACHE_DIR}" "$(PG_WARM_DIR)/install"
 
 test-sqlite: ## Run tests with the sqlite backend
 	RSTEST_TIMEOUT=$(RSTEST_TIMEOUT) $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) $(TEST_SQLITE_FEATURES)

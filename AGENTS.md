@@ -382,11 +382,11 @@ project:
 - **Embedded PostgreSQL fixtures use `pgtestkit`.** PostgreSQL tests start
   clusters through the harness in `test-util/src/postgres/` and the documented
   APIs in [`docs/pgtestkit-users-guide.md`](docs/pgtestkit-users-guide.md);
-  `pgtestkit::fixtures` is the supported fixture surface and
-  `test_support::hash_directory` supplies the migration-template key. Every
-  cluster lifecycle launches the native `pg_worker` helper, provisioned from
-  the same release archive with `cargo binstall pgtestkit@0.9.0`. See "Embedded
-  PostgreSQL in tests" in
+  `pgtestkit::fixtures` is the supported fixture surface and the
+  migration-template key is derived from the embedded Diesel migration metadata
+  in `mxd::db::MIGRATIONS`. Every cluster lifecycle launches the native
+  `pg_worker` helper, provisioned from the same release archive with
+  `cargo binstall pgtestkit@0.9.0`. See "Embedded PostgreSQL in tests" in
   [`docs/developers-guide.md`](docs/developers-guide.md) for the local
   requirements and workflow contract.
 

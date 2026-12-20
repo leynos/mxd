@@ -1,14 +1,17 @@
-//! Integration tests for the concurrency and time-zone behaviour of the
-//! embedded `PostgreSQL` harness.
+//! Integration tests for the concurrency, time-zone and template-key behaviour
+//! of the embedded `PostgreSQL` harness.
 //!
-//! Both cases guard properties that the serial nextest profile used to provide
-//! by accident, or that a change of `PostgreSQL` bundle could quietly break:
+//! The cases guard properties that the serial nextest profile used to provide
+//! by accident, or that a change of `PostgreSQL` bundle or migration set could
+//! quietly break:
 //!
 //! - two test databases alive at once must be separate databases, because the parallel profile runs
-//!   many fixtures concurrently; and
+//!   many fixtures concurrently;
 //! - the cluster must resolve `UTC`, because diesel's `PgConnection::establish` sends `SET TIME
 //!   ZONE 'UTC'` before it returns a connection, so a bundle with incomplete time-zone data fails
-//!   every database test at the first connection rather than in an assertion.
+//!   every database test at the first connection rather than in an assertion; and
+//! - the shared template database must be named from the embedded Diesel migration metadata, so a
+//!   change in the migration set forces template recreation instead of reusing a stale schema.
 
 #[cfg(feature = "postgres")]
 use anyhow::{Context, Result};
@@ -122,6 +125,37 @@ fn cluster_accepts_the_utc_time_zone() -> Result<()> {
     anyhow::ensure!(
         etc_zone == "Etc/UTC" || etc_zone == "UTC",
         "the cluster resolved Etc/UTC as {etc_zone}"
+    );
+
+    Ok(())
+}
+
+/// The template database name must track the embedded migration metadata.
+///
+/// The name is shared with the process-wide cluster, so it must change when
+/// the embedded migration set gains or loses a migration. This guards the
+/// public-API derivation in `test-util` so a changed formula cannot silently
+/// reuse a stale template. Update the expected name when a PostgreSQL
+/// migration is added or removed.
+#[cfg(feature = "postgres")]
+#[test]
+fn template_database_name_tracks_embedded_migrations() -> Result<()> {
+    let db = PostgresTestDb::new_from_template()?;
+    let mut connection = PgConnection::establish(db.url.as_ref())?;
+
+    let template_present = query_bool(
+        &mut connection,
+        concat!(
+            "SELECT EXISTS(SELECT 1 FROM pg_database ",
+            "WHERE datname = 'template_00000000000007_8') AS value"
+        ),
+    )?;
+    anyhow::ensure!(
+        template_present,
+        concat!(
+            "the shared cluster should hold the template database named from ",
+            "the latest embedded migration version and migration count"
+        )
     );
 
     Ok(())

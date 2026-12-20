@@ -185,20 +185,30 @@ asserts that the installed version matches the locked `pgtestkit` package and
 that no `pg-embed-setup-unpriv` package remains in the lockfile.
 
 `pg_worker` accepts only the lifecycle operations `setup`, `start`, `stop`,
-`cleanup` and `cleanup-full`; it has no `--version` flag. Version alignment
-therefore rests on installing both binaries from the one `pgtestkit@<locked>`
-release archive rather than on querying the worker. Because the worker cannot
-report its version, `make check-pgtestkit-tools` also requires the `pg_worker`
-it resolves on `PATH` to sit in the same directory as the verified `pgtestkit`
-binary, unless `PG_EMBEDDED_WORKER` names one explicitly. A stale `pg_worker`
-elsewhere on `PATH` would otherwise run silently; one observed local case was a
-0.5.2 `pg_worker` ahead of the 0.9.0 install producing an extraction 253 files
-short, with `share/timezone/UTC` and `UCT` missing. Note that the Makefile
-prepends `$(HOME)/.cargo/bin` to `PATH`, so a caller's `PATH` order cannot move
-its own directory ahead of an ambient worker; set `PG_EMBEDDED_WORKER`. The
-upstream users' guide at
-[`docs/pgtestkit-users-guide.md`](pgtestkit-users-guide.md) documents the
-supported APIs and configuration; the
+`cleanup` and `cleanup-full`; it has no `--version` flag. Version alignment is
+therefore checked indirectly: it rests on installing both binaries from the one
+`pgtestkit@<locked>` release archive rather than on querying the worker.
+`make check-pgtestkit-tools` verifies the setup binary's `pgtestkit --version`
+against `Cargo.lock` and requires the resolved `pg_worker` to be an executable
+named `pg_worker` in that verified setup binary's directory, following symbolic
+links when comparing directories. This applies even when `PG_EMBEDDED_WORKER`
+is set: the variable may select the sibling worker, but it cannot bypass the
+co-location check. A stale `pg_worker` elsewhere on `PATH` would otherwise run
+silently; one observed local case was a 0.5.2 `pg_worker` ahead of the 0.9.0
+install producing an extraction 253 files short, with `share/timezone/UTC` and
+`UCT` missing. Note that the Makefile prepends `$(HOME)/.cargo/bin` to `PATH`,
+so a caller's `PATH` order cannot move its own directory ahead of an ambient
+worker; set `PG_EMBEDDED_WORKER` to the sibling worker beside the verified
+`pgtestkit` binary, or remove the stale install. The worker has no version
+query, so this remains an indirect provenance check that cannot detect a wrong
+binary placed beside a verified setup binary; upstream issue
+[#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522) tracks a
+worker version query, and the limitation is explicitly accepted in the
+[postmortem](postmortems/pgtestkit-v0-9-0-adoption.md). The check runs for
+`make test-postgres` and `make warm-postgres`; a test process started outside
+those targets relies on the library's worker discovery. The upstream users'
+guide at [`docs/pgtestkit-users-guide.md`](pgtestkit-users-guide.md) documents
+the supported APIs and configuration; the
 [v0.9.0 migration guide](pgtestkit-v0-9-0-migration-guide.md) covers the API
 removals, and the [provenance record](pgtestkit-v0-9-0-provenance.md) records
 the verified source commit and checksums.
@@ -297,7 +307,9 @@ and data directories under `.pg-embedded/warm`, which selects the same bundle
 as the tests and fills the binary cache named by `PG_BINARY_CACHE_DIR`. The
 warm-up needs `pg_worker` on `PATH` because `pgtestkit` delegates the setup
 lifecycle to it. The target then fails if the cache is still empty, because the
-tool skips caching silently when it cannot take the cache lock. Each job sets
+tool skips caching silently when it cannot take the cache lock, and runs
+`scripts/verify-pgtestkit-cache.sh` to check that the cache and throwaway
+install tree hold complete entries with usable time-zone data. Each job sets
 `PG_BINARY_CACHE_DIR` once, so the warm-up and the tests read one cache.
 
 There is no binary-cache restore across CI runs, by design. Every job warms the
@@ -313,31 +325,42 @@ it with a literal, fails the named case. A local `make warm-postgres` with an
 empty cache can hit the same anonymous 403; export `GITHUB_TOKEN` when warming
 a cold cache on a shared address.
 
-### The warm-up no longer repairs the time-zone alias
+### The warm-up verifies the cache and repairs legacy time-zone aliases
 
-`make warm-postgres` used to walk the cache and throwaway install tree for
-`share/timezone/UCT` and create a missing `share/timezone/UTC` alias. That
-repair was a workaround for the older `postgresql_archive` 0.20.x extractor
-shipped by the 0.6 helper skipping tar hard links; `postgresql_archive` 0.22.0,
-used by `pgtestkit` 0.9.0, extracts them. A fresh `pgtestkit` 0.9.0 extraction
-of the newest bundle (19.0.0) with the matching 0.9.0 `pg_worker` writes
-`share/timezone/UTC` and `share/timezone/UCT` as regular files, and `UTC`,
-`UCT` and `Etc/UTC` are present in the install tree, so the scan and symlink
-repair are no longer needed and are removed. The extraction is performed by
-`pg_worker`, so an old worker (for example a residual 0.5.2 `pg_worker` in
-`~/.cargo/bin`, built with the 0.20.x extractor) still skips hard links and
-loses those files; that is why the tool check refuses a worker from outside the
-verified install. An old cache written by a skip-hard-link download can also be
-stale; the upstream guide says to remove that version's cache entry to force a
-fresh download, and if a direct installation still contains `bin/`, replace
-that installation tree as well because the helper reuses it as-is.
-`make warm-postgres` keeps only the check that the cache is non-empty.
+A fresh `pgtestkit` 0.9.0 extraction of the newest bundle (19.0.0) with the
+matching 0.9.0 `pg_worker` writes `share/timezone/UTC` and `share/timezone/UCT`
+as regular files, and `UTC`, `UCT` and `Etc/UTC` are present in the install
+tree: `postgresql_archive` 0.22.0 extracts the tar hard links that the older
+0.20.x extractor shipped by the 0.6 helper skipped. A fresh extraction
+therefore needs no repair. An older cache entry written by a skip-hard-link
+download can still be present locally or on a persisted runner, and `pgtestkit`
+trusts an entry that has `.complete` and `bin/` without validating its
+time-zone data. The extraction is performed by `pg_worker`, so an old worker
+(for example a residual 0.5.2 `pg_worker` in `~/.cargo/bin`, built with the
+0.20.x extractor) still skips hard links and loses those files; that is why the
+tool check refuses a worker from outside the verified install.
 
-`tests/workflow_contracts/test_postgres_make_targets.py` drives the reduced
-warm-up against a stand-in `pgtestkit` binary placed where the Makefile's
-`PATH` looks first. It asserts the throwaway `PG_RUNTIME_DIR` and
-`PG_DATA_DIR`, success when the cache fills, and failure when the cache stays
-empty or `PG_BINARY_CACHE_DIR` is unset.
+`make warm-postgres` therefore runs `scripts/verify-pgtestkit-cache.sh` over
+both the binary cache and the throwaway install tree. The script repairs a
+missing or dangling `share/timezone/UTC` alias when a usable
+`share/timezone/UCT` entry exists, preserving the old #665 workaround for
+legacy entries, and follows a symlinked cache root. It accepts an existing
+symlink whose target exists. If an entry that `pgtestkit` would reuse still has
+no usable `share/timezone/UTC` (for example both files are missing), if the
+cache has no `.complete` entry with `bin/`, or if the throwaway install root
+was not created, the warm-up fails with the exact `rm -rf` command to remove
+the incomplete entry or tree and re-run the warm-up. The upstream guide's
+manual removal advice, and the need to replace a direct installation tree that
+still contains `bin/`, remain relevant for entries the script rejects.
+
+`tests/workflow_contracts/test_postgres_make_targets.py` drives the warm-up
+against a stand-in `pgtestkit` binary placed where the Makefile's `PATH` looks
+first. It asserts the throwaway `PG_RUNTIME_DIR` and `PG_DATA_DIR`, success
+when the cache is valid, repair of missing, dangling and symlink-root `UTC`
+aliases, and actionable failure for an unrepairable entry, a missing install
+root, an empty cache, a lock-only cache, a missing `PG_BINARY_CACHE_DIR`,
+setup-version drift, a missing worker, a shadowing ambient worker, and an
+out-of-tree `PG_EMBEDDED_WORKER`.
 
 ### The contract
 
@@ -360,8 +383,9 @@ of those steps. It reads the `test-postgres` recipe from `make --dry-run` and
 asserts the `postgres` profile and the default and overridden `PG_PASSWORD`,
 and that neither `test-postgres` nor `warm-postgres` sets `PG_VERSION_REQ`. It
 runs `make warm-postgres` against a stand-in `pgtestkit` under a fake home and
-asserts the throwaway directories, success when the cache fills, and failure
-when the cache stays empty or `PG_BINARY_CACHE_DIR` is unset.
+asserts the throwaway directories, cache validation and legacy alias repair,
+and actionable failure for the incomplete-cache, missing-root, empty-cache and
+missing-variable cases.
 
 ## PostgreSQL migration strategy (v0.9.0)
 
@@ -372,15 +396,18 @@ helpers, and the `async-api` signatures mxd uses are unchanged. The upstream
 removals; its users' guide is
 [`pgtestkit-users-guide.md`](pgtestkit-users-guide.md). mxd uses
 `pgtestkit::fixtures::shared_cluster_handle`, keeps direct imports of
-`TestCluster`, `ClusterHandle`, `ClusterGuard` and `BootstrapResult`, and uses
-`test_support::hash_directory` for the migration-template key because the
-upstream guide documents it there. No `ScopedEnv` or `ensure_worker_env` call
-remains, and no `TestBootstrapSettings` struct literal needs the new
-`runtime_preflight` field because mxd constructs settings through the library
-accessors. That constructor path still runs the 0.8.0 Linux runtime preflight
-on the normal bootstrap path, so a host missing the prebuilt archives' shared
-libraries fails the PostgreSQL test bootstrap with a preflight explanation; the
-upstream guide lists the supported host images and runtime packages.
+`TestCluster`, `ClusterHandle`, `ClusterGuard` and `BootstrapResult`, and no
+longer imports the hidden `test_support::hash_directory` helper: the
+migration-template key is derived from the embedded Diesel migration metadata
+(`mxd::db::MIGRATIONS` through the public `diesel::migration::MigrationSource`
+API), using the latest migration version and the migration count. No
+`ScopedEnv` or `ensure_worker_env` call remains, and no `TestBootstrapSettings`
+struct literal needs the new `runtime_preflight` field because mxd constructs
+settings through the library accessors. That constructor path still runs the
+0.8.0 Linux runtime preflight on the normal bootstrap path, so a host missing
+the prebuilt archives' shared libraries fails the PostgreSQL test bootstrap
+with a preflight explanation; the upstream guide lists the supported host
+images and runtime packages.
 
 - Run every PostgreSQL test against an embedded cluster. The
   `POSTGRES_TEST_URL` route to an external server, the CI service container
@@ -392,8 +419,8 @@ upstream guide lists the supported host images and runtime packages.
   amortization remains effective under v0.5.0 cleanup defaults.
 - Use send-safe split lifecycle APIs (`TestCluster::new_split()` and
   `TestCluster::start_async_split()`) or
-  `test_support::shared_cluster_handle()` when shared fixtures must cross
-  thread or timeout boundaries.
+  `pgtestkit::fixtures::shared_cluster_handle()` when shared fixtures must
+  cross thread or timeout boundaries.
 - Prefer default cleanup (`CleanupMode::DataOnly`) for day-to-day runs, use
   `CleanupMode::Full` for strict filesystem hygiene, and reserve
   `CleanupMode::None` for explicit forensic debugging sessions.

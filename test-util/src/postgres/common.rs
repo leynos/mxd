@@ -2,7 +2,11 @@
 
 use std::{error::Error as StdError, ops::Deref};
 
-use pgtestkit::test_support::hash_directory;
+use diesel::{
+    migration::{Migration, MigrationSource},
+    pg::Pg,
+};
+use mxd::db::MIGRATIONS;
 use postgres::{Client, NoTls};
 use url::Url;
 use uuid::Uuid;
@@ -110,14 +114,29 @@ pub(super) fn generate_db_name(prefix: &str) -> Result<DatabaseName, DatabaseNam
     DatabaseName::new(name)
 }
 
-/// Generates a stable template name based on migration content hash.
-/// Template name changes when migrations change, forcing template recreation.
+/// Generates a stable template name from the embedded PostgreSQL migrations.
+///
+/// The latest migration version and the migration count identify the embedded
+/// schema state without reading the working directory or depending on
+/// `pgtestkit`'s hidden test-support module. The name changes when a migration
+/// is added or removed, forcing template recreation.
+///
+/// # Errors
+///
+/// Returns an error if the embedded migration set is empty or cannot be read,
+/// or if the generated name is not a valid database identifier.
 pub(super) fn migration_template_name() -> Result<DatabaseName, Box<dyn StdError + Send + Sync>> {
-    let hash = hash_directory("migrations")?;
-    // Use first 8 chars of hash for a reasonably unique but readable name.
-    // The hash is always hexadecimal ASCII, so char boundary indexing is safe.
-    let prefix = hash.get(..8).unwrap_or(&hash);
-    DatabaseName::new(format!("template_{prefix}")).map_err(|e| Box::new(e) as _)
+    let migrations =
+        <diesel_migrations::EmbeddedMigrations as MigrationSource<Pg>>::migrations(&MIGRATIONS)?;
+    let Some(latest) = migrations
+        .iter()
+        .map(|migration| migration.name().version().to_string())
+        .max()
+    else {
+        return Err("embedded PostgreSQL migrations are empty".into());
+    };
+    let count = migrations.len();
+    DatabaseName::new(format!("template_{latest}_{count}")).map_err(|e| Box::new(e) as _)
 }
 
 pub(crate) fn reset_postgres_db(url: &DatabaseUrl) -> Result<(), Box<dyn StdError + Send + Sync>> {

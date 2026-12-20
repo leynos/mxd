@@ -216,9 +216,9 @@ impl StdError for EmbeddedPgError {
 /// Starts an embedded `PostgreSQL` cluster with optional template support.
 ///
 /// When `use_template` is true:
-/// - First test creates a template database and runs migrations
+/// - First test creates a template database from the reset schema setup
 /// - Subsequent tests clone from template (10-50ms vs 2-10s)
-/// - Template name is based on migration directory content hash
+/// - Template name tracks the embedded Diesel migration set via [`migration_template_name`]
 ///
 /// When `use_template` is false:
 /// - Each test gets a fresh database with migrations

@@ -100,7 +100,8 @@ embedded PostgreSQL cluster started by `pgtestkit` 0.9.0. There is no external
 database option, and a cluster that fails to start fails the test rather than
 skipping it. Every cluster lifecycle uses the matching `pg_worker` helper, so
 install the tools with `cargo binstall pgtestkit@0.9.0` and keep `pg_worker` on
-`PATH` or set `PG_EMBEDDED_WORKER`.
+`PATH` or set `PG_EMBEDDED_WORKER`. The Make targets check that `pg_worker` is
+installed beside the verified `pgtestkit` binary.
 
 - Inject `postgres_db` into any test that needs Postgres.
 - The `public` schema is dropped and recreated **before** each test and again on
