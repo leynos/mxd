@@ -93,11 +93,12 @@ class CacheLayout(typ.NamedTuple):
 
     `populates_cache` controls whether the cache holds a complete entry.
     `setup_version` is what `pgtestkit --version` reports. `worker` controls
-    where `pg_worker` sits: beside the setup binary, in the ambient
-    `~/.cargo/bin` that the Makefile puts first on `PATH`, or absent.
-    `timezone` selects the timezone shape: valid, missing `UTC`, dangling
-    `UTC`, or both files absent. `installs_runtime_root` controls the throwaway
-    installation tree, and `symlinked_cache_root` reaches the cache by symlink.
+    the worker layout: beside the setup binary, beside it plus a stale
+    `pg_worker` in the ambient `~/.cargo/bin` that the Makefile puts first on
+    `PATH`, or absent. `timezone` selects the timezone shape: valid, missing
+    `UTC`, dangling `UTC`, or both files absent. `installs_runtime_root`
+    controls the throwaway installation tree, and `symlinked_cache_root`
+    reaches the cache by symlink.
     """
 
     populates_cache: bool = True
@@ -150,19 +151,20 @@ echo "${{PG_RUNTIME_DIR:-}} ${{PG_DATA_DIR:-}}" > "{seen}"
     if layout.installs_runtime_root:
         populate_tree(tmp_path / "warm" / "install", layout, complete=False)
     if layout.worker == "ambient":
+        # The Makefile puts ~/.cargo/bin first on PATH, so this stale worker
+        # shadows the matching sibling beside the setup binary.
         setup_dir = tmp_path / "install-bin"
         setup_dir.mkdir()
         path = f"{setup_dir}:/usr/bin:/bin"
-        worker_dir = bin_dir
+        workers = [setup_dir / "pg_worker", bin_dir / "pg_worker"]
     else:
         setup_dir = bin_dir
         path = f"{bin_dir}:/usr/bin:/bin"
-        worker_dir = bin_dir
+        workers = [] if layout.worker == "missing" else [setup_dir / "pg_worker"]
     fake = setup_dir / FAKE_NAME
     fake.write_text(body, encoding="utf-8")
     fake.chmod(0o755)
-    if layout.worker != "missing":
-        worker = worker_dir / "pg_worker"
+    for worker in workers:
         worker.write_text("#!/usr/bin/env sh\nexit 0\n", encoding="utf-8")
         worker.chmod(0o755)
     env = {

@@ -36,6 +36,9 @@ consistent, and easy to maintain across projects.
   releasing an update".
 - Avoid first and second person personal pronouns outside the `README.md`
   file.
+- Vendored upstream guides retain upstream prose, including first-person and
+  second-person wording, so their imported hashes stay verifiable; each
+  exception is recorded in the guide's provenance record.
 
 ## Headings
 

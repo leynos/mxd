@@ -53,6 +53,10 @@ The upstream changelog at the same commit was read for provenance but is not
 imported. Its SHA-256 is
 `35285d38adc31e8da8da541cb85b0572a2a0948c9cc06a8f79349738f1bc8bee`.
 
+The imported guides retain their upstream prose, including the second-person
+wording in the migration checklist, so the imported hashes stay reproducible.
+This is a documented exception to the repository documentation style guide.
+
 The superseded local guides `docs/pg-embed-setup-unpriv-users-guide.md`,
 `docs/pg-embed-setup-unpriv-v0-5-0-migration-guide.md` and
 `docs/pg-embed-setup-unpriv-v0-6-0-migration-guide.md` are retired and removed.

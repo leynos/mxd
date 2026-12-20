@@ -123,16 +123,17 @@ def test_warm_postgres_fails_when_the_worker_is_missing(tmp_path: Path) -> None:
 def test_warm_postgres_fails_when_a_stale_worker_shadows_the_matching_one(
     tmp_path: Path,
 ) -> None:
-    """A worker from another directory earlier on PATH is refused.
+    """A stale worker earlier on PATH shadows the matching sibling and is refused.
 
     The worker has no version query, so the only alignment boundary is the
-    directory the one release archive installed into. An older ambient
-    `pg_worker` ahead on PATH would otherwise run instead of the one beside the
-    verified setup binary.
+    directory the one release archive installed into. A matching sibling exists
+    beside the setup binary, but the Makefile puts the ambient `~/.cargo/bin`
+    ahead on PATH; the checker must report the location mismatch.
     """
     host = make_host(tmp_path, CacheLayout(worker="ambient"))
     result = run_make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
     assert result.returncode != 0, "a shadowing worker must fail the warm-up"
+    assert "pg_worker resolves to" in result.stderr, result.stderr
     assert "not beside" in result.stderr, result.stderr
     assert not host.seen.exists(), "the setup binary must not run with a stale worker"
 
@@ -142,10 +143,7 @@ def test_warm_postgres_accepts_a_sibling_worker_from_the_environment(
 ) -> None:
     """`PG_EMBEDDED_WORKER` may name the worker beside the setup binary."""
     host = make_host(tmp_path, CacheLayout(worker="ambient"))
-    setup_dir = tmp_path / "install-bin"
-    worker = setup_dir / "pg_worker"
-    worker.write_text("#!/usr/bin/env sh\nexit 0\n", encoding="utf-8")
-    worker.chmod(0o755)
+    worker = tmp_path / "install-bin" / "pg_worker"
     env = {**host.env, "PG_EMBEDDED_WORKER": str(worker)}
     result = warm_up(tmp_path, host, env=env)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -155,7 +153,7 @@ def test_warm_postgres_rejects_a_worker_from_the_environment_outside_the_install
     tmp_path: Path,
 ) -> None:
     """A `PG_EMBEDDED_WORKER` outside the setup binary's directory is refused."""
-    host = make_host(tmp_path, CacheLayout(worker="missing"))
+    host = make_host(tmp_path, CacheLayout(worker="beside"))
     elsewhere = tmp_path / "worker-bin"
     elsewhere.mkdir()
     worker = elsewhere / "pg_worker"

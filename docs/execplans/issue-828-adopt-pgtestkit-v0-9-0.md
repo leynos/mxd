@@ -251,6 +251,12 @@ Success is observable when:
   `tests/dependabot_policy/test_dependabot_policy.py` is no longer in the
   pull-request diff. The original-issue assessment accepted the adoption with
   the recorded worker-version exception and found no other in-scope defect.
+- [x] (2026-12-20) Address the formal CodeRabbit review at `4d97bec`: state the
+  worker-version limit in design and user documentation, keep the vendored
+  migration guide's upstream wording under a recorded style exception, mark the
+  users' guide setup example and route it through `make warm-postgres`, make
+  the ambient shadowing fixture create a matching sibling worker, and parse
+  executable shell commands in the workflow installation contract.
 - [ ] Run full gates, CodeRabbit review, draft PR and merge.
 
 ## Outcomes & Retrospective
@@ -566,9 +572,10 @@ while the pull-request base had advanced to `3657c9d`, where `#829` changed
 that pre-existing 495-line file. The branch diff against the live base
 therefore showed a reversal of `#829` and kept the file over the line limit.
 The branch was rebased cleanly onto `3657c9d` (14 commits replayed; initial
-rebased head `040d19d`, followed by this documentation commit). The file is now
-identical to `main` at 495 lines and is absent from the pull-request diff. All
-in-scope file deltas and the harness behaviour are unchanged.
+rebased head `040d19d`, followed by documentation and review-repair commits).
+The file is now identical to `main` at 495 lines and is absent from the
+pull-request diff. All in-scope file deltas and the harness behaviour are
+unchanged.
 
 Rebased-tree local gate rerun (2026-12-20, sequential, logs `/tmp/gate3-*.out`):
 `make check-fmt` passed (4 s); `make markdownlint` 0 issues in 85 files (12 s);
@@ -584,6 +591,59 @@ s; `make test-verification` 69 passed with 1 pre-existing skip;
 (18 doctests, 11 ignored); `make test-rstest-bdd-ui` 3/3 in 61 s
 (worktree-default `target/`). The eight Rust test targets plus `make fetch`
 took 327 s; the full gate series took 684 s.
+
+### Formal CodeRabbit review repair outcomes (2026-12-20)
+
+The formal CodeRabbit review at head `4d97bec` (review `6428728611`) requested
+changes with six inline findings and a pre-merge Linked Issues warning. The
+review-repair commit addresses them:
+
+- `docs/design.md` now says a matching worker is required, not guaranteed: the
+  Make check compares the setup binary with `Cargo.lock` and verifies worker
+  co-location, but cannot verify the worker's version because `pg_worker` has
+  no version query, and raw Cargo invocations bypass the check (upstream #522).
+  `README.md` states the same limit.
+- The vendored `docs/pgtestkit-v0-9-0-migration-guide.md` retains upstream
+  prose, including second-person wording, so its imported hash stays
+  reproducible. `docs/documentation-style-guide.md` now exempts vendored
+  upstream guides, and `docs/pgtestkit-v0-9-0-provenance.md` records this
+  exception.
+- `docs/users-guide.md` replaces the direct `pgtestkit` setup command with
+  `make warm-postgres`, after setting `PG_BINARY_CACHE_DIR`, and marks the
+  changed example `<!-- tested-example: users-guide-warm-postgres -->`.
+- `tests/workflow_contracts/pgtestkit_make_support.py`'s ambient layout now
+  creates both the matching sibling `pg_worker` beside the setup binary and a
+  stale ambient worker in `~/.cargo/bin`; the shadowing test asserts the
+  location-mismatch diagnostic, and the outside-worker test also has a valid
+  sibling.
+- New `tests/workflow_contracts/workflow_install_commands.py` tokenizes shell
+  run bodies with `shlex`, so installer and package matches come only from
+  executable command words rather than comments or quoted `echo` text.
+  `test_embedded_postgres.py` uses it and adds parameterized commented-out,
+  quoted-echo and trailing-comment cases; the workflow contract suite now has
+  304 tests.
+- The Linked Issues warning (worker version) remains the recorded accepted
+  exception: the issue requirement cannot be satisfied directly because
+  `pg_worker` exposes no version query (upstream
+  [#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522)); the
+  original-issue and ExecPlan assessments accept that limitation. A
+  reconciliation comment records the evidence.
+
+Review-repair local gates (2026-12-20, sequential, logs `/tmp/gate4-*.out`):
+`make check-fmt` passed (3 s); `make markdownlint` 0 issues in 85 files (10 s);
+`make nixie` all diagrams valid (1 s); `make spelling` passed (6 s);
+`make test-workflow-contracts` 304 passed (7 s); `make check-locked` passed (1
+s); `make typecheck` passed all three feature sets (4 s); `make lint` passed
+(16 s; interrogate 100% over 552 definitions, Clippy and Whitaker for all three
+feature sets); `make test-postgres` 546/546 in 22.9 s nextest time;
+`make test-sqlite` 633/633 in 6.6 s; `make test-wireframe-only` 606/606 in 6.6
+s; `make test-verification` 69 passed with 1 pre-existing skip;
+`make test-fuzz-harness` 8/8; `make test-concurrency` 7/7 plus 7 doctests;
+`make test-members` 28/28; `make test-doc` passed all 7 documentation suites
+(18 doctests, 11 ignored); `make test-rstest-bdd-ui` 3/3 in 779 s (including a
+504.9 s worktree rebuild). The eight Rust test targets plus `make fetch` took
+222 s. The documentation gates were rerun after the final documentation edits
+and `make fmt`.
 
 ## Context and orientation
 
@@ -861,3 +921,10 @@ Revision 5, 2026-12-20, after the third CodeRabbit assessments: rebased onto
 `tests/dependabot_policy/test_dependabot_policy.py` modification left by the
 stale branch base is no longer in the pull-request diff, and recorded the
 original-issue assessment outcome and the rebased-tree gate rerun.
+
+Revision 6, 2026-12-20, after the formal CodeRabbit review at `4d97bec`:
+recorded the worker-version limit in design and user documentation, documented
+the vendored-guide wording exception, routed the users' guide setup example
+through `make warm-postgres` with a tested-example marker, strengthened the
+ambient worker shadowing fixture, and replaced workflow regex matching with
+shell-command tokenization plus comment/echo rejection cases.

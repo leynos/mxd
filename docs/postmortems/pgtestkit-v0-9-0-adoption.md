@@ -345,21 +345,21 @@ CI timings are from GitHub Actions step timestamps on shared GitHub-hosted
 runners and are not a controlled comparison: build and Cargo cache state vary
 between runs, and the PostgreSQL coverage step includes other work.
 
-| Workload                                                 | Before (baseline)                                          | After                                                                                                                                                                             |
-| -------------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI `Install pg-embed-setup-unpriv` / `Install pgtestkit` | 1 s (`main` run 49936266038), 3 s (PR run 49929780939)     | 4 s (`ci.yml` run 50373215444 at `c4daf8b`), cache hit 0 s (run 50380687386 at `59e6730`, run 50581799985 at `df6cf99`, run 50586711611 at `90f5c43`)                             |
-| CI `Download the embedded PostgreSQL binaries`           | 17 s (`main` run 49936266038), 28 s (PR run 49929780939)   | 21 s (`c4daf8b`), 20 s (`59e6730`, `df6cf99`), 18 s (`90f5c43`)                                                                                                                   |
-| CI `Generate coverage for Postgres`                      | 115 s (`main` run 49936266038), 192 s (PR run 49929780939) | 252 s (`c4daf8b`, 709 tests run, 709 passed, 1 skipped), 142 s (`59e6730`, same 709/709, 1 skipped), 164 s (`df6cf99`, 710/710, 1 skipped), 157 s (`90f5c43`, 710/710, 1 skipped) |
-| Local `make test-postgres`                               | see full PostgreSQL suite results above                    | see full PostgreSQL suite results above                                                                                                                                           |
+| Workload                                                 | Before (baseline)                                          | After                                                                                                                                                                                                                    |
+| -------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| CI `Install pg-embed-setup-unpriv` / `Install pgtestkit` | 1 s (`main` run 49936266038), 3 s (PR run 49929780939)     | 4 s (`ci.yml` run 50373215444 at `c4daf8b`), cache hit 0 s (run 50380687386 at `59e6730`, run 50581799985 at `df6cf99`, run 50586711611 at `90f5c43`, run 50589385543 at `4d97bec`)                                      |
+| CI `Download the embedded PostgreSQL binaries`           | 17 s (`main` run 49936266038), 28 s (PR run 49929780939)   | 21 s (`c4daf8b`), 20 s (`59e6730`, `df6cf99`), 18 s (`90f5c43`, `4d97bec`)                                                                                                                                               |
+| CI `Generate coverage for Postgres`                      | 115 s (`main` run 49936266038), 192 s (PR run 49929780939) | 252 s (`c4daf8b`, 709 tests run, 709 passed, 1 skipped), 142 s (`59e6730`, same 709/709, 1 skipped), 164 s (`df6cf99`, 710/710, 1 skipped), 157 s (`90f5c43`, 710/710, 1 skipped), 133 s (`4d97bec`, 710/710, 1 skipped) |
+| Local `make test-postgres`                               | see full PostgreSQL suite results above                    | see full PostgreSQL suite results above                                                                                                                                                                                  |
 
 The after runs at different heads show the step duration tracking runner
 conditions rather than a fixed regression: the same 709-test PostgreSQL
 coverage lane took 252 s and then 142 s, and the 710-test lane took 164 s at
-`df6cf99` and 157 s at `90f5c43` (65.9 s nextest time). The job logs list the
-PostgreSQL test names (`admin_postgres`, `postgres_harness_isolation`,
-`postgres_force_drop_cleanup`) as passed, including
-`template_database_name_tracks_embedded_migrations` at both heads, so the tests
-actually ran in CI.
+`df6cf99`, 157 s at `90f5c43` (65.9 s nextest time) and 133 s at `4d97bec`
+(60.4 s nextest time). The job logs list the PostgreSQL test names
+(`admin_postgres`, `postgres_harness_isolation`, `postgres_force_drop_cleanup`)
+as passed, including `template_database_name_tracks_embedded_migrations` at
+each head, so the tests actually ran in CI.
 
 The local `make warm-postgres` runs used the installed `pgtestkit` 0.9.0 setup
 binary and, after the tool check was tightened, the matching `pg_worker` named
@@ -704,17 +704,19 @@ listed here are unchanged for every in-scope file:
   `pg-embed-setup-unpriv@0.7.0` to `pgtestkit@0.9.0` (+7/-6 in `ci.yml` and
   +7/-6 in `coverage-main.yml`); no new steps were added, because one archive
   supplies the worker.
-- Tests and contracts: `test_embedded_postgres.py` (+84/-35) and the local
+- Tests and contracts: `test_embedded_postgres.py` (+83/-36) and the local
   PostgreSQL recipe/cache contracts were updated to the new name and now assert
   the worker requirement, version drift, removal of the old package, and the
   legacy cache repair/failure cases. To keep every source file under 400 lines,
   the local contracts are split across `test_postgres_make_targets.py`
-  (+12/-215, recipe assertions), `test_pgtestkit_warm_cache.py` (178 new lines,
-  warm-up/cache/worker assertions) and `pgtestkit_make_support.py` (188 new
-  lines, shared probes and fake-host builders). Net contract-test delta is
-  +462/-250. `tests/postgres_harness_isolation.rs` (+40/-6) adds a template-key
-  integration test against a real shared cluster. `src/server/cli_tests.rs`
-  (+10/-1) and `src/server/cli_tests/disabled_formats.rs` (+2/-1) exclude the
+  (+12/-215, recipe assertions), `test_pgtestkit_warm_cache.py` (176 new lines,
+  warm-up/cache/worker assertions) and `pgtestkit_make_support.py` (190 new
+  lines, shared probes and fake-host builders). The formal review added
+  `workflow_install_commands.py` (69 new lines) for shell-command tokenization;
+  net contract-test delta is +530/-251. `tests/postgres_harness_isolation.rs`
+  (+40/-6) adds a template-key integration test against a real shared cluster.
+  `src/server/cli_tests.rs` (+10/-1) and
+  `src/server/cli_tests/disabled_formats.rs` (+2/-1) exclude the
   disabled-format contract module from postgres test builds, and
   `docs/design.md` records the feature-unification reason.
 - Documentation: two v0.9.0 guides vendored (2,131 and 386 lines, plus a
@@ -791,6 +793,41 @@ listed here are unchanged for every in-scope file:
   (18 doctests, 11 ignored); `make test-rstest-bdd-ui` 3/3 in 61 s
   (worktree-default `target/`). The eight Rust test targets plus `make fetch`
   took 327 s; the full gate series took 684 s.
+- Formal CodeRabbit review repair outcomes (2026-12-20, review `6428728611` at
+  head `4d97bec`): documentation now states the worker-version limit (design,
+  users' guide, README, ExecPlan, and postmortem), the vendored migration
+  guide's upstream wording is retained under a documented style exception in
+  the style guide and provenance record, the users' guide setup example routes
+  through `make warm-postgres` and carries a tested-example marker, the ambient
+  worker fixture creates a matching sibling plus a stale ambient worker and the
+  shadowing test asserts the location-mismatch diagnostic, and the workflow
+  installation contract tokenizes shell commands so comments and quoted `echo`
+  text cannot satisfy it. The worker-version pre-merge warning remains the
+  accepted upstream-#522 exception evidenced by both assessments.
+- Review-repair local gate run (2026-12-20, sequential, logs
+  `/tmp/gate4-*.out`): `make check-fmt` passed (3 s); `make markdownlint` 0
+  issues in 85 files (10 s); `make nixie` all diagrams valid (1 s);
+  `make spelling` passed (6 s); `make test-workflow-contracts` 304 passed (7 s);
+  `make check-locked` passed (1 s); `make typecheck` passed all three feature
+  sets (4 s); `make lint` passed (16 s; interrogate 100% over 552 definitions,
+  Clippy and Whitaker for all three feature sets); `make test-postgres` 546/546
+  in 22.9 s nextest time; `make test-sqlite` 633/633 in 6.6 s;
+  `make test-wireframe-only` 606/606 in 6.6 s; `make test-verification` 69
+  passed and 1 pre-existing skip; `make test-fuzz-harness` 8/8;
+  `make test-concurrency` 7/7 plus 7 doctests; `make test-members` 28/28;
+  `make test-doc` passed all 7 documentation suites (18 doctests, 11 ignored);
+  `make test-rstest-bdd-ui` 3/3 in 779 s (including a 504.9 s worktree
+  rebuild). The eight Rust test targets plus `make fetch` took 222 s. The
+  documentation gates were rerun after the final documentation edits and
+  `make fmt`.
+- Hosted pull-request CI in `CI` run 50589385543 at `4d97bec` passed all jobs:
+  `Install pgtestkit` 0 s (cached), `Download the embedded PostgreSQL binaries`
+  18 s, and `Generate coverage for Postgres` 133 s (60.4 s nextest time), with
+  the nextest summary reporting 710 tests run, 710 passed, 1 skipped and the
+  isolation, UTC and template-key tests passing in the log; SQLite coverage
+  reported 786 tests run, 786 passed, 1 skipped. The required `coverage`,
+  `validator-sqlite` and `build-test-result` checks passed, and CodeScene
+  approved the head with 6 quality gates passed.
 - Hosted pull-request CI in `CI` run 50586711611 at `90f5c43` passed all jobs:
   `Install pgtestkit` 0 s (cached), `Download the embedded PostgreSQL binaries`
   18 s, and `Generate coverage for Postgres` 157 s (65.9 s nextest time), with

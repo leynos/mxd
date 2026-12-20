@@ -3113,16 +3113,20 @@ end-to-end protocol compliance with real clients.
 ### Embedded Postgres for Testing
 
 PostgreSQL tests use `pgtestkit` 0.9.0 through the fixtures in
-`test-util/src/postgres/`. Every cluster lifecycle launches the matching
-`pg_worker` helper, provisioned from the same release archive with
-`cargo binstall pgtestkit@0.9.0`; both coverage workflows and
-`make warm-postgres` rely on that provisioning. Fresh-start fixtures create
-independent clusters; each cluster has its own data directory, so the test leg
-runs at default parallelism. Template-based fixtures use
-`pgtestkit::fixtures::shared_cluster_handle` to share one process-wide cluster
-handle and create isolated databases from a reset template. The template key is
-derived from the embedded Diesel migration metadata rather than the hidden
-`pgtestkit` test-support helper.
+`test-util/src/postgres/`. Every cluster lifecycle launches `pg_worker`.
+`cargo binstall pgtestkit@0.9.0` provisions both binaries from the same release
+archive, and both coverage workflows and `make warm-postgres` use that archive.
+A matching worker is required, not guaranteed: the Make check compares the
+setup binary's version with `Cargo.lock` and verifies worker co-location, but
+`pg_worker` has no version query, so a different-version sibling can pass, and
+raw Cargo runs bypass the check (upstream
+[#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522)).
+Fresh-start fixtures create independent clusters; each cluster has its own data
+directory, so the test leg runs at default parallelism. Template-based fixtures
+use `pgtestkit::fixtures::shared_cluster_handle` to share one process-wide
+cluster handle and create isolated databases from a reset template. The
+template key is derived from the embedded Diesel migration metadata rather than
+the hidden `pgtestkit` test-support helper.
 
 Fresh cluster starts and template fallback retain the bounded slot-contention
 retry and cached fallback from #668. Upstream 0.7.0 moved `.claim-guard` across

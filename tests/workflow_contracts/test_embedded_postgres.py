@@ -28,12 +28,12 @@ convention.
 from __future__ import annotations
 
 import json
-import re
 import tomllib
 import typing as typ
 
 import pytest
 from ci_workflow_reader import REPO_ROOT, repository_documents
+from workflow_install_commands import pgtestkit_installs
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -44,9 +44,6 @@ PROFILE: typ.Final = "postgres"
 URL_VARIABLE: typ.Final = "POSTGRES_TEST_URL"
 CRATE: typ.Final = "pgtestkit"
 OLD_CRATE: typ.Final = "pg-embed-setup-unpriv"
-HELPER_VERSION = re.compile(r"(?<![\w-])pgtestkit@([^\s;|&\"'\\]+)")
-BINSTALL = re.compile(r"\bcargo(?:\s+\+\S+)?\s+binstall\b")
-COMMAND_SEPARATOR = re.compile(r"\n|&&|\|\||;|\|")
 
 
 class PostgresTestStep(typ.NamedTuple):
@@ -277,13 +274,8 @@ def _assert_helper_install(
     versions: list[tuple[str, bool]] = []
     for step in _steps(job):
         run = step.get("run")
-        if not isinstance(run, str):
-            continue
-        for command in COMMAND_SEPARATOR.split(run.replace("\\\n", " ")):
-            uses_binstall = BINSTALL.search(command) is not None
-            versions.extend(
-                (version, uses_binstall) for version in HELPER_VERSION.findall(command)
-            )
+        if isinstance(run, str):
+            versions.extend(pgtestkit_installs(run))
     assert versions == [(locked, True)], (
         f"{where} must install {CRATE}@{locked} exactly once with cargo "
         f"binstall, found {versions}"
@@ -294,21 +286,27 @@ def _assert_helper_install(
     ("run", "valid"),
     [
         ("cargo binstall pgtestkit@0.9.0", True),
+        ("cargo binstall pgtestkit@0.9.0 # trailing comment", True),
         ("cargo binstall something-else", False),
         ("cargo binstall pgtestkit@0.9.00", False),
         ("cargo install pgtestkit@0.9.0", False),
         ("cargo binstall pgtestkit@0.9.0 pgtestkit@0.9.1", False),
         ("cargo binstall pgtestkit@0.9.0 pgtestkit@0.9.0", False),
         ("cargo binstall cargo-nextest\ncargo install pgtestkit@0.9.0", False),
+        ("# cargo binstall pgtestkit@0.9.0", False),
+        ('echo "cargo binstall pgtestkit@0.9.0"', False),
     ],
     ids=[
         "locked",
+        "trailing-comment",
         "missing",
         "prefix",
         "not-binstall",
         "multiple-versions",
         "duplicate",
         "mixed-command",
+        "commented-out",
+        "quoted-echo",
     ],
 )
 def test_helper_install_contract_rejects_missing_or_wrong_versions(

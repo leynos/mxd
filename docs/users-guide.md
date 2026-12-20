@@ -266,12 +266,16 @@ unchanged, so the shell exit code remains reliable in automation scripts.
 ## Testing against PostgreSQL
 
 Integration tests and developer machines can exercise the postgres backend by
-installing the `pgtestkit` tools from crates.io and running the setup command
-before `make test`:
+installing the `pgtestkit` tools from crates.io, warming the binary cache, and
+running the PostgreSQL tests. Set `PG_BINARY_CACHE_DIR` once so the warm-up and
+the tests share one cache, then run `make warm-postgres` so the version and
+worker checks run before setup and cache validation follows it:
 
+<!-- tested-example: users-guide-warm-postgres -->
 ```sh
+export PG_BINARY_CACHE_DIR="${PG_BINARY_CACHE_DIR:-$PWD/.pg-embedded/binaries}"
 cargo binstall pgtestkit@0.9.0
-pgtestkit
+make warm-postgres
 ```
 
 A `pgtestkit` release archive installs both the `pgtestkit` setup binary and
@@ -281,13 +285,13 @@ unprivileged execution, runs through the worker. When using
 `make test-postgres` or `make warm-postgres`, the resolved worker must sit
 beside the verified `pgtestkit` binary, because `pg_worker` has no version
 query and co-location with the one release archive is the available alignment
-check. The setup command stages a PostgreSQL distribution with unprivileged
+check. The warm-up stages a PostgreSQL distribution with unprivileged
 ownership, so the `postgresql_embedded` crate can start temporary clusters
-without root access. After invoking the setup command, run `make test` to
-execute sqlite, postgres, and wireframe-only suites; the postgres jobs
-automatically reuse the staged binaries. Both server binaries honour the same
-`MXD_DATABASE` and `--database` values, allowing the setup command to be re-run
-once and then switching between `cargo run --bin mxd` and
+without root access. After warming the cache, run `make test` to execute
+sqlite, postgres, and wireframe-only suites; the postgres jobs automatically
+reuse the cached binaries. Both server binaries honour the same `MXD_DATABASE`
+and `--database` values, allowing the cache to be warmed once and then
+switching between `cargo run --bin mxd` and
 `cargo run --bin mxd-wireframe-server` without additional setup. Refer to
 `docs/pgtestkit-users-guide.md` for cluster path customization and privilege
 troubleshooting details.
