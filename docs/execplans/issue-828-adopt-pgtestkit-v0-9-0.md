@@ -242,6 +242,25 @@ acceptance criteria remain in force.
 
 ## Progress
 
+- [x] (2026-12-21) Reproduced rejection of a newly created root cache under
+  umask `0002`. Request directory mode `0755` at creation and retain unsafe
+  existing-directory rejection. Reconcile engineering counts against `3657c9d`.
+
+### Mapped-root regression procedure
+
+Use a fresh multi-ID `podman unshare` namespace on Linux. Bind a fresh
+mode-0755 directory over `/var/cache` inside the namespace only. Set `HOME` to
+a mode-0700 directory containing the pinned worker and point
+`PG_EMBEDDED_WORKER` there. Give `nobody` a writable copy of the PostgreSQL
+binary cache and set `PG_BINARY_CACHE_DIR` to that copy. Set `umask 0002`
+before running the PostgreSQL integration test executable twice with
+`--exact template_database_name_tracks_embedded_migrations`. Require both runs
+to pass, an unchanged worker inode under `/var/cache/mxd-pgtestkit`, and
+execute access as `nobody`. In a fresh namespace pre-create the cache directory
+with mode `0775` and require rejection before bootstrap.
+
+### Delivery record
+
 - [x] (2026-12-21) Restored backend validation and made the root worker
   traversable by `nobody`. Verified warm-up and two separate real template
   starts under `podman unshare`, with a private home and isolated `/var/cache`.

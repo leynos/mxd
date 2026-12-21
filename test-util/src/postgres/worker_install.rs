@@ -49,26 +49,35 @@ fn install_directory(version: &str, target: &str) -> anyhow::Result<PathBuf> {
 
 /// Give the execution user traversal rights only within the managed cache.
 fn root_install_directory(relative: &Path) -> anyhow::Result<PathBuf> {
-    use cap_std::fs::{MetadataExt, Permissions, PermissionsExt};
-
     let base = Path::new("/var/cache");
     let directory = Path::new("mxd-pgtestkit").join(relative);
-    let mut parent = Dir::open_ambient_dir(base, ambient_authority())?;
-    for name in &directory {
-        if let Err(error) = parent.create_dir(name)
+    let parent = Dir::open_ambient_dir(base, ambient_authority())?;
+    create_cache_tree(parent, &directory, 0)?;
+    Ok(base.join(directory))
+}
+
+/// Refuse unsafe existing entries before granting traversal to the worker.
+fn create_cache_tree(mut parent: Dir, directory: &Path, owner: u32) -> anyhow::Result<()> {
+    use cap_std::fs::{DirBuilder, DirBuilderExt, MetadataExt, Permissions, PermissionsExt};
+
+    // A group-friendly umask must not make a new directory fail our own check.
+    let mut builder = DirBuilder::new();
+    builder.mode(0o755);
+    for name in directory {
+        if let Err(error) = parent.create_dir_with(name, &builder)
             && error.kind() != io::ErrorKind::AlreadyExists
         {
             return Err(error.into());
         }
         let metadata = parent.symlink_metadata(name)?;
         anyhow::ensure!(
-            metadata.is_dir() && metadata.uid() == 0 && metadata.mode() & 0o022 == 0,
+            metadata.is_dir() && metadata.uid() == owner && metadata.mode() & 0o022 == 0,
             "expected a root-owned pgtestkit cache directory without group or public write access"
         );
         parent.set_permissions(name, Permissions::from_mode(0o755))?;
         parent = parent.open_dir(name)?;
     }
-    Ok(base.join(directory))
+    Ok(())
 }
 
 /// Resolve and verify the source and the actual path passed to pgtestkit.
@@ -137,6 +146,40 @@ mod tests {
             accepted,
             "unexpected backend outcome for {value:?}"
         );
+    }
+
+    /// Exercise a permissive umask in a child without changing the test runner.
+    #[test]
+    fn cache_tree_respects_the_creation_mode() -> anyhow::Result<()> {
+        use cap_std::fs::{Dir, Permissions, PermissionsExt};
+        const CHILD: &str = "MXD_CACHE_MODE_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let temporary = tempfile::tempdir()?;
+            let parent = Dir::open_ambient_dir(temporary.path(), super::ambient_authority())?;
+            let owner = nix::unistd::Uid::effective().as_raw();
+            let path = std::path::Path::new("release/target");
+            super::create_cache_tree(parent.try_clone()?, path, owner)?;
+            parent.set_permissions(path, Permissions::from_mode(0o775))?;
+            let result = super::create_cache_tree(parent, path, owner);
+            anyhow::ensure!(result.is_err(), "unsafe existing directory was accepted");
+            return Ok(());
+        }
+        let output = std::process::Command::new("sh")
+            .args([
+                "-c",
+                r#"umask 0002 && exec "$1" cache_tree_respects_the_creation_mode"#,
+                "sh",
+            ])
+            .arg(std::env::current_exe()?)
+            .env(CHILD, "1")
+            .output()?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        anyhow::ensure!(
+            output.status.success() && stdout.contains("1 passed"),
+            "cache mode child failed: {stdout} {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
     }
 
     /// The constructor must not rediscover a worker from the search path.

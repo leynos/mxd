@@ -699,27 +699,18 @@ beyond comments.
 
 ### Harness code and dependency delta
 
-Measured for the branch diff against its original branch start `169c02f` after
-the assessment repairs, excluding generated vendored guides, the lockfile, and
-historical/planning docs. After the rebase onto `3657c9d`, the per-file deltas
-listed here are unchanged for every in-scope file:
+Measured against `3657c9d` with `git diff --numstat 3657c9d`. Counts below
+separate test support, release inputs and imported documentation.
 
-- Rust production harness code changed in `test-util/Cargo.toml`, six Rust
-  files under `test-util/src/postgres/` plus its checksum manifest, and
-  `test-util/src/fixture_fs.rs`: `common.rs` (public Diesel migration metadata
-  template key and cache-key docs), `embedded.rs` (import rename, template
-  documentation corrections, template setup error message and the
-  worker-verification call in both start paths), `mod.rs` (doc comment and
-  worker module), `shared.rs` (removed two wrapper calls and the guard wrapper,
-  changed the fixture import), the new `worker.rs` and `worker_tests.rs`, and
-  `fixture_fs.rs` (crate-internal symlink-following `read_bytes` and `metadata`
-  helpers used by worker verification; its unit tests moved to the new
-  `fixture_fs_tests.rs`). The pinned digest manifest is
-  `test-util/src/postgres/pgtestkit-release-checksums.txt`. The
-  `ensure_worker_env` call, `with_worker_guard` wrapper and hidden
-  `hash_directory` import are gone; `sha2` was added as an optional `test-util`
-  dependency under the `postgres` feature. Exact per-file deltas for this final
-  tree are recorded in the review-repair summary below.
+- The eight changed Rust files under `test-util/src/postgres/` cover the
+  migration key (`common.rs`), lifecycle and retry policy (`embedded.rs`,
+  `shared.rs`, `retry_tests.rs`), module wiring (`mod.rs`), worker validation
+  (`worker.rs`), publication and explicit configuration (`worker_install.rs`)
+  and worker tests (`worker_tests.rs`). The 12-line release manifest pins
+  digests. The PostgreSQL feature adds optional `sha2`. The filesystem helpers
+  in `fixture_fs.rs` now follow symlinks for metadata and reads, and their
+  tests moved to `fixture_fs_tests.rs`. The `ensure_worker_env` call,
+  `with_worker_guard` wrapper and hidden `hash_directory` import are gone.
 - `Cargo.lock` removed 153 lines and added 14, and its package count fell from
   600 to 586 (net 14 fewer): the retired `pg-embed-setup-unpriv` 0.7.0, the
   duplicate `ortho_config` 0.9.0 and `ortho_config_macros` 0.9.0, the `dirs`
@@ -731,20 +722,20 @@ listed here are unchanged for every in-scope file:
   invocation, the `test-postgres` worker unit-test run, and the
   `verify-pgtestkit-cache.sh` invocation; `scripts/verify-pgtestkit-cache.sh`
   adds 90 new lines; `scripts/verify-pgtestkit-tools.sh` adds the pinned-digest
-  preflight; and `.config/nextest.toml` changed +3/-3 (comment only). Exact
-  deltas for the final tree are recorded below.
+  preflight (161 new lines). The Makefile changed +23/-25 and
+  `.config/nextest.toml` changed +3/-3 (comments only).
 - CI workflows: both coverage lanes changed the binstall step from
-  `pg-embed-setup-unpriv@0.7.0` to `pgtestkit@0.9.0` (+7/-6 in `ci.yml` and
-  +7/-6 in `coverage-main.yml`); no new steps were added, because one archive
-  supplies the worker.
+  `pg-embed-setup-unpriv@0.7.0` to `pgtestkit@0.9.0` (+14/-6 in each of
+  `ci.yml` and `coverage-main.yml`). Each job adds a step to allocate a private
+  versioned directory for the two release executables.
 - Tests and contracts: `test_embedded_postgres.py` (+83/-36) and the local
   PostgreSQL recipe/cache contracts were updated to the new name and now assert
   the worker requirement, version drift, removal of the old package, and the
   legacy cache repair/failure cases. To keep every source file under 400 lines,
   the local contracts are split across `test_postgres_make_targets.py`
   (+28/-212, recipe and tool-check help assertions),
-  `test_pgtestkit_warm_cache.py` (275 new lines, warm-up/cache/worker
-  assertions) and `pgtestkit_make_support.py` (230 new lines, shared probes and
+  `test_pgtestkit_warm_cache.py` (281 new lines, warm-up/cache/worker
+  assertions) and `pgtestkit_make_support.py` (232 new lines, shared probes and
   fake-host builders). The formal review added `workflow_install_commands.py`
   (83 new lines) for shell-command tokenization; the checksum repair added
   `test_pgtestkit_release_checksums.py` (79 new lines) and expanded the
@@ -752,14 +743,14 @@ listed here are unchanged for every in-scope file:
   stale workers and checksum-failure cases.
   `tests/postgres_harness_isolation.rs` adds a template-key integration test
   against a real shared cluster and a child-process test for mismatched
-  `PG_EMBEDDED_WORKER` across `new`, `new_from_template` and `new_async`. Exact
-  final counts are recorded in the review-repair summary below.
-  `src/server/cli_tests.rs` (+10/-1) and
+  `PG_EMBEDDED_WORKER` across `new`, `new_from_template` and `new_async`. The
+  isolation suite (+162/-32) also rejects missing workers and unsupported
+  backends. `src/server/cli_tests.rs` (+10/-1) and
   `src/server/cli_tests/disabled_formats.rs` (+2/-1) exclude the
   disabled-format contract module from postgres test builds, and
   `docs/design.md` records the feature-unification reason.
 - Documentation: two v0.9.0 guides vendored (2,131 and 386 lines, plus a
-  103-line provenance record), three superseded pg-embed guides retired (697,
+  129-line provenance record), three superseded pg-embed guides retired (697,
   429 and 189 lines, 1,315 in total), and repository docs updated.
 - Related repository work: #667 (precedent) and #665 (time zone repair) stay
   closed; mxd #526 and #148 were closed with evidence during this adoption (no
