@@ -702,6 +702,15 @@ beyond comments.
 Measured against `3657c9d` with `git diff --numstat 3657c9d`. Counts below
 separate test support, release inputs and imported documentation.
 
+The eight Rust harness files under `test-util/src/postgres/` added 1,026 lines
+and removed 55. This includes `retry_tests.rs` (+5/-5) and `worker_tests.rs`
+(+339/-0). The remaining six files account for +682/-50, including inline unit
+tests. Separately, `fixture_fs.rs` and `fixture_fs_tests.rs` together changed
+by +258/-194. Infrastructure (`.config`, `.github`, `Makefile`, `scripts` and
+`tests/workflow_contracts`) added 1,091 lines and removed 288. These totals
+exclude documentation, the lockfile and the integration tests reported
+separately below.
+
 - The eight changed Rust files under `test-util/src/postgres/` cover the
   migration key (`common.rs`), lifecycle and retry policy (`embedded.rs`,
   `shared.rs`, `retry_tests.rs`), module wiring (`mod.rs`), worker validation
