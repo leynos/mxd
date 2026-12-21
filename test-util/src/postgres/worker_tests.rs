@@ -275,10 +275,12 @@ fn check_replacement_during_retry(worker: &Path, asynchronous: bool) -> anyhow::
         tokio::runtime::Builder::new_current_thread()
             .build()?
             .block_on(embedded::start_cluster_async_retrying_slot_contention(
-                start, backoff,
+                embedded::provision_worker()?,
+                start,
+                backoff,
             ))
     } else {
-        embedded::retry_slot_contention(start, backoff)
+        embedded::retry_slot_contention(embedded::provision_worker()?, start, backoff)
             .now_or_never()
             .ok_or_else(|| anyhow::anyhow!("synchronous retry suspended"))?
     };
@@ -337,3 +339,6 @@ fn replaced_worker_is_rejected() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+#[path = "worker_properties.rs"]
+mod properties;

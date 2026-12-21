@@ -95,17 +95,11 @@ cargo test
 
 Integration tests live in the repository's `tests/` directory.
 
-When the `postgres` feature is enabled, every database test runs against an
-embedded PostgreSQL cluster started by `pgtestkit` 0.9.0. There is no external
-database option, and a cluster that fails to start fails the test rather than
-skipping it. Every cluster lifecycle launches `pg_worker`; install the official
-release tools with `cargo binstall pgtestkit@0.9.0` and keep `pg_worker` on
-`PATH` or set `PG_EMBEDDED_WORKER`. The Make targets compare the setup binary's
-version with `Cargo.lock` and check both binaries' SHA-256 digests against the
-pinned release checksums; the test harness repeats the `pg_worker` digest check
-before any cluster starts. `pg_worker` has no version query (upstream #522), so
-the digest identifies the release; a different release or source-built worker
-is rejected.
+With the `postgres` feature, database tests use embedded PostgreSQL started by
+`pgtestkit` 0.9.0. Install the tools with `cargo binstall pgtestkit@0.9.0` and
+keep `pg_worker` on `PATH` or set `PG_EMBEDDED_WORKER`. See
+[testing against PostgreSQL](docs/users-guide.md#testing-against-postgresql)
+for verification and troubleshooting.
 
 - Inject `postgres_db` into any test that needs Postgres.
 - The `public` schema is dropped and recreated **before** each test and again on

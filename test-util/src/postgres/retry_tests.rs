@@ -30,6 +30,7 @@ fn retries_nested_slot_errors_with_bounded_backoff(
     let attempts = Cell::new(0);
     let delays = RefCell::new(Vec::new());
     let result = retry_slot_contention(
+        || Ok(crate::postgres::embedded::test_config()),
         |_| {
             attempts.set(attempts.get() + 1);
             ready(if attempts.get() <= failures {
@@ -72,6 +73,7 @@ fn unrelated_terminal_failure_preserves_source_after_retries() {
     let attempts = Cell::new(0);
     let delays = RefCell::new(Vec::new());
     let result = retry_slot_contention(
+        || Ok(crate::postgres::embedded::test_config()),
         |_| {
             attempts.set(attempts.get() + 1);
             let cause = if attempts.get() <= 2 {
@@ -107,6 +109,7 @@ async fn asynchronous_retry_yields_and_recovers_from_nested_slot_error() {
     let attempts = Cell::new(0);
     let delays = RefCell::new(Vec::new());
     let result = start_cluster_async_retrying_slot_contention(
+        || Ok(crate::postgres::embedded::test_config()),
         |_| {
             attempts.set(attempts.get() + 1);
             ready(if attempts.get() == 1 {
@@ -132,6 +135,7 @@ async fn asynchronous_retry_reports_nested_terminal_cause() {
     let attempts = Cell::new(0);
     let delays = RefCell::new(Vec::new());
     let result = start_cluster_async_retrying_slot_contention(
+        || Ok(crate::postgres::embedded::test_config()),
         |_| {
             attempts.set(attempts.get() + 1);
             let cause = if attempts.get() == 1 {
@@ -163,8 +167,7 @@ proptest! {
     fn retry_policy_stops_at_first_terminal_event(failures in 0_u32..16, unrelated_at in 0_u32..16) {
         let attempts = Cell::new(0_u32);
         let delays = RefCell::new(Vec::new());
-        let result = retry_slot_contention(
-            |_| {
+        let result = retry_slot_contention(|| Ok(crate::postgres::embedded::test_config()), |_| {
                 let index = attempts.get();
                 attempts.set(index + 1);
                 ready(if index == unrelated_at {

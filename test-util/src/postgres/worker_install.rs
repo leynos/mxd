@@ -35,25 +35,94 @@ fn publish(source: &Path, directory: &Path) -> io::Result<PathBuf> {
     }
 }
 
-/// Root drops to nobody before exec, so its home cannot host the live worker.
-fn install_directory(version: &str, target: &str) -> anyhow::Result<PathBuf> {
-    let relative = Path::new(version).join(target);
-    if nix::unistd::Uid::effective().is_root() {
-        return root_install_directory(&relative);
-    }
-    let home = env::home_dir().ok_or_else(|| anyhow::anyhow!("missing home directory"))?;
-    let directory = Path::new(".cache/mxd/pgtestkit").join(relative);
-    Dir::open_ambient_dir(&home, ambient_authority())?.create_dir_all(&directory)?;
-    Ok(home.join(directory))
+/// Inputs captured at the process boundary. Tests can supply a private root.
+struct WorkerInputs {
+    source: PathBuf,
+    base: PathBuf,
+    privileged: bool,
+    config: TestBootstrapConfig,
 }
 
-/// Give the execution user traversal rights only within the managed cache.
-fn root_install_directory(relative: &Path) -> anyhow::Result<PathBuf> {
-    let base = Path::new("/var/cache");
-    let directory = Path::new("mxd-pgtestkit").join(relative);
-    let parent = Dir::open_ambient_dir(base, ambient_authority())?;
-    create_cache_tree(parent, &directory, 0)?;
-    Ok(base.join(directory))
+impl WorkerInputs {
+    fn from_process() -> anyhow::Result<Self> {
+        validate_backend(env::var_os("PG_TEST_BACKEND").as_deref())?;
+        let source = process_worker_path()?;
+        let privileged = nix::unistd::Uid::effective().is_root();
+        let base = if privileged {
+            PathBuf::from("/var/cache")
+        } else {
+            env::home_dir().ok_or_else(|| anyhow::anyhow!("missing home directory"))?
+        };
+        let mut config = TestBootstrapConfig::new(PgEnvCfg::load()?);
+        if let Some(value) = env::var_os("PG_SHUTDOWN_TIMEOUT_SECS") {
+            let text = value
+                .to_str()
+                .ok_or_else(|| anyhow::anyhow!("invalid shutdown timeout"))?;
+            config =
+                config.with_shutdown_timeout(std::time::Duration::from_secs(text.trim().parse()?));
+        }
+        Ok(Self {
+            source,
+            base,
+            privileged,
+            config,
+        })
+    }
+}
+
+/// A snapshot of the selected paths, never a cached verification result.
+struct WorkerPlan {
+    inputs: WorkerInputs,
+    release: super::PinnedRelease,
+    target: &'static str,
+    directory: PathBuf,
+}
+
+impl WorkerPlan {
+    fn new(inputs: WorkerInputs, release: super::PinnedRelease, target: &'static str) -> Self {
+        let prefix = if inputs.privileged {
+            "mxd-pgtestkit"
+        } else {
+            ".cache/mxd/pgtestkit"
+        };
+        let directory = Path::new(prefix).join(&release.version).join(target);
+        Self {
+            inputs,
+            release,
+            target,
+            directory,
+        }
+    }
+
+    /// Publish once when missing. A conflicting installation is never repaired in place.
+    fn provision(&self) -> anyhow::Result<()> {
+        verify_worker_file(&self.inputs.source, self.target, &self.release)?;
+        let directory = self.inputs.base.join(&self.directory);
+        let parent = Dir::open_ambient_dir(&self.inputs.base, ambient_authority())?;
+        if self.inputs.privileged {
+            create_cache_tree(parent, &self.directory, 0)?;
+        } else if !directory.try_exists()? {
+            parent.create_dir_all(&self.directory)?;
+        }
+        publish(&self.inputs.source, &directory)?;
+        Ok(())
+    }
+
+    /// Verify both paths without creating files or changing permissions.
+    fn verified_config(&self) -> anyhow::Result<TestBootstrapConfig> {
+        verify_worker_file(&self.inputs.source, self.target, &self.release)?;
+        let worker = self
+            .inputs
+            .base
+            .join(&self.directory)
+            .join(WORKER_BINARY_NAME);
+        verify_worker_file(&worker, self.target, &self.release)?;
+        let absolute = std::path::absolute(worker)?;
+        let path = absolute
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("pg_worker path is not UTF-8"))?;
+        Ok(self.inputs.config.clone().with_worker_binary(path))
+    }
 }
 
 /// Refuse unsafe existing entries before granting traversal to the worker.
@@ -74,29 +143,27 @@ fn create_cache_tree(mut parent: Dir, directory: &Path, owner: u32) -> anyhow::R
             metadata.is_dir() && metadata.uid() == owner && metadata.mode() & 0o022 == 0,
             "expected a root-owned pgtestkit cache directory without group or public write access"
         );
-        parent.set_permissions(name, Permissions::from_mode(0o755))?;
+        if metadata.mode() & 0o777 != 0o755 {
+            parent.set_permissions(name, Permissions::from_mode(0o755))?;
+        }
         parent = parent.open_dir(name)?;
     }
     Ok(())
 }
 
-/// Resolve and verify the source and the actual path passed to pgtestkit.
-fn installed_worker() -> anyhow::Result<String> {
+/// Provision at lifecycle entry and return a read-only check for each attempt.
+pub(in crate::postgres) fn provision_worker()
+-> anyhow::Result<impl Fn() -> anyhow::Result<TestBootstrapConfig>> {
+    let inputs = WorkerInputs::from_process()?;
     let release =
         parse_pinned_release(PINNED_CHECKSUMS).map_err(super::WorkerVerificationError::Manifest)?;
     let target = host_target().ok_or(super::WorkerVerificationError::UnsupportedHost {
         os: env::consts::OS,
         arch: env::consts::ARCH,
     })?;
-    let source = process_worker_path()?;
-    verify_worker_file(&source, target, &release)?;
-    let directory = install_directory(&release.version, target)?;
-    let worker = publish(&source, &directory)?;
-    verify_worker_file(&worker, target, &release)?;
-    std::path::absolute(worker)?
-        .into_os_string()
-        .into_string()
-        .map_err(|_| anyhow::anyhow!("pg_worker path is not UTF-8"))
+    let plan = WorkerPlan::new(inputs, release, target);
+    plan.provision()?;
+    Ok(move || plan.verified_config())
 }
 
 /// Preserve the pinned release's backend selection rules before provisioning.
@@ -107,22 +174,6 @@ fn validate_backend(value: Option<&std::ffi::OsStr>) -> anyhow::Result<()> {
         "SKIP-TEST-CLUSTER: unsupported PG_TEST_BACKEND, expected postgresql_embedded"
     );
     Ok(())
-}
-
-/// Supply the verified executable explicitly so discovery cannot run again.
-pub(in crate::postgres) fn verified_config() -> anyhow::Result<TestBootstrapConfig> {
-    // Explicit constructors bypass pgtestkit's ambient backend validation.
-    validate_backend(env::var_os("PG_TEST_BACKEND").as_deref())?;
-    let worker = installed_worker()?;
-    let config = TestBootstrapConfig::new(PgEnvCfg::load()?).with_worker_binary(worker);
-    // Explicit bootstrap skips the ambient shutdown option. Keep its semantics.
-    match env::var("PG_SHUTDOWN_TIMEOUT_SECS") {
-        Ok(value) => {
-            Ok(config.with_shutdown_timeout(std::time::Duration::from_secs(value.trim().parse()?)))
-        }
-        Err(env::VarError::NotPresent) => Ok(config),
-        Err(error) => Err(error.into()),
-    }
 }
 
 #[cfg(test)]
@@ -185,21 +236,39 @@ mod tests {
     /// The constructor must not rediscover a worker from the search path.
     #[test]
     fn bootstrap_receives_the_verified_versioned_worker() -> anyhow::Result<()> {
-        let config = super::verified_config()?;
-        let path = config
-            .worker_binary()
-            .ok_or_else(|| anyhow::anyhow!("no explicit worker"))?;
-        let release =
-            super::parse_pinned_release(super::PINNED_CHECKSUMS).map_err(anyhow::Error::msg)?;
-        let target = super::host_target().ok_or_else(|| anyhow::anyhow!("unsupported host"))?;
-        let suffix = std::path::Path::new(&release.version)
-            .join(target)
+        let directory = tempfile::tempdir()?;
+        let base = directory.path();
+        let source = base.join("source");
+        fixture_fs::write_executable(&source, b"abc")?;
+        let inputs = super::WorkerInputs {
+            base: base.to_owned(),
+            source,
+            privileged: false,
+            config: pgtestkit::TestBootstrapConfig::new(pgtestkit::PgEnvCfg::default()),
+        };
+        let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let manifest = format!("version 0.9.0\ntest {digest} {digest}");
+        let release = super::parse_pinned_release(&manifest).map_err(anyhow::Error::msg)?;
+        let plan = super::WorkerPlan::new(inputs, release, "test");
+        let expected = base
+            .join(".cache/mxd/pgtestkit/0.9.0/test")
             .join(super::WORKER_BINARY_NAME);
         anyhow::ensure!(
-            path.is_absolute() && path.as_std_path().ends_with(suffix),
-            "worker must use an absolute versioned path: {path}"
+            plan.verified_config().is_err() && !base.join(".cache").try_exists()?,
+            "read-only check provisioned a missing worker"
         );
-        super::verify_worker_file(path.as_std_path(), target, &release)?;
+        plan.provision()?;
+        let config = plan.verified_config()?;
+        anyhow::ensure!(
+            config.worker_binary().map(|p| p.as_std_path()) == Some(expected.as_path()),
+            "bootstrap did not select the verified copy"
+        );
+        fixture_fs::write_executable(&expected, b"conflict")?;
+        plan.provision()?;
+        anyhow::ensure!(
+            plan.verified_config().is_err() && fixture_fs::read_bytes(&expected)? == b"conflict",
+            "conflicting worker must be rejected and left untouched"
+        );
         Ok(())
     }
 

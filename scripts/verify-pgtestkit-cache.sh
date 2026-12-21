@@ -7,17 +7,22 @@
 # not accept that state: the tests would then fail when Diesel connects with
 # `SET TIME ZONE 'UTC'`.
 #
-# A missing or dangling `UTC` alias is repaired from an existing `UCT` entry,
+# With --repair, a missing or dangling `UTC` alias is repaired from an existing `UCT` entry,
 # preserving the old warm-up repair. If `UTC` still cannot be resolved, fail
 # with the exact removal command instead of letting the tests discover the
 # incomplete entry later.
 #
-# Usage: verify-pgtestkit-cache.sh CACHE_DIR INSTALL_DIR
+# Usage: verify-pgtestkit-cache.sh [--repair] CACHE_DIR INSTALL_DIR
 
 set -eu
 
+mode=verify
+if [ "${1:-}" = --repair ]; then
+    mode=repair
+    shift
+fi
 if [ "$#" -ne 2 ]; then
-    echo "usage: $0 CACHE_DIR INSTALL_DIR" >&2
+    echo "usage: $0 [--repair] CACHE_DIR INSTALL_DIR" >&2
     exit 2
 fi
 
@@ -83,8 +88,11 @@ verify_root() {
     return 0
 }
 
-repair_utc_alias "$cache_root" || status=1
-repair_utc_alias "$install_root" || status=1
+if [ "$mode" = repair ]; then
+    repair_utc_alias "$cache_root" || status=1
+    repair_utc_alias "$install_root" || status=1
+    exit "$status"
+fi
 verify_root "$cache_root" cache || status=1
 verify_root "$install_root" install || status=1
 exit "$status"

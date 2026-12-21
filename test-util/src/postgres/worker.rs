@@ -360,7 +360,7 @@ fn verify_worker_file(
 #[path = "worker_install.rs"]
 mod install;
 
-pub(super) use install::verified_config;
+pub(super) use install::provision_worker;
 
 #[cfg(test)]
 #[path = "worker_tests.rs"]

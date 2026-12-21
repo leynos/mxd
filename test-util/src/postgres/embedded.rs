@@ -24,10 +24,12 @@ use super::common::{
     migration_template_name,
 };
 
-/// Raw Cargo runs bypass Make, so each direct attempt verifies its own worker.
-fn verify_worker_for_cluster() -> Result<TestBootstrapConfig, EmbeddedPgError> {
-    super::worker::verified_config()
-        .map_err(|error| EmbeddedPgError::BootstrapFailed(format!("verifying pg_worker: {error}")))
+/// Provision before entering the retry loop. Each attempt only reads files.
+pub(super) fn provision_worker()
+-> Result<impl Fn() -> Result<TestBootstrapConfig, EmbeddedPgError>, EmbeddedPgError> {
+    let failure = |error| EmbeddedPgError::BootstrapFailed(format!("verifying pg_worker: {error}"));
+    let verify = super::worker::provision_worker().map_err(failure)?;
+    Ok(move || verify().map_err(failure))
 }
 
 /// How many times a cluster start is attempted when it loses a slot race.
@@ -102,10 +104,20 @@ fn slot_contention_retry(attempt: u32, error: &impl StdError) -> Result<Duration
     }
 }
 
+/// Retry policy tests inject an inert configuration without provisioning.
+#[cfg(test)]
+pub(super) fn test_config() -> TestBootstrapConfig {
+    TestBootstrapConfig::new(pgtestkit::PgEnvCfg::default())
+}
+
+#[path = "retry_telemetry.rs"]
+mod telemetry;
+
 /// Retry a whole bootstrap after a lost slot race, using the caller's wait.
 /// For example, one lost slot followed by success starts twice and waits once.
 #[tracing::instrument(skip_all, fields(operation = "cluster_start"))]
 pub(super) async fn retry_slot_contention<T, E, Start, StartFuture, Wait, WaitFuture>(
+    prepare: impl Fn() -> Result<TestBootstrapConfig, EmbeddedPgError>,
     mut start: Start,
     mut wait: Wait,
 ) -> Result<T, EmbeddedPgError>
@@ -120,51 +132,20 @@ where
     let mut attempt = 0;
     loop {
         // The selected binary can be replaced during backoff.
-        let config = verify_worker_for_cluster()?;
+        let config = prepare()?;
         attempt += 1;
         match start(config).await {
             Ok(value) => {
-                metrics::histogram!("mxd_test_postgres_bootstrap_seconds")
-                    .record(started.elapsed().as_secs_f64());
-                tracing::debug!(
-                    attempt,
-                    max_attempts = SLOT_CONTENTION_ATTEMPTS,
-                    outcome = "success",
-                    "embedded PostgreSQL bootstrap completed"
-                );
+                telemetry::record_success(started, attempt);
                 return Ok(value);
             }
             Err(error) => match slot_contention_retry(attempt, &error) {
                 Ok(delay) => {
-                    metrics::counter!("mxd_test_postgres_retry_attempts_total").increment(1);
-                    tracing::warn!(
-                        attempt,
-                        max_attempts = SLOT_CONTENTION_ATTEMPTS,
-                        delay_seconds = delay.as_secs_f64(),
-                        error_category = "slot_contention",
-                        outcome = "retry",
-                        "retrying embedded PostgreSQL bootstrap"
-                    );
+                    telemetry::record_retry(attempt, delay);
                     wait(delay).await;
                 }
                 Err(failure) => {
-                    let category = if is_slot_contention(&error) {
-                        "slot_contention"
-                    } else {
-                        "other"
-                    };
-                    if category == "slot_contention" {
-                        metrics::counter!("mxd_test_postgres_retry_exhausted_total").increment(1);
-                    }
-                    metrics::histogram!("mxd_test_postgres_bootstrap_seconds")
-                        .record(started.elapsed().as_secs_f64());
-                    tracing::warn!(
-                        attempt,
-                        max_attempts = SLOT_CONTENTION_ATTEMPTS,
-                        error_category = category,
-                        outcome = "failure",
-                        "embedded PostgreSQL bootstrap failed; cause returned to caller"
-                    );
+                    telemetry::record_failure(started, attempt, is_slot_contention(&error));
                     return Err(failure);
                 }
             },
@@ -174,11 +155,11 @@ where
 
 /// Start a cluster synchronously without constructing a nested runtime.
 ///
-/// Both callbacks complete synchronously, so the retry future cannot suspend.
 /// For example, a lost slot is retried before a handle and guard are returned.
 pub(super) fn start_cluster_retrying_slot_contention()
 -> Result<(ClusterHandle, ClusterGuard), EmbeddedPgError> {
     retry_slot_contention(
+        provision_worker()?,
         |config| std::future::ready(TestCluster::new_split_with(config)),
         |delay| {
             std::thread::sleep(delay);
@@ -262,7 +243,8 @@ fn start_from_template<F>(setup: F) -> Result<EmbeddedPg, EmbeddedPgError>
 where
     F: FnOnce(&DatabaseUrl) -> Result<(), Box<dyn StdError + Send + Sync>>,
 {
-    let handle = super::shared::initialize_shared_cluster(verify_worker_for_cluster()?)?;
+    let verify = provision_worker()?;
+    let handle = super::shared::initialize_shared_cluster(verify()?)?;
     let connection = handle.connection();
     let admin_url = parse_url(&connection.database_url("postgres"))?;
     let db_name =
@@ -315,7 +297,6 @@ where
 }
 
 /// Start a cluster on the caller's runtime, yielding during retry backoff.
-/// For example, one failed start waits once before a successful second start.
 pub(super) async fn start_cluster_async_retrying_slot_contention<
     T,
     E,
@@ -324,6 +305,7 @@ pub(super) async fn start_cluster_async_retrying_slot_contention<
     Wait,
     WaitFuture,
 >(
+    prepare: impl Fn() -> Result<TestBootstrapConfig, EmbeddedPgError>,
     start: Start,
     wait: Wait,
 ) -> Result<T, EmbeddedPgError>
@@ -334,7 +316,7 @@ where
     Wait: FnMut(Duration) -> WaitFuture,
     WaitFuture: Future<Output = ()>,
 {
-    retry_slot_contention(start, wait).await
+    retry_slot_contention(prepare, start, wait).await
 }
 
 /// Parse a URL the cluster produced, as an initialization failure if invalid.
@@ -365,6 +347,7 @@ where
     F: FnOnce(&DatabaseUrl) -> Result<(), Box<dyn StdError + Send + Sync>> + Send + 'static,
 {
     let (handle, guard) = start_cluster_async_retrying_slot_contention(
+        provision_worker()?,
         TestCluster::start_async_split_with,
         tokio::time::sleep,
     )

@@ -702,23 +702,24 @@ beyond comments.
 Measured against `3657c9d` with `git diff --numstat 3657c9d`. Counts below
 separate test support, release inputs and imported documentation.
 
-The eight Rust harness files under `test-util/src/postgres/` added 1,026 lines
-and removed 55. This includes `retry_tests.rs` (+5/-5) and `worker_tests.rs`
-(+339/-0). The remaining six files account for +682/-50, including inline unit
-tests. Separately, `fixture_fs.rs` and `fixture_fs_tests.rs` together changed
-by +258/-194. Infrastructure (`.config`, `.github`, `Makefile`, `scripts` and
-`tests/workflow_contracts`) added 1,091 lines and removed 288. These totals
-exclude documentation, the lockfile and the integration tests reported
-separately below.
+The ten Rust harness files under `test-util/src/postgres/` added 1,311 lines
+and removed 95. This includes `retry_tests.rs`, `worker_properties.rs` and
+`worker_tests.rs` (+410/-6 together). The remaining seven files account for
++901/-89, including inline unit tests. Separately, `fixture_fs.rs` and
+`fixture_fs_tests.rs` together changed by +258/-194. Infrastructure (`.config`,
+`.github`, `Makefile`, `scripts` and `tests/workflow_contracts`) added 1,118
+lines and removed 288. These totals exclude documentation, the lockfile and the
+integration tests reported separately below.
 
-- The eight changed Rust files under `test-util/src/postgres/` cover the
+- The ten changed Rust files under `test-util/src/postgres/` cover the
   migration key (`common.rs`), lifecycle and retry policy (`embedded.rs`,
-  `shared.rs`, `retry_tests.rs`), module wiring (`mod.rs`), worker validation
-  (`worker.rs`), publication and explicit configuration (`worker_install.rs`)
-  and worker tests (`worker_tests.rs`). The 12-line release manifest pins
-  digests. The PostgreSQL feature adds optional `sha2`. The filesystem helpers
-  in `fixture_fs.rs` now follow symlinks for metadata and reads, and their
-  tests moved to `fixture_fs_tests.rs`. The `ensure_worker_env` call,
+  `shared.rs`, `retry_telemetry.rs`, `retry_tests.rs`), module wiring
+  (`mod.rs`), worker validation (`worker.rs`), publication and explicit
+  configuration (`worker_install.rs`) and worker tests (`worker_tests.rs`,
+  `worker_properties.rs`). The 12-line release manifest pins digests. The
+  PostgreSQL feature adds optional `sha2`. The filesystem helpers in
+  `fixture_fs.rs` now follow symlinks for metadata and reads, and their tests
+  moved to `fixture_fs_tests.rs`. The `ensure_worker_env` call,
   `with_worker_guard` wrapper and hidden `hash_directory` import are gone.
 - `Cargo.lock` removed 153 lines and added 14, and its package count fell from
   600 to 586 (net 14 fewer): the retired `pg-embed-setup-unpriv` 0.7.0, the
@@ -728,10 +729,10 @@ separately below.
   entries. One `ortho_config` 0.12.0 and one `pgtestkit` 0.9.0 remain.
 - Local infrastructure: the `Makefile` contains the `PGTESTKIT_VERSION` and
   `PGTESTKIT_RELEASE_CHECKSUMS` lookups, the `check-pgtestkit-tools` preflight
-  invocation, the `test-postgres` worker unit-test run, and the
+  invocation, the `test-postgres` harness unit-test run, and the
   `verify-pgtestkit-cache.sh` invocation; `scripts/verify-pgtestkit-cache.sh`
-  adds 90 new lines; `scripts/verify-pgtestkit-tools.sh` adds the pinned-digest
-  preflight (161 new lines). The Makefile changed +23/-25 and
+  adds 98 new lines; `scripts/verify-pgtestkit-tools.sh` adds the pinned-digest
+  preflight (161 new lines). The Makefile changed +24/-25 and
   `.config/nextest.toml` changed +3/-3 (comments only).
 - CI workflows: both coverage lanes changed the binstall step from
   `pg-embed-setup-unpriv@0.7.0` to `pgtestkit@0.9.0` (+14/-6 in each of
@@ -743,7 +744,7 @@ separately below.
   legacy cache repair/failure cases. To keep every source file under 400 lines,
   the local contracts are split across `test_postgres_make_targets.py`
   (+28/-212, recipe and tool-check help assertions),
-  `test_pgtestkit_warm_cache.py` (281 new lines, warm-up/cache/worker
+  `test_pgtestkit_warm_cache.py` (299 new lines, warm-up/cache/worker
   assertions) and `pgtestkit_make_support.py` (232 new lines, shared probes and
   fake-host builders). The formal review added `workflow_install_commands.py`
   (83 new lines) for shell-command tokenization; the checksum repair added
@@ -753,7 +754,7 @@ separately below.
   `tests/postgres_harness_isolation.rs` adds a template-key integration test
   against a real shared cluster and a child-process test for mismatched
   `PG_EMBEDDED_WORKER` across `new`, `new_from_template` and `new_async`. The
-  isolation suite (+162/-32) also rejects missing workers and unsupported
+  isolation suite (+157/-32) also rejects missing workers and unsupported
   backends. `src/server/cli_tests.rs` (+10/-1) and
   `src/server/cli_tests/disabled_formats.rs` (+2/-1) exclude the
   disabled-format contract module from postgres test builds, and

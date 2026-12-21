@@ -368,17 +368,18 @@ and runtime verification reject any worker whose digest does not match the
 pinned release.
 
 `make warm-postgres` therefore runs `scripts/verify-pgtestkit-cache.sh` over
-both the binary cache and the throwaway install tree. The script repairs a
-missing or dangling `share/timezone/UTC` alias when a usable
-`share/timezone/UCT` entry exists, preserving the old #665 workaround for
-legacy entries, and follows a symlinked cache root. It accepts an existing
-symlink whose target exists. If an entry that `pgtestkit` would reuse still has
-no usable `share/timezone/UTC` (for example both files are missing), if the
-cache has no `.complete` entry with `bin/`, or if the throwaway install root
-was not created, the warm-up fails with the exact `rm -rf` command to remove
-the incomplete entry or tree and re-run the warm-up. The upstream guide's
-manual removal advice, and the need to replace a direct installation tree that
-still contains `bin/`, remain relevant for entries the script rejects.
+both the binary cache and the throwaway install tree. Make invokes `--repair`
+explicitly before read-only verification. Repair restores a missing or dangling
+`share/timezone/UTC` alias when a usable `share/timezone/UCT` entry exists,
+preserving the old #665 workaround for legacy entries, and follows a symlinked
+cache root. It accepts an existing symlink whose target exists. If an entry that
+`pgtestkit` would reuse still has no usable `share/timezone/UTC` (for example
+both files are missing), if the cache has no `.complete` entry with `bin/`, or
+if the throwaway install root was not created, the warm-up fails with the exact
+`rm -rf` command to remove the incomplete entry or tree and re-run the warm-up.
+The upstream guide's manual removal advice, and the need to replace a direct
+installation tree that still contains `bin/`, remain relevant for entries the
+script rejects.
 
 `tests/workflow_contracts/test_pgtestkit_warm_cache.py` drives the warm-up
 against a stand-in `pgtestkit` binary placed where the Makefile's `PATH` looks

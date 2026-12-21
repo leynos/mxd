@@ -130,14 +130,21 @@ pub(super) fn generate_db_name(prefix: &str) -> Result<DatabaseName, DatabaseNam
 pub(super) fn migration_template_name() -> Result<DatabaseName, Box<dyn StdError + Send + Sync>> {
     let migrations =
         <diesel_migrations::EmbeddedMigrations as MigrationSource<Pg>>::migrations(&MIGRATIONS)?;
-    let Some(latest) = migrations
-        .iter()
-        .map(|migration| migration.name().version().to_string())
+    template_name_for(
+        migrations
+            .iter()
+            .map(|migration| migration.name().version().to_string()),
+    )
+}
+
+/// Derive the cache key from the maximum version and the full set size.
+fn template_name_for(
+    versions: impl ExactSizeIterator<Item = String>,
+) -> Result<DatabaseName, Box<dyn StdError + Send + Sync>> {
+    let count = versions.len();
+    let latest = versions
         .max()
-    else {
-        return Err("embedded PostgreSQL migrations are empty".into());
-    };
-    let count = migrations.len();
+        .ok_or("embedded PostgreSQL migrations are empty")?;
     DatabaseName::new(format!("template_{latest}_{count}")).map_err(|e| Box::new(e) as _)
 }
 
@@ -195,4 +202,33 @@ fn redacted_database_url(url: &DatabaseUrl) -> String {
         return "<invalid database URL>".to_owned();
     }
     parsed_url.to_string()
+}
+
+#[cfg(test)]
+mod template_tests {
+    //! Exercise the template formula independently of the current migrations.
+
+    #[rstest::rstest]
+    #[case(&["003", "001"], "template_003_2")]
+    #[case(&["003", "002", "001"], "template_003_3")]
+    #[case(&["004", "001"], "template_004_2")]
+    fn key_tracks_latest_and_count(#[case] versions: &[&str], #[case] expected: &str) {
+        let name = super::template_name_for(versions.iter().map(ToString::to_string))
+            .expect("non-empty migration versions should form a valid name");
+        assert_eq!(
+            name.as_ref(),
+            expected,
+            "wrong template key for {versions:?}"
+        );
+    }
+
+    #[test]
+    fn empty_migrations_have_no_key() {
+        let error = super::template_name_for(std::iter::empty()).expect_err("empty set must fail");
+        assert_eq!(
+            error.to_string(),
+            "embedded PostgreSQL migrations are empty",
+            "wrong empty-set diagnostic"
+        );
+    }
 }

@@ -3137,11 +3137,15 @@ template key is derived from the embedded Diesel migration metadata rather than
 the hidden `pgtestkit` test-support helper.
 
 The harness owns worker selection and no-clobber publication in
-`test-util/src/postgres/worker_install.rs`. All starts receive an explicit
-verified worker path. Direct retries recheck it on each attempt. The shared
-fixture owns internal retries and exit-time shutdown. Its versioned worker must
-remain installed unchanged until process exit. Mid-run replacement and
-arbitrary concurrent filesystem mutation are unsupported.
+`test-util/src/postgres/worker_install.rs`. The process boundary captures
+source selection, cache root, privilege and configuration in `WorkerInputs`. A
+`WorkerPlan` provisions a missing copy at lifecycle entry, including raw Cargo
+runs. The retry policy receives a read-only check and delegates outcome
+reporting to `retry_telemetry.rs`. All starts receive an explicit verified
+worker path. Direct retries recheck it on each attempt. The shared fixture owns
+internal retries and exit-time shutdown. Its versioned worker must remain
+installed unchanged until process exit. Mid-run replacement and arbitrary
+concurrent filesystem mutation are unsupported.
 
 Fresh cluster starts and template fallback retain the bounded slot-contention
 retry and cached fallback from #668. Upstream 0.7.0 moved `.claim-guard` across

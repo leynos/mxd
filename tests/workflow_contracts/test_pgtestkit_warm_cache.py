@@ -27,7 +27,8 @@ def test_warm_postgres_runs_pgtestkit_and_verifies_the_cache() -> None:
     """The warm-up invokes `pgtestkit` and then the cache verification script."""
     recipe = run_make("--dry-run", "warm-postgres", "PG_WARM_DIR=/scratch/warm")
     assert recipe.returncode == 0, recipe.stdout + recipe.stderr
-    assert "pgtestkit" in recipe.stdout, recipe.stdout
+    assert "./scripts/verify-pgtestkit-tools.sh " in recipe.stdout, recipe.stdout
+    assert " --warm" in recipe.stdout, recipe.stdout
     assert "verify-pgtestkit-cache.sh" in recipe.stdout, recipe.stdout
     assert "pg_embedded_setup_unpriv" not in recipe.stdout, recipe.stdout
 
@@ -279,3 +280,20 @@ def test_test_postgres_requires_the_pgtestkit_tools(tmp_path: Path) -> None:
     result = run_make("test-postgres", env=host.env)
     assert result.returncode != 0, "missing worker must fail test-postgres"
     assert "pg_worker" in result.stderr, result.stderr
+
+
+def test_verification_does_not_repair_a_missing_alias(tmp_path: Path) -> None:
+    """Verify-only invocation must leave legacy entries untouched."""
+    host = make_host(tmp_path, CacheLayout(timezone="missing_utc"))
+    install = tmp_path / "warm" / "install"
+    result = run_make(
+        "--eval=check-only:\n\t@./scripts/verify-pgtestkit-cache.sh "
+        f'"{host.cache}" "{install}"',
+        "check-only",
+        env=host.env,
+    )
+    assert result.returncode != 0 and "share/timezone/UTC" in result.stderr
+    for root in (host.cache, install):
+        timezone = root / "19.0.0" / "share" / "timezone"
+        assert (timezone / "UCT").exists()
+        assert not (timezone / "UTC").exists()

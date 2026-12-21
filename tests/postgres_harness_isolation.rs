@@ -112,13 +112,8 @@ fn cluster_accepts_the_utc_time_zone() -> Result<()> {
     Ok(())
 }
 
-/// The template database name must track the embedded migration metadata.
-///
-/// The name is shared with the process-wide cluster, so it must change when
-/// the embedded migration set gains or loses a migration. This guards the
-/// public-API derivation in `test-util` so a changed formula cannot silently
-/// reuse a stale template. Update the expected name when a PostgreSQL
-/// migration is added or removed.
+/// Check the real shared cluster contains the current migration key.
+/// Unit fixtures separately exercise changes to the migration set.
 #[cfg(feature = "postgres")]
 #[test]
 fn template_database_name_tracks_embedded_migrations() -> Result<()> {

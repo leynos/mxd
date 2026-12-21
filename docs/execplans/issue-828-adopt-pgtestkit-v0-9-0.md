@@ -242,6 +242,12 @@ acceptance criteria remain in force.
 
 ## Progress
 
+- [x] (2026-12-21) Separate provisioning from read-only attempt checks.
+  Inject configuration at lifecycle entry and separate retry telemetry. Run all
+  PostgreSQL harness unit tests, including template version fixtures, worker
+  properties and the fallback shutdown regression. Invoke cache repair
+  explicitly before read-only verification.
+
 - [x] (2026-12-21) Reproduced rejection of a newly created root cache under
   umask `0002`. Request directory mode `0755` at creation and retain unsafe
   existing-directory rejection. Reconcile engineering counts against `3657c9d`.

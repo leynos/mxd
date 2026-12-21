@@ -142,9 +142,13 @@ mod tests {
     fn retry_test_start<T>(
         mut start: impl FnMut() -> Result<T, NestedError>,
     ) -> Result<T, EmbeddedPgError> {
-        retry_slot_contention(|_| ready(start()), |_| ready(()))
-            .now_or_never()
-            .ok_or_else(|| EmbeddedPgError::BootstrapFailed("test retry suspended".into()))?
+        retry_slot_contention(
+            || Ok(crate::postgres::embedded::test_config()),
+            |_| ready(start()),
+            |_| ready(()),
+        )
+        .now_or_never()
+        .ok_or_else(|| EmbeddedPgError::BootstrapFailed("test retry suspended".into()))?
     }
 
     /// Start a real cluster for the template fallback regression.
@@ -176,6 +180,42 @@ mod tests {
         assert!(std::ptr::eq(handle, resolve().expect("cached handle")));
         assert_eq!(attempts.get(), 2);
         assert_eq!(initializes.get(), 1);
+    }
+
+    /// Confirm the fallback serves connections until the child exits, then stops.
+    #[test]
+    fn fallback_shutdown_runs_at_process_exit() -> anyhow::Result<()> {
+        use std::net::{Ipv4Addr, TcpStream};
+        const CHILD: &str = "MXD_FALLBACK_PORT_FILE";
+        if let Some(file) = std::env::var_os(CHILD) {
+            let handle = super::initialize_fallback_cluster()?;
+            let port = handle.connection().port();
+            let _connection = TcpStream::connect((Ipv4Addr::LOCALHOST, port))?;
+            crate::fixture_fs::write_file(
+                std::path::Path::new(&file),
+                port.to_string().as_bytes(),
+            )?;
+            return Ok(());
+        }
+        let directory = tempfile::tempdir()?;
+        let file = directory.path().join("port");
+        let output = std::process::Command::new(std::env::current_exe()?)
+            .arg("fallback_shutdown_runs_at_process_exit")
+            .env(CHILD, &file)
+            .output()?;
+        anyhow::ensure!(
+            output.status.success(),
+            "fallback child failed: {} {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let port = crate::fixture_fs::read_to_string(&file)?.parse::<u16>()?;
+        let result = TcpStream::connect((Ipv4Addr::LOCALHOST, port));
+        anyhow::ensure!(
+            matches!(result, Err(ref e) if e.kind() == std::io::ErrorKind::ConnectionRefused),
+            "fallback port {port} should refuse connections after exit: {result:?}"
+        );
+        Ok(())
     }
 
     /// Verify a retried fallback supports template creation and cloning.
@@ -223,6 +263,7 @@ mod tests {
         delays: &RefCell<Vec<Duration>>,
     ) -> Result<(), EmbeddedPgError> {
         retry_slot_contention(
+            || Ok(crate::postgres::embedded::test_config()),
             |_| {
                 attempts.set(attempts.get() + 1);
                 let cause = if attempts.get() == 1 {
