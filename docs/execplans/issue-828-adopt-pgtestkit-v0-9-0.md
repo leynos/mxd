@@ -219,6 +219,11 @@ Success is observable when:
 
 ## Progress
 
+- [x] (2026-12-21) Split manifest row validation and remove the process-wide
+  worker verification cache. Check the selected file on direct startup and
+  after each slot contention delay. Exercise replacement during synchronous and
+  asynchronous retries and rejection by the direct cluster helper.
+
 - [x] (2026-12-17) Confirmed the `pgtestkit` 0.9.0 crates.io checksum, the
   annotated tag object and peeled commit, crate/source correspondence, and
   release-archive contents including `pg_worker`.
@@ -272,7 +277,7 @@ Success is observable when:
 - [x] (2026-12-20) Address the CodeRabbit reconciliation and assessment
   findings at `0051338`: replace sibling-directory worker co-location with
   pinned official release SHA-256 verification in
-  `scripts/verify-pgtestkit-tools.sh` and the one-time runtime check in
+  `scripts/verify-pgtestkit-tools.sh` and the per-attempt runtime check in
   `test-util/src/postgres/worker.rs`, correct the Makefile help text, add
   matching/mismatched worker, setup-digest, manifest and lifecycle entry-point
   tests, keep worker file access capability-scoped through `fixture_fs`
@@ -1055,9 +1060,9 @@ shell-command tokenization plus comment/echo rejection cases.
 
 Revision 7, 2026-12-20, after the CodeRabbit reconciliation and assessments at
 `0051338`: replaced sibling-directory worker co-location with pinned official
-release SHA-256 verification in both the Make preflight and a one-time runtime
-check before every cluster lifecycle, corrected the Makefile help text, added
-unit, integration and contract tests for matching/mismatched, explicit, sibling
-and setup-digest cases plus a help-line contract test, routed worker file
-access through capability-scoped `fixture_fs` helpers, and updated the
+release SHA-256 verification in both the Make preflight and a per-attempt
+runtime check before every cluster lifecycle, corrected the Makefile help text,
+added unit, integration and contract tests for matching/mismatched, explicit,
+sibling and setup-digest cases plus a help-line contract test, routed worker
+file access through capability-scoped `fixture_fs` helpers, and updated the
 repository documentation.

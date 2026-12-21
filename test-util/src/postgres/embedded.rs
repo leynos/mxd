@@ -117,6 +117,8 @@ where
     let started = Instant::now();
     let mut attempt = 0;
     loop {
+        // The selected binary can be replaced during backoff.
+        verify_worker_for_cluster()?;
         attempt += 1;
         match start().await {
             Ok(value) => {
@@ -174,7 +176,6 @@ where
 /// For example, a lost slot is retried before a handle and guard are returned.
 pub(super) fn start_cluster_retrying_slot_contention()
 -> Result<(ClusterHandle, ClusterGuard), EmbeddedPgError> {
-    verify_worker_for_cluster()?;
     retry_slot_contention(
         || std::future::ready(TestCluster::new_split()),
         |delay| {
@@ -314,7 +315,14 @@ where
 
 /// Start a cluster on the caller's runtime, yielding during retry backoff.
 /// For example, one failed start waits once before a successful second start.
-async fn start_cluster_async_retrying_slot_contention<T, E, Start, StartFuture, Wait, WaitFuture>(
+pub(super) async fn start_cluster_async_retrying_slot_contention<
+    T,
+    E,
+    Start,
+    StartFuture,
+    Wait,
+    WaitFuture,
+>(
     start: Start,
     wait: Wait,
 ) -> Result<T, EmbeddedPgError>
@@ -355,7 +363,6 @@ pub(crate) async fn start_embedded_postgres_async<F>(
 where
     F: FnOnce(&DatabaseUrl) -> Result<(), Box<dyn StdError + Send + Sync>> + Send + 'static,
 {
-    verify_worker_for_cluster()?;
     let (handle, guard) = start_cluster_async_retrying_slot_contention(
         TestCluster::start_async_split,
         tokio::time::sleep,

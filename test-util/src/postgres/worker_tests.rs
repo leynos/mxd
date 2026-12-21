@@ -251,7 +251,50 @@ fn pinned_manifest_covers_the_build_host() {
     }
 }
 
-/// Recheck the same worker path after a successful verification.
+/// Replace a verified worker during backoff, before a second start can run.
+fn check_replacement_during_retry(worker: &Path, asynchronous: bool) -> anyhow::Result<()> {
+    use std::{cell::Cell, future::ready};
+
+    use futures_util::FutureExt;
+
+    use crate::postgres::{embedded, test_errors::NestedError};
+
+    let attempts = Cell::new(0);
+    let start = || {
+        attempts.set(attempts.get() + 1);
+        ready(Err::<(), _>(NestedError::new(
+            "slot lock /test is already held",
+        )))
+    };
+    let mut replacement = Ok(());
+    let backoff = |_| {
+        replacement = write_executable(worker, b"replacement");
+        ready(())
+    };
+    let result = if asynchronous {
+        tokio::runtime::Builder::new_current_thread()
+            .build()?
+            .block_on(embedded::start_cluster_async_retrying_slot_contention(
+                start, backoff,
+            ))
+    } else {
+        embedded::retry_slot_contention(start, backoff)
+            .now_or_never()
+            .ok_or_else(|| anyhow::anyhow!("synchronous retry suspended"))?
+    };
+    replacement?;
+    anyhow::ensure!(attempts.get() == 1, "expected only the first start to run");
+    let Err(error) = result else {
+        anyhow::bail!("retry accepted a replacement worker");
+    };
+    anyhow::ensure!(
+        error.to_string().contains("does not match the pinned"),
+        "unexpected retry error: {error}"
+    );
+    Ok(())
+}
+
+/// Exercise both retry paths and direct synchronous startup in an isolated child.
 #[test]
 fn replaced_worker_is_rejected() -> anyhow::Result<()> {
     const SOURCE: &str = "MXD_TEST_RELEASE_WORKER";
@@ -263,14 +306,17 @@ fn replaced_worker_is_rejected() -> anyhow::Result<()> {
             .rand_bytes(0)
             .tempdir_in(".")?;
         let worker = directory.path().join(WORKER_BINARY_NAME);
-        write_executable(&worker, &crate::fixture_fs::read_bytes(Path::new(&source))?)?;
-        super::ensure_pg_worker_verified().map_err(anyhow::Error::msg)?;
-        write_executable(&worker, b"replacement")?;
-        let Err(error) = super::ensure_pg_worker_verified() else {
-            anyhow::bail!("a previously verified worker must be checked again");
+        let bytes = crate::fixture_fs::read_bytes(Path::new(&source))?;
+        for asynchronous in [false, true] {
+            write_executable(&worker, &bytes)?;
+            check_replacement_during_retry(&worker, asynchronous)?;
+        }
+        let Err(error) = crate::postgres::embedded::start_cluster_retrying_slot_contention() else {
+            anyhow::bail!("direct start accepted a replacement worker");
         };
+        let message = error.to_string();
         anyhow::ensure!(
-            error.contains("does not match the pinned"),
+            message.contains("does not match the pinned"),
             "expected a digest mismatch after replacement, got {error}"
         );
         return Ok(());

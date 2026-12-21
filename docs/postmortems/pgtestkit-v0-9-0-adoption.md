@@ -888,10 +888,9 @@ listed here are unchanged for every in-scope file:
   checksums". Delivered delta against `3657c9d`: `Cargo.lock` +14/-153;
   `Makefile` +24/-26; `test-util/Cargo.toml` +4/-2;
   `test-util/src/fixture_fs.rs` +80/-194; new `fixture_fs_tests.rs` (178 lines);
-  `test-util/src/postgres/embedded.rs` +35/-18; `mod.rs` +5/-4; new
-  `worker.rs` (383 lines), `worker_tests.rs` (293 lines) and
-  `pgtestkit-release-checksums.txt` (12 lines); new
-  `scripts/verify-pgtestkit-tools.sh` (136 lines);
+  `test-util/src/postgres/embedded.rs`; `mod.rs` +5/-4; new `worker.rs` (383
+  lines), `worker_tests.rs` and `pgtestkit-release-checksums.txt` (12 lines);
+  new `scripts/verify-pgtestkit-tools.sh` (136 lines);
   `tests/postgres_harness_isolation.rs` +117/-32;
   `tests/workflow_contracts/test_postgres_make_targets.py` +28/-212,
   `test_pgtestkit_warm_cache.py` +275/-0 and `pgtestkit_make_support.py`
@@ -1072,8 +1071,8 @@ The code change itself is small; the effort was concentrated in three areas:
    including verifying that every lifecycle now needs `pg_worker`.
 2. Provisioning and verifying `pg_worker` without a worker version query,
    resulting in a pinned official release digest manifest, the Make preflight,
-   a one-time runtime hash check and contract tests; the direct query remains
-   tracked upstream in #522.
+   a per-attempt runtime hash check and contract tests; the direct query
+   remains tracked upstream in #522.
 3. Verification under heavy shared-host compile admission contention, which
    made full-gate runs time-consuming and required a dedicated baseline source
    tree and cache for the controlled local comparison.
@@ -1081,7 +1080,7 @@ The code change itself is small; the effort was concentrated in three areas:
 ### Remaining technical debt and limitations
 
 - Worker/library alignment is verified by SHA-256 against the official v0.9.0
-  release binaries in both the Make preflight and a one-time runtime check
+  release binaries in both the Make preflight and a per-attempt runtime check
   before every cluster lifecycle, including raw Cargo runs and explicit
   `PG_EMBEDDED_WORKER` selections. The remaining burden is maintenance: each
   locked pgtestkit upgrade must refresh the pinned digest manifest, and the
