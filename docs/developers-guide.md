@@ -205,11 +205,11 @@ anywhere; a stale worker or one from another release fails its digest check
 with the selected path and expected digest. The Makefile prepends
 `$(HOME)/.cargo/bin` to `PATH`, so a stale ambient worker there is selected
 first and must be removed or overridden. The harness repeats the `pg_worker`
-digest check in `test-util/src/postgres/worker.rs` once per process before any
-cluster lifecycle, covering raw Cargo invocations that bypass the Make targets
-and explicit worker selections; a missing worker, digest mismatch, or host
-target with no published release archive fails cluster startup with an
-actionable message. Upstream issue
+digest check in `test-util/src/postgres/worker.rs` before any cluster
+lifecycle, covering raw Cargo invocations that bypass the Make targets and
+explicit worker selections; a missing worker, digest mismatch, or host target
+with no published release archive fails cluster startup with an actionable
+message. Upstream issue
 [#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522) still tracks
 a native worker version query, which would replace the digest check with a
 direct query. The upstream users' guide at

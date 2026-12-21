@@ -169,8 +169,7 @@ fn start_with_operation(operation: &str) -> std::result::Result<(), PostgresTest
 /// The test re-enters this binary once per cluster entry point with
 /// `PG_EMBEDDED_WORKER` pointing at a file whose contents do not match the
 /// pinned release digest. Using child processes keeps the test process
-/// environment untouched and clears the process-wide verification cache for
-/// each entry point.
+/// environment untouched.
 #[cfg(feature = "postgres")]
 #[test]
 fn mismatched_worker_override_is_rejected() -> Result<()> {

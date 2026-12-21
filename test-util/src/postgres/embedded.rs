@@ -21,8 +21,8 @@ use super::common::{
 /// Verifies the selected worker before a cluster lifecycle starts.
 ///
 /// Raw Cargo invocations bypass the Makefile preflight, so the harness repeats
-/// the pinned-release check before bootstrapping. The verification is cached
-/// for the process lifetime; each mxd cluster entry point calls this first.
+/// the pinned-release check before bootstrapping. The binary can change
+/// between starts, even when its path stays the same.
 fn verify_worker_for_cluster() -> Result<(), EmbeddedPgError> {
     super::worker::ensure_pg_worker_verified()
         .map_err(|error| EmbeddedPgError::BootstrapFailed(format!("verifying pg_worker: {error}")))
@@ -174,6 +174,7 @@ where
 /// For example, a lost slot is retried before a handle and guard are returned.
 pub(super) fn start_cluster_retrying_slot_contention()
 -> Result<(ClusterHandle, ClusterGuard), EmbeddedPgError> {
+    verify_worker_for_cluster()?;
     retry_slot_contention(
         || std::future::ready(TestCluster::new_split()),
         |delay| {
@@ -242,8 +243,8 @@ pub(crate) fn start_embedded_postgres_with_strategy<F>(
 where
     F: FnOnce(&DatabaseUrl) -> Result<(), Box<dyn StdError + Send + Sync>>,
 {
-    verify_worker_for_cluster()?;
     if use_template {
+        verify_worker_for_cluster()?;
         start_from_template(setup)
     } else {
         start_fresh_cluster(setup)

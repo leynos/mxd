@@ -77,10 +77,9 @@ or direct experiment:
   `test_support` path. The upstream documentation gap remains for other
   adopters.
 - The guide does not state that `pg_worker` has no `--version` (and no
-  `--help`). Verifying alignment from the worker binary is therefore
-  impossible; the only supported indirect check is the sibling `pgtestkit`
-  binary's `--version` plus checking that `pg_worker` exists alongside it. This
-  is tracked upstream as
+  `--help`). The original preflight inferred alignment from the sibling
+  `pgtestkit` binary's `--version` and the presence of `pg_worker`. The missing
+  worker version query is tracked upstream as
   [#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522), raised
   during another downstream adoption. A concrete downstream consequence was
   observed locally: the Makefile prepends `$(HOME)/.cargo/bin` to `PATH`, so a
@@ -94,12 +93,13 @@ or direct experiment:
   verified `pgtestkit` binary's directory, including when `PG_EMBEDDED_WORKER`
   was set. That co-location rule was later superseded by pinned-release SHA-256
   verification (see the assessment and review reconciliation repair entry in
-  Verification evidence below): the Make preflight and the harness now compare
-  both release binaries with the official v0.9.0 digests, accept a matching
-  worker wherever `PG_EMBEDDED_WORKER` points, and reject a mismatched or
-  source-built worker. Until upstream #522 provides a worker version query,
-  digest identity is the version proof and requires maintaining the pinned
-  digest manifest when the locked release changes.
+  Verification evidence below). The Make preflight compares both binaries with
+  the official v0.9.0 digests. The harness independently checks the selected
+  worker on each startup. Both accept a matching worker wherever
+  `PG_EMBEDDED_WORKER` points and reject a mismatched or source-built worker.
+  Until upstream #522 provides a worker version query, digest identity is the
+  version proof and requires maintaining the pinned digest manifest when the
+  locked release changes.
 - The guide says every lifecycle uses `pg_worker` and that both CLI binaries
   ship in the release archive, but its CLI and warm-cache walkthroughs do not
   say that the setup-only `pgtestkit` invocation (the warm-up command) itself
@@ -420,10 +420,10 @@ throwaway directory sizes were measured with `du -sh`.
   `pg_worker` from one `cargo binstall pgtestkit@<locked>` archive.
   `make check-pgtestkit-tools` fails on setup-binary version drift, a missing
   worker, or a worker whose SHA-256 does not match the pinned official release
-  digest, and the harness repeats the worker digest check once per process
-  before every cluster lifecycle, including raw Cargo runs and explicit
-  `PG_EMBEDDED_WORKER` selections. The local `warm-postgres` timings confirm
-  the warm-up succeeds on the installed pair.
+  digest, and the harness repeats the worker digest check before every cluster
+  lifecycle, including raw Cargo runs and explicit `PG_EMBEDDED_WORKER`
+  selections. The local `warm-postgres` timings confirm the warm-up succeeds on
+  the installed pair.
 - **Demonstrated:** a fresh 0.9.0 extraction needs no timezone repair; the
   unconditional rewrite was replaced by validation plus legacy repair in
   `scripts/verify-pgtestkit-cache.sh`, so stale entries are still handled but a
@@ -871,9 +871,9 @@ listed here are unchanged for every in-scope file:
   checked against the published `.sha256` assets),
   `scripts/verify-pgtestkit-tools.sh` (locked setup version plus both binary
   digests, accepting a matching explicit worker anywhere),
-  `test-util/src/postgres/worker.rs` (one-time-per-process worker resolution,
-  validation and SHA-256 verification called before sync, template and async
-  cluster starts), 12 worker unit tests in `worker_tests.rs`,
+  `test-util/src/postgres/worker.rs` (per-start worker resolution, validation
+  and SHA-256 verification called before sync, template and async cluster
+  starts), 13 worker unit tests in `worker_tests.rs`,
   `test-util/src/fixture_fs.rs` (crate-internal symlink-following `read_bytes`
   and `metadata` helpers used by the worker verifier, with its tests moved to
   `fixture_fs_tests.rs` so every source file stays under 400 lines), the
@@ -888,11 +888,11 @@ listed here are unchanged for every in-scope file:
   checksums". Delivered delta against `3657c9d`: `Cargo.lock` +14/-153;
   `Makefile` +24/-26; `test-util/Cargo.toml` +4/-2;
   `test-util/src/fixture_fs.rs` +80/-194; new `fixture_fs_tests.rs` (178 lines);
-  `test-util/src/postgres/embedded.rs` +34/-18; `mod.rs` +5/-4; new
-  `worker.rs` (361 lines), `worker_tests.rs` (252 lines) and
+  `test-util/src/postgres/embedded.rs` +35/-18; `mod.rs` +5/-4; new
+  `worker.rs` (383 lines), `worker_tests.rs` (293 lines) and
   `pgtestkit-release-checksums.txt` (12 lines); new
   `scripts/verify-pgtestkit-tools.sh` (136 lines);
-  `tests/postgres_harness_isolation.rs` +118/-32;
+  `tests/postgres_harness_isolation.rs` +117/-32;
   `tests/workflow_contracts/test_postgres_make_targets.py` +28/-212,
   `test_pgtestkit_warm_cache.py` +275/-0 and `pgtestkit_make_support.py`
   +230/-0; new `test_pgtestkit_release_checksums.py` (79 lines). Documentation
@@ -976,10 +976,10 @@ listed here are unchanged for every in-scope file:
   release manifest. A matching worker selected by `PG_EMBEDDED_WORKER` is
   accepted anywhere; mismatched siblings, mismatched explicit workers, wrong
   setup digests, missing manifests and missing workers fail before setup runs.
-  The Rust harness repeats the worker digest check once per process before
-  `new`, `new_from_template` and `new_async` start a cluster, so raw Cargo
-  invocations are covered as well. Because `pg_worker` exposes no version query
-  (upstream #522), digest identity is the version check.
+  The Rust harness repeats the worker digest check before `new`,
+  `new_from_template` and `new_async` start a cluster, so raw Cargo invocations
+  are covered as well. Because `pg_worker` exposes no version query (upstream
+  #522), digest identity is the version check.
 - Root-mode evidence: `sudo -n true` reports `sudo: a password is required`,
   and `unshare -Ur sh -c 'id; su nobody'` produced uid 0 but
   `su: cannot set groups: Operation not permitted`; root-to-`nobody` was not
@@ -1050,7 +1050,7 @@ listed here are unchanged for every in-scope file:
 - **Introduced:** Makefile tool-version and release-checksum preflight with
   `PGTESTKIT_VERSION` and `PGTESTKIT_RELEASE_CHECKSUMS`;
   `scripts/verify-pgtestkit-tools.sh`; `scripts/verify-pgtestkit-cache.sh` for
-  cache completeness and legacy timezone repair; one-time runtime worker digest
+  cache completeness and legacy timezone repair; per-start worker digest
   verification in `test-util/src/postgres/worker.rs`; crate-internal
   symlink-following `read_bytes` and `metadata` helpers in `fixture_fs.rs` used
   by the worker verifier; pinned release manifest and contract tests for the

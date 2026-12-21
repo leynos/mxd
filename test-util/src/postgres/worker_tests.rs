@@ -250,3 +250,44 @@ fn pinned_manifest_covers_the_build_host() {
         );
     }
 }
+
+/// Recheck the same worker path after a successful verification.
+#[test]
+fn replaced_worker_is_rejected() -> anyhow::Result<()> {
+    const SOURCE: &str = "MXD_TEST_RELEASE_WORKER";
+    const DIRECTORY: &str = "worker-replacement";
+    if let Some(source) = env::var_os(SOURCE) {
+        // Create a private directory even if the child marker was set externally.
+        let directory = tempfile::Builder::new()
+            .prefix(DIRECTORY)
+            .rand_bytes(0)
+            .tempdir_in(".")?;
+        let worker = directory.path().join(WORKER_BINARY_NAME);
+        write_executable(&worker, &crate::fixture_fs::read_bytes(Path::new(&source))?)?;
+        super::ensure_pg_worker_verified().map_err(anyhow::Error::msg)?;
+        write_executable(&worker, b"replacement")?;
+        let Err(error) = super::ensure_pg_worker_verified() else {
+            anyhow::bail!("a previously verified worker must be checked again");
+        };
+        anyhow::ensure!(
+            error.contains("does not match the pinned"),
+            "expected a digest mismatch after replacement, got {error}"
+        );
+        return Ok(());
+    }
+
+    let directory = tempfile::tempdir()?;
+    let output = std::process::Command::new(env::current_exe()?)
+        .current_dir(directory.path())
+        .arg("replaced_worker_is_rejected")
+        .env(SOURCE, std::path::absolute(super::process_worker_path()?)?)
+        .env(ENV_WORKER, Path::new(DIRECTORY).join(WORKER_BINARY_NAME))
+        .output()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    anyhow::ensure!(
+        output.status.success() && stdout.contains("1 passed"),
+        "worker replacement child failed: {stdout} {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(())
+}

@@ -2,7 +2,7 @@
 //!
 //! `pg_worker` has no version query, so the harness checks its SHA-256 digest
 //! against the digests of the official release archives for the host target.
-//! The first cluster lifecycle in a process performs the check once; a missing
+//! Each cluster lifecycle checks the selected file afresh. A missing
 //! binary, unsupported target or checksum mismatch fails before a cluster
 //! starts. This covers raw Cargo invocations and explicit `PG_EMBEDDED_WORKER`
 //! selections that bypass the Makefile preflight.
@@ -12,7 +12,6 @@ use std::{
     env,
     ffi::{OsStr, OsString},
     path::{Path, PathBuf},
-    sync::OnceLock,
 };
 
 use sha2::{Digest, Sha256};
@@ -152,42 +151,68 @@ const fn host_target() -> Option<&'static str> {
     }
 }
 
+/// Validates both digests on one target row.
+fn validate_target_digests(worker: &str, setup: &str, line_number: usize) -> Result<(), String> {
+    validate_digest(worker)
+        .map_err(|detail| format!("line {line_number} has an invalid worker digest: {detail}"))?;
+    validate_digest(setup)
+        .map_err(|detail| format!("line {line_number} has an invalid setup digest: {detail}"))
+}
+
+/// Records the manifest version, rejecting repeats.
+fn record_version(
+    version: &mut Option<String>,
+    value: &str,
+    line_number: usize,
+) -> Result<(), String> {
+    if version.replace(value.to_owned()).is_some() {
+        return Err(format!("line {line_number} repeats the version"));
+    }
+    Ok(())
+}
+
+/// Validates and records one target row, rejecting duplicate targets.
+fn record_target(
+    targets: &mut BTreeMap<String, ReleaseDigests>,
+    row: [&str; 3],
+    line_number: usize,
+) -> Result<(), String> {
+    let [target, worker, setup] = row;
+    validate_target_digests(worker, setup, line_number)?;
+    let digests = ReleaseDigests {
+        worker_sha256: worker.to_owned(),
+    };
+    if targets.insert(target.to_owned(), digests).is_some() {
+        return Err(format!("line {line_number} repeats target {target}"));
+    }
+    Ok(())
+}
+
+/// Parses and records one non-comment manifest line.
+fn parse_manifest_line(
+    line: &str,
+    line_number: usize,
+    version: &mut Option<String>,
+    targets: &mut BTreeMap<String, ReleaseDigests>,
+) -> Result<(), String> {
+    let fields: Vec<&str> = line.split_whitespace().collect();
+    match fields.as_slice() {
+        ["version", value] => record_version(version, value, line_number),
+        [target, worker, setup] => record_target(targets, [target, worker, setup], line_number),
+        _ => Err(format!(
+            "line {line_number} is malformed; expected 2 or 3 fields"
+        )),
+    }
+}
+
 /// Parses the embedded checksum manifest.
 fn parse_pinned_release(text: &str) -> Result<PinnedRelease, String> {
-    let mut version: Option<String> = None;
+    let mut version = None;
     let mut targets = BTreeMap::new();
     for (index, raw_line) in text.lines().enumerate() {
         let line = raw_line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        match fields.as_slice() {
-            ["version", value] => {
-                if version.replace((*value).to_owned()).is_some() {
-                    return Err(format!("line {} repeats the version", index + 1));
-                }
-            }
-            [target, worker, setup] => {
-                validate_digest(worker).map_err(|detail| {
-                    format!("line {} has an invalid worker digest: {detail}", index + 1)
-                })?;
-                validate_digest(setup).map_err(|detail| {
-                    format!("line {} has an invalid setup digest: {detail}", index + 1)
-                })?;
-                let digests = ReleaseDigests {
-                    worker_sha256: (*worker).to_owned(),
-                };
-                if targets.insert((*target).to_owned(), digests).is_some() {
-                    return Err(format!("line {} repeats target {target}", index + 1));
-                }
-            }
-            _ => {
-                return Err(format!(
-                    "line {} is malformed; expected 2 or 3 fields",
-                    index + 1
-                ));
-            }
+        if !line.is_empty() && !line.starts_with('#') {
+            parse_manifest_line(line, index + 1, &mut version, &mut targets)?;
         }
     }
     let manifest_version = version.ok_or_else(|| "missing version line".to_owned())?;
@@ -344,16 +369,13 @@ fn verify_pinned_worker() -> Result<(), WorkerVerificationError> {
     verify_worker_file(&worker, target, &release)
 }
 
-/// Ensures the selected `pg_worker` matches the pinned release once per process.
+/// Ensures the selected `pg_worker` matches the pinned release on every call.
 ///
 /// # Errors
 ///
 /// Returns a message describing why the selected worker could not be verified.
 pub(super) fn ensure_pg_worker_verified() -> Result<(), String> {
-    static VERIFIED: OnceLock<Result<(), String>> = OnceLock::new();
-    VERIFIED
-        .get_or_init(|| verify_pinned_worker().map_err(|error| error.to_string()))
-        .clone()
+    verify_pinned_worker().map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
