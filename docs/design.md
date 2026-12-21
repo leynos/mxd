@@ -3131,10 +3131,17 @@ source-built or unsupported-target worker is rejected. A workflow contract test
 keeps the manifest version aligned with `Cargo.lock`. Fresh-start fixtures
 create independent clusters; each cluster has its own data directory, so the
 test leg runs at default parallelism. Template-based fixtures use
-`pgtestkit::fixtures::shared_cluster_handle` to share one process-wide cluster
-handle and create isolated databases from a reset template. The template key is
-derived from the embedded Diesel migration metadata rather than the hidden
-`pgtestkit` test-support helper.
+`pgtestkit::fixtures::shared_cluster_handle_with` to share one process-wide
+cluster handle and create isolated databases from a reset template. The
+template key is derived from the embedded Diesel migration metadata rather than
+the hidden `pgtestkit` test-support helper.
+
+The harness owns worker selection and no-clobber publication in
+`test-util/src/postgres/worker_install.rs`. All starts receive an explicit
+verified worker path. Direct retries recheck it on each attempt. The shared
+fixture owns internal retries and exit-time shutdown. Its versioned worker must
+remain installed unchanged until process exit. Mid-run replacement and
+arbitrary concurrent filesystem mutation are unsupported.
 
 Fresh cluster starts and template fallback retain the bounded slot-contention
 retry and cached fallback from #668. Upstream 0.7.0 moved `.claim-guard` across
@@ -3145,10 +3152,10 @@ Upstream issue
 confirmed the fix with a cross-process concurrency test or given slot
 contention a typed error, so the harness keeps the retry and fallback linked to
 that issue as defence. Template startup calls the documented
-`pgtestkit::fixtures::shared_cluster_handle` singleton first and falls back to
-a retried `TestCluster::new_split` cluster when it reports slot contention; the
-fallback registers its process-exit shutdown hook and forgets its guard so the
-cluster lives for the process lifetime.
+`pgtestkit::fixtures::shared_cluster_handle_with` singleton first and falls
+back to a retried `TestCluster::new_split` cluster when it reports slot
+contention; the fallback registers its process-exit shutdown hook and forgets
+its guard so the cluster lives for the process lifetime.
 
 The implementation is split between
 [`embedded.rs`](../test-util/src/postgres/embedded.rs), which starts clusters

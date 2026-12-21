@@ -196,6 +196,16 @@ digests, and `tests/workflow_contracts/test_pgtestkit_release_checksums.py`
 keeps the manifest version aligned with `Cargo.lock` and requires every
 published target.
 
+Both coverage jobs install into a fresh versioned runner directory.
+`PGTESTKIT_BIN` selects its setup binary and `PG_EMBEDDED_WORKER` selects its
+worker. The warm-up passes the checked absolute worker path to the checked
+setup executable. Raw Cargo and Make tests validate the selected worker and
+publish a copy under `~/.cache/mxd/pgtestkit/<version>/<target>/pg_worker`. The
+harness checks that copy and passes its absolute path through
+`TestBootstrapConfig::with_worker_binary`. Keep the home directory writable and
+executable. A conflicting cached file fails verification. Remove it only after
+all processes using that installation have exited.
+
 `make check-pgtestkit-tools` runs `scripts/verify-pgtestkit-tools.sh`. The
 script compares the setup binary's `pgtestkit --version` with `Cargo.lock`,
 requires the manifest version to match, resolves `pg_worker` from
@@ -246,13 +256,14 @@ and are linked to that issue.
 `retry_slot_contention` allows up to eight start attempts with a backoff
 increasing in 25 ms steps. The `is_slot_contention` check searches the full
 error chain for both `slot lock` and `is already held`. Template startup uses
-`pgtestkit::fixtures::shared_cluster_handle` first; if it reports contention,
-`shared.rs` starts a separate shared cluster through the retry path, caches the
-fallback result, and registers its shutdown hook. `pgtestkit` 0.9.0 removed
-`ensure_worker_env` and `ClusterGuard::with_worker_guard`; no replacement is
-needed because every lifecycle now launches `pg_worker` and passes the prepared
-environment in the worker request. The fallback therefore registers
-`ClusterHandle::register_shutdown_on_exit` and forgets the guard directly.
+`pgtestkit::fixtures::shared_cluster_handle_with` first; if it reports
+contention, `shared.rs` starts a separate shared cluster through the retry
+path, caches the fallback result, and registers its shutdown hook. `pgtestkit`
+0.9.0 removed `ensure_worker_env` and `ClusterGuard::with_worker_guard`; no
+replacement is needed because every lifecycle now launches `pg_worker` and
+passes the prepared environment in the worker request. The fallback therefore
+registers `ClusterHandle::register_shutdown_on_exit` and forgets the guard
+directly.
 
 Structured tracing records numeric `attempt`, `max_attempts`, and
 `delay_seconds` fields with bounded `error_category`, `outcome`, `source`, and
@@ -412,7 +423,7 @@ helpers, and the `async-api` signatures mxd uses are unchanged. The upstream
 [v0.9.0 migration guide](pgtestkit-v0-9-0-migration-guide.md) records the API
 removals; its users' guide is
 [`pgtestkit-users-guide.md`](pgtestkit-users-guide.md). mxd uses
-`pgtestkit::fixtures::shared_cluster_handle`, keeps direct imports of
+`pgtestkit::fixtures::shared_cluster_handle_with`, keeps direct imports of
 `TestCluster`, `ClusterHandle`, `ClusterGuard` and `BootstrapResult`, and no
 longer imports the hidden `test_support::hash_directory` helper: the
 migration-template key is derived from the embedded Diesel migration metadata

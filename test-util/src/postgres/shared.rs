@@ -2,7 +2,7 @@
 
 use std::{cell::Cell, error::Error, sync::OnceLock};
 
-use pgtestkit::{ClusterHandle, fixtures::shared_cluster_handle as upstream_shared_cluster_handle};
+use pgtestkit::{ClusterHandle, TestBootstrapConfig, fixtures::shared_cluster_handle_with};
 
 use super::embedded::{
     EmbeddedPgError,
@@ -17,10 +17,12 @@ static FALLBACK_CLUSTER: OnceLock<Result<ClusterHandle, String>> = OnceLock::new
 ///
 /// For example, repeated calls return the same initialized handle.
 #[tracing::instrument(skip_all, fields(operation = "shared_cluster_initialize"))]
-pub(super) fn initialize_shared_cluster() -> Result<&'static ClusterHandle, EmbeddedPgError> {
+pub(super) fn initialize_shared_cluster(
+    config: TestBootstrapConfig,
+) -> Result<&'static ClusterHandle, EmbeddedPgError> {
     initialize_or_select_shared_cluster(
         &FALLBACK_CLUSTER,
-        upstream_shared_cluster_handle,
+        || shared_cluster_handle_with(config),
         initialize_fallback_cluster,
     )
 }
@@ -140,7 +142,7 @@ mod tests {
     fn retry_test_start<T>(
         mut start: impl FnMut() -> Result<T, NestedError>,
     ) -> Result<T, EmbeddedPgError> {
-        retry_slot_contention(|| ready(start()), |_| ready(()))
+        retry_slot_contention(|_| ready(start()), |_| ready(()))
             .now_or_never()
             .ok_or_else(|| EmbeddedPgError::BootstrapFailed("test retry suspended".into()))?
     }
@@ -221,7 +223,7 @@ mod tests {
         delays: &RefCell<Vec<Duration>>,
     ) -> Result<(), EmbeddedPgError> {
         retry_slot_contention(
-            || {
+            |_| {
                 attempts.set(attempts.get() + 1);
                 let cause = if attempts.get() == 1 {
                     "slot lock /test is already held"

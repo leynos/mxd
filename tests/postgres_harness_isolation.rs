@@ -173,16 +173,20 @@ fn start_with_operation(operation: &str) -> std::result::Result<(), PostgresTest
 #[cfg(feature = "postgres")]
 #[test]
 fn mismatched_worker_override_is_rejected() -> Result<()> {
-    const CHILD_MARKER: &str = "MXD_TEST_MISMATCHED_WORKER_CHILD";
+    const MISSING: &str = "MXD_TEST_MISSING_WORKER";
     const OPERATION: &str = "MXD_TEST_MISMATCHED_WORKER_OPERATION";
     if let Ok(operation) = std::env::var(OPERATION) {
         let Err(error) = start_with_operation(&operation) else {
             anyhow::bail!("a mismatched pg_worker must fail cluster startup for {operation}");
         };
         let message = error.to_string();
+        let expected = if std::env::var_os(MISSING).is_some() {
+            "cannot access pg_worker"
+        } else {
+            "does not match the pinned"
+        };
         anyhow::ensure!(
-            message.contains("verifying pg_worker")
-                && message.contains("does not match the pinned"),
+            message.contains("verifying pg_worker") && message.contains(expected),
             "unexpected worker verification error for {operation}: {message}"
         );
         return Ok(());
@@ -192,13 +196,25 @@ fn mismatched_worker_override_is_rejected() -> Result<()> {
     let worker = directory.path().join("pg_worker");
     write_executable(&worker, b"mismatched worker")?;
     let exe = std::env::current_exe()?;
-    for operation in ["new", "new_async", "new_from_template"] {
-        let output = std::process::Command::new(&exe)
+    for (operation, missing) in [
+        ("new", false),
+        ("new_async", false),
+        ("new_from_template", false),
+        ("new_from_template", true),
+    ] {
+        let mut child = std::process::Command::new(&exe);
+        let selected = if missing {
+            child.env(MISSING, "1");
+            directory.path().join("absent")
+        } else {
+            child.env_remove(MISSING);
+            worker.clone()
+        };
+        let output = child
             .arg("--exact")
             .arg("mismatched_worker_override_is_rejected")
-            .env(CHILD_MARKER, "1")
             .env(OPERATION, operation)
-            .env("PG_EMBEDDED_WORKER", &worker)
+            .env("PG_EMBEDDED_WORKER", selected)
             .output()?;
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);

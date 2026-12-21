@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verify the pgtestkit setup binary and pg_worker match the locked release.
 #
-# Usage: verify-pgtestkit-tools.sh EXPECTED_VERSION CHECKSUMS_FILE
+# Usage: verify-pgtestkit-tools.sh EXPECTED_VERSION CHECKSUMS_FILE [--warm]
 #
 # `pg_worker` has no version query, so the check hashes the selected binaries
 # and compares them with the SHA-256 digests of the official release archives
@@ -96,7 +96,11 @@ if [ -z "$manifest" ] || [ ! -f "$manifest" ]; then
   die "pgtestkit release checksums file not found: ${manifest:-<unset>}"
 fi
 
-setup=$(command -v pgtestkit 2>/dev/null || true)
+if [ -n "${PGTESTKIT_BIN:-}" ]; then
+  setup=$PGTESTKIT_BIN/pgtestkit
+else
+  setup=$(command -v pgtestkit 2>/dev/null || true)
+fi
 [ -n "$setup" ] || die "pgtestkit not found; run: cargo binstall pgtestkit@$expected"
 actual=$("$setup" --version 2>/dev/null || true)
 [ "$actual" = "pgtestkit $expected" ] \
@@ -134,3 +138,13 @@ setup_digest=$(sha256_file "$setup")
 worker_digest=$(sha256_file "$worker")
 [ "$worker_digest" = "$worker_hash" ] \
   || die "pg_worker at $worker does not match the pinned $target release checksum; run: cargo binstall pgtestkit@$expected"
+
+# Keep setup and worker selection in the same process as verification.
+if [ "${3:-}" = --warm ]; then
+  case "$worker" in
+    /*) ;;
+    *) worker=$PWD/$worker ;;
+  esac
+  export PG_EMBEDDED_WORKER=$worker
+  exec "$setup"
+fi

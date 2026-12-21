@@ -357,26 +357,10 @@ fn verify_worker_file(
     Ok(())
 }
 
-/// Runs the worker verification against the process environment.
-fn verify_pinned_worker() -> Result<(), WorkerVerificationError> {
-    let release =
-        parse_pinned_release(PINNED_CHECKSUMS).map_err(WorkerVerificationError::Manifest)?;
-    let target = host_target().ok_or(WorkerVerificationError::UnsupportedHost {
-        os: env::consts::OS,
-        arch: env::consts::ARCH,
-    })?;
-    let worker = process_worker_path()?;
-    verify_worker_file(&worker, target, &release)
-}
+#[path = "worker_install.rs"]
+mod install;
 
-/// Ensures the selected `pg_worker` matches the pinned release on every call.
-///
-/// # Errors
-///
-/// Returns a message describing why the selected worker could not be verified.
-pub(super) fn ensure_pg_worker_verified() -> Result<(), String> {
-    verify_pinned_worker().map_err(|error| error.to_string())
-}
+pub(super) use install::verified_config;
 
 #[cfg(test)]
 #[path = "worker_tests.rs"]

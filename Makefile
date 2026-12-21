@@ -333,8 +333,8 @@ test-postgres: check-pgtestkit-tools ## Run tests with the postgres backend
 check-pgtestkit-tools: ## Verify the pgtestkit version and both release checksums
 	@./scripts/verify-pgtestkit-tools.sh "$(PGTESTKIT_VERSION)" "$(PGTESTKIT_RELEASE_CHECKSUMS)"
 
-warm-postgres: check-pgtestkit-tools ## Download the embedded PostgreSQL binaries into PG_BINARY_CACHE_DIR
-	PG_RUNTIME_DIR="$(PG_WARM_DIR)/install" PG_DATA_DIR="$(PG_WARM_DIR)/data" pgtestkit
+warm-postgres: ## Download the embedded PostgreSQL binaries into PG_BINARY_CACHE_DIR
+	PG_RUNTIME_DIR="$(PG_WARM_DIR)/install" PG_DATA_DIR="$(PG_WARM_DIR)/data" ./scripts/verify-pgtestkit-tools.sh "$(PGTESTKIT_VERSION)" "$(PGTESTKIT_RELEASE_CHECKSUMS)" --warm
 	test -n "$$(ls -A "$${PG_BINARY_CACHE_DIR:?set PG_BINARY_CACHE_DIR}")"
 	./scripts/verify-pgtestkit-cache.sh "$${PG_BINARY_CACHE_DIR:?set PG_BINARY_CACHE_DIR}" "$(PG_WARM_DIR)/install"
 

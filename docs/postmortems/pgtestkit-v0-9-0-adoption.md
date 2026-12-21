@@ -7,6 +7,23 @@ recommends upstream actions with links to tracked issues. The historical
 execution record, including the living plan's contemporaneous notes, is
 [`docs/execplans/issue-828-adopt-pgtestkit-v0-9-0.md`](../execplans/issue-828-adopt-pgtestkit-v0-9-0.md).
 
+## Revised worker handoff
+
+The original implementation checked the selected file but left discovery to
+pgtestkit. The revised harness checks both the source and a versioned copy
+published without overwriting an existing file. It passes the verified path to
+the explicit constructors and `shared_cluster_handle_with`. Direct retry tests
+simulate replacement during backoff. The shared fixture checks at handoff only.
+Its private retries and shutdown rely on an unchanged install. Mid-run
+replacement is unsupported. No check guarantees protection against arbitrary
+concurrent filesystem mutation.
+
+The repeat-publication regression checks preservation of a live file. The
+template test exercises the real shared fixture, while isolated children
+exercise missing and mismatched overrides. The workflow contracts exercise
+warm-up with simulated tools. Hosted execution of the main coverage lane
+requires a merge.
+
 ## Scope and verified inputs
 
 - Adopted version: `pgtestkit` 0.9.0, crates.io checksum
@@ -1080,8 +1097,8 @@ The code change itself is small; the effort was concentrated in three areas:
 ### Remaining technical debt and limitations
 
 - Worker/library alignment is verified by SHA-256 against the official v0.9.0
-  release binaries in both the Make preflight and a per-attempt runtime check
-  before every cluster lifecycle, including raw Cargo runs and explicit
+  release binaries in both the Make preflight and a runtime check before
+  handoff and each direct attempt, including raw Cargo runs and explicit
   `PG_EMBEDDED_WORKER` selections. The remaining burden is maintenance: each
   locked pgtestkit upgrade must refresh the pinned digest manifest, and the
   contract test fails if the manifest version drifts from `Cargo.lock`.

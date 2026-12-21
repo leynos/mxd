@@ -260,7 +260,7 @@ fn check_replacement_during_retry(worker: &Path, asynchronous: bool) -> anyhow::
     use crate::postgres::{embedded, test_errors::NestedError};
 
     let attempts = Cell::new(0);
-    let start = || {
+    let start = |_| {
         attempts.set(attempts.get() + 1);
         ready(Err::<(), _>(NestedError::new(
             "slot lock /test is already held",

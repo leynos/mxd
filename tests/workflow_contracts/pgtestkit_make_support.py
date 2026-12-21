@@ -32,6 +32,7 @@ AMBIENT = (
     "PG_WARM_DIR",
     "PG_VERSION_REQ",
     "PG_EMBEDDED_WORKER",
+    "PGTESTKIT_BIN",
     "PGTESTKIT_RELEASE_CHECKSUMS",
 )
 RELEASE_TARGETS = (
@@ -173,6 +174,7 @@ if [ "${{1:-}}" = "--version" ]; then
   echo "{layout.setup_version}"
   exit 0
 fi
+echo "${{PG_EMBEDDED_WORKER:?}}" > "{tmp_path}/worker-used"
 echo "${{PG_RUNTIME_DIR:-}} ${{PG_DATA_DIR:-}}" > "{seen}"
 """
     if layout.populates_cache:

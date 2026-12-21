@@ -8,7 +8,13 @@ use std::{
 
 use eyre::eyre;
 use futures_util::FutureExt;
-use pgtestkit::{BootstrapResult as PgBootstrapResult, ClusterGuard, ClusterHandle, TestCluster};
+use pgtestkit::{
+    BootstrapResult as PgBootstrapResult,
+    ClusterGuard,
+    ClusterHandle,
+    TestBootstrapConfig,
+    TestCluster,
+};
 
 use super::common::{
     DatabaseName,
@@ -18,13 +24,9 @@ use super::common::{
     migration_template_name,
 };
 
-/// Verifies the selected worker before a cluster lifecycle starts.
-///
-/// Raw Cargo invocations bypass the Makefile preflight, so the harness repeats
-/// the pinned-release check before bootstrapping. The binary can change
-/// between starts, even when its path stays the same.
-fn verify_worker_for_cluster() -> Result<(), EmbeddedPgError> {
-    super::worker::ensure_pg_worker_verified()
+/// Raw Cargo runs bypass Make, so each direct attempt verifies its own worker.
+fn verify_worker_for_cluster() -> Result<TestBootstrapConfig, EmbeddedPgError> {
+    super::worker::verified_config()
         .map_err(|error| EmbeddedPgError::BootstrapFailed(format!("verifying pg_worker: {error}")))
 }
 
@@ -109,7 +111,7 @@ pub(super) async fn retry_slot_contention<T, E, Start, StartFuture, Wait, WaitFu
 ) -> Result<T, EmbeddedPgError>
 where
     E: StdError,
-    Start: FnMut() -> StartFuture,
+    Start: FnMut(TestBootstrapConfig) -> StartFuture,
     StartFuture: Future<Output = Result<T, E>>,
     Wait: FnMut(Duration) -> WaitFuture,
     WaitFuture: Future<Output = ()>,
@@ -118,9 +120,9 @@ where
     let mut attempt = 0;
     loop {
         // The selected binary can be replaced during backoff.
-        verify_worker_for_cluster()?;
+        let config = verify_worker_for_cluster()?;
         attempt += 1;
-        match start().await {
+        match start(config).await {
             Ok(value) => {
                 metrics::histogram!("mxd_test_postgres_bootstrap_seconds")
                     .record(started.elapsed().as_secs_f64());
@@ -177,7 +179,7 @@ where
 pub(super) fn start_cluster_retrying_slot_contention()
 -> Result<(ClusterHandle, ClusterGuard), EmbeddedPgError> {
     retry_slot_contention(
-        || std::future::ready(TestCluster::new_split()),
+        |config| std::future::ready(TestCluster::new_split_with(config)),
         |delay| {
             std::thread::sleep(delay);
             std::future::ready(())
@@ -245,7 +247,6 @@ where
     F: FnOnce(&DatabaseUrl) -> Result<(), Box<dyn StdError + Send + Sync>>,
 {
     if use_template {
-        verify_worker_for_cluster()?;
         start_from_template(setup)
     } else {
         start_fresh_cluster(setup)
@@ -261,7 +262,7 @@ fn start_from_template<F>(setup: F) -> Result<EmbeddedPg, EmbeddedPgError>
 where
     F: FnOnce(&DatabaseUrl) -> Result<(), Box<dyn StdError + Send + Sync>>,
 {
-    let handle = super::shared::initialize_shared_cluster()?;
+    let handle = super::shared::initialize_shared_cluster(verify_worker_for_cluster()?)?;
     let connection = handle.connection();
     let admin_url = parse_url(&connection.database_url("postgres"))?;
     let db_name =
@@ -328,7 +329,7 @@ pub(super) async fn start_cluster_async_retrying_slot_contention<
 ) -> Result<T, EmbeddedPgError>
 where
     E: StdError,
-    Start: FnMut() -> StartFuture,
+    Start: FnMut(TestBootstrapConfig) -> StartFuture,
     StartFuture: Future<Output = Result<T, E>>,
     Wait: FnMut(Duration) -> WaitFuture,
     WaitFuture: Future<Output = ()>,
@@ -364,7 +365,7 @@ where
     F: FnOnce(&DatabaseUrl) -> Result<(), Box<dyn StdError + Send + Sync>> + Send + 'static,
 {
     let (handle, guard) = start_cluster_async_retrying_slot_contention(
-        TestCluster::start_async_split,
+        TestCluster::start_async_split_with,
         tokio::time::sleep,
     )
     .await?;

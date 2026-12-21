@@ -36,6 +36,29 @@ Success is observable when:
 - A draft pull request is opened, reviewed through CodeRabbit to equilibrium,
   and merged.
 
+## Approved revision of 21 December 2026
+
+The maintainer approved this revision before implementation. Verify the selected
+`pg_worker` against the pinned release, including explicit
+`PG_EMBEDDED_WORKER` overrides. Pass the verified absolute path explicitly to
+pgtestkit. Never fall back to another executable on `PATH`. For shared clusters
+publish a versioned copy without replacing an existing installation, verify
+that copy before handoff and retain it through exit-time shutdown. Provisioning
+must preserve an in-use install. Mid-run replacement and arbitrary concurrent
+filesystem mutation are unsupported.
+
+This supersedes the request to hash between pgtestkit's internal retries. Keep
+the upstream shared singleton and retry loop intact. Retain the direct sync and
+async per-attempt checks, fallback ownership and cleanup. Stop and report any
+supported route that cannot preserve the installation.
+
+Validate raw Cargo and Make entry points, both coverage lanes and
+`make warm-postgres`. Exercise valid shared startup, template reuse and
+cleanup, missing and mismatched selections before launch, and repeat
+provisioning with an existing installation. Run the existing sequential gates
+and request new assessments against the published plan and head. All other
+acceptance criteria remain in force.
+
 ## Constraints
 
 - Do not change the SQLite backend or its tests.
@@ -218,6 +241,10 @@ Success is observable when:
   sqlite, wireframe-only and format-feature lanes. Date/Author: 2026-12-18.
 
 ## Progress
+
+- [x] (2026-12-21) Recorded the revised installation contract before editing
+  implementation. Pass verified versioned paths to explicit constructors and
+  `shared_cluster_handle_with`. Preserve the upstream retry loop.
 
 - [x] (2026-12-21) Split manifest row validation and remove the process-wide
   worker verification cache. Check the selected file on direct startup and

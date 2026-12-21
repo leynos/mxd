@@ -30,7 +30,7 @@ fn retries_nested_slot_errors_with_bounded_backoff(
     let attempts = Cell::new(0);
     let delays = RefCell::new(Vec::new());
     let result = retry_slot_contention(
-        || {
+        |_| {
             attempts.set(attempts.get() + 1);
             ready(if attempts.get() <= failures {
                 Err(NestedError::new(
@@ -72,7 +72,7 @@ fn unrelated_terminal_failure_preserves_source_after_retries() {
     let attempts = Cell::new(0);
     let delays = RefCell::new(Vec::new());
     let result = retry_slot_contention(
-        || {
+        |_| {
             attempts.set(attempts.get() + 1);
             let cause = if attempts.get() <= 2 {
                 "slot lock /test is already held"
@@ -107,7 +107,7 @@ async fn asynchronous_retry_yields_and_recovers_from_nested_slot_error() {
     let attempts = Cell::new(0);
     let delays = RefCell::new(Vec::new());
     let result = start_cluster_async_retrying_slot_contention(
-        || {
+        |_| {
             attempts.set(attempts.get() + 1);
             ready(if attempts.get() == 1 {
                 Err(NestedError::new("slot lock /test is already held"))
@@ -132,7 +132,7 @@ async fn asynchronous_retry_reports_nested_terminal_cause() {
     let attempts = Cell::new(0);
     let delays = RefCell::new(Vec::new());
     let result = start_cluster_async_retrying_slot_contention(
-        || {
+        |_| {
             attempts.set(attempts.get() + 1);
             let cause = if attempts.get() == 1 {
                 "slot lock /test is already held"
@@ -164,7 +164,7 @@ proptest! {
         let attempts = Cell::new(0_u32);
         let delays = RefCell::new(Vec::new());
         let result = retry_slot_contention(
-            || {
+            |_| {
                 let index = attempts.get();
                 attempts.set(index + 1);
                 ready(if index == unrelated_at {
