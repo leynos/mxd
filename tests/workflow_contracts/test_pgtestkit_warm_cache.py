@@ -186,7 +186,12 @@ def test_warm_postgres_accepts_a_matching_worker_from_the_environment(
     env = {**host.env, "PG_EMBEDDED_WORKER": str(worker)}
     result = warm_up(tmp_path, host, env=env)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert (tmp_path / "worker-used").read_text().strip() == str(worker)
+    selected = Path((tmp_path / "worker-used").read_text().strip())
+    if os.geteuid() == 0:
+        assert selected.parent.name.startswith("mxd-pgtestkit-")
+        assert not selected.exists(), "root warm-up must remove its private stage"
+    else:
+        assert selected == worker
 
 
 def test_warm_postgres_rejects_a_mismatched_worker_from_the_environment(

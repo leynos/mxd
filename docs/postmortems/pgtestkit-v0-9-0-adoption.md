@@ -417,10 +417,8 @@ throwaway directory sizes were measured with `du -sh`.
   short spikes between samples could be missed. Single-process peak and sum of
   descendant processes are reported separately because Rust test binaries and
   spawned `postgres` processes are not comparable 1:1.
-- Root privilege mode could not be exercised: `sudo -n` requires a password,
-  and an unprivileged user namespace cannot switch to `nobody`
-  (`su: cannot set groups: Operation not permitted`). Only unprivileged mode
-  was measured; root mode is an explicitly accepted unverified path.
+- Only unprivileged mode was benchmarked. A later Podman user namespace
+  enabled separate functional checks of root-to-`nobody` execution.
 - The main-branch coverage workflow runs only on pushes to `main`, so its
   result at this head can only be verified after merge; this is an accepted
   pre-merge limitation. The pull-request coverage lane was run and passed.
@@ -534,11 +532,10 @@ compatibility layer:
   wherever `PG_EMBEDDED_WORKER` points. The library itself offers no built-in
   digest or version check, so each adopter must maintain such a manifest until
   upstream provides a direct query.
-- **Privilege modes:** root execution was not available on this host: `sudo -n`
-  requires a password, and a user namespace is not the root-to-`nobody`
-  environment the upstream path expects. The library's documented worker rules
-  are unchanged and the harness does not branch on privilege mode; root mode is
-  an explicitly accepted unverified path.
+- **Privilege modes:** root publishes the executable under
+  `/var/cache/mxd-pgtestkit` because `nobody` cannot traverse a private root
+  home. Root warm-up stages a verified copy under `/var/tmp` until setup exits.
+  Unprivileged runs use the home cache for cluster lifecycles.
 
 ### Proposed extensions and fit
 
@@ -902,17 +899,11 @@ listed here are unchanged for every in-scope file:
   `test_pgtestkit_release_checksums.py` tying the manifest version to
   `Cargo.lock`. The workflow contract suite reports 313 passed. The Makefile
   help text now reads "Verify the pgtestkit version and both release
-  checksums". Delivered delta against `3657c9d`: `Cargo.lock` +14/-153;
-  `Makefile` +24/-26; `test-util/Cargo.toml` +4/-2;
-  `test-util/src/fixture_fs.rs` +80/-194; new `fixture_fs_tests.rs` (178 lines);
-  `test-util/src/postgres/embedded.rs`; `mod.rs` +5/-4; new `worker.rs` (383
-  lines), `worker_tests.rs` and `pgtestkit-release-checksums.txt` (12 lines);
-  new `scripts/verify-pgtestkit-tools.sh` (136 lines);
-  `tests/postgres_harness_isolation.rs` +117/-32;
-  `tests/workflow_contracts/test_postgres_make_targets.py` +28/-212,
-  `test_pgtestkit_warm_cache.py` +275/-0 and `pgtestkit_make_support.py`
-  +230/-0; new `test_pgtestkit_release_checksums.py` (79 lines). Documentation
-  is updated in `README.md`, `docs/users-guide.md`, `docs/design.md`,
+  checksums". The subsequent handoff repair added `worker_install.rs` and
+  exercised versioned publication, explicit configuration, missing workers and
+  unsupported backends. Both coverage jobs now allocate a fresh installation
+  directory. The warm-up passes the checked worker explicitly. Documentation is
+  updated in `README.md`, `docs/users-guide.md`, `docs/design.md`,
   `docs/developers-guide.md`, `docs/pgtestkit-v0-9-0-provenance.md`, the
   ExecPlan and this postmortem.
 - Assessment and review reconciliation gate run (2026-12-20, on top of
@@ -996,11 +987,13 @@ listed here are unchanged for every in-scope file:
   `new_from_template` and `new_async` start a cluster, so raw Cargo invocations
   are covered as well. Because `pg_worker` exposes no version query (upstream
   #522), digest identity is the version check.
-- Root-mode evidence: `sudo -n true` reports `sudo: a password is required`,
-  and `unshare -Ur sh -c 'id; su nobody'` produced uid 0 but
-  `su: cannot set groups: Operation not permitted`; root-to-`nobody` was not
-  exercised and is recorded as an accepted unverified limitation. Unprivileged
-  execution is verified locally and in CI.
+- Root-mode evidence (21 December 2026). A simple single-ID namespace could
+  not switch groups. A multi-ID `podman unshare` namespace allowed the switch to
+  `nobody`. With a mode-0700 home and private bind mount for `/var/cache`,
+  warm-up and two separate template tests passed. The worker remained
+  executable by `nobody` and retained its inode across both starts. No
+  PostgreSQL process remained for the probe. This covers namespace root on
+  Linux x86-64. Host root and other platforms were not exercised.
 - Full local gate run on `206a3acc` (2026-12-18): `make check-fmt` passed;
   `make typecheck` passed all three feature sets; `make lint` passed
   (interrogate 100%, Clippy and Whitaker for all three feature sets);
@@ -1111,10 +1104,8 @@ The code change itself is small; the effort was concentrated in three areas:
   resolved; they are not known to be redundant today.
 - `spawn_blocking` remains in `embedded.rs` until async template helpers
   (#515) exist.
-- Root privilege mode was not exercised locally: `sudo -n` requires a password
-  on this host, and an unprivileged user namespace cannot switch to `nobody`
-  (`su: cannot set groups: Operation not permitted`). Only unprivileged mode
-  was verified; root-to-`nobody` is an accepted unverified path.
+- Privilege-drop evidence covers the mapped Podman environment only.
+  Host root and a cold root-mode download remain unverified.
 - `warm-postgres` still relies on local cache validation and legacy timezone
   repair because cache population is best-effort and an existing entry is
   trusted without timezone validation (#519).

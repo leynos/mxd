@@ -206,6 +206,14 @@ harness checks that copy and passes its absolute path through
 executable. A conflicting cached file fails verification. Remove it only after
 all processes using that installation have exited.
 
+When running as root, the harness publishes under
+`/var/cache/mxd-pgtestkit/<version>/<target>` so that `nobody` can traverse the
+path after privilege drop. Root warm-up uses a fresh versioned directory under
+`/var/tmp` for the setup process only. Neither route requires access to root's
+home after dropping privileges. Explicit configuration preserves the shutdown
+timeout and rejects non-empty `PG_TEST_BACKEND` values other than
+`postgresql_embedded` after trimming whitespace.
+
 `make check-pgtestkit-tools` runs `scripts/verify-pgtestkit-tools.sh`. The
 script compares the setup binary's `pgtestkit --version` with `Cargo.lock`,
 requires the manifest version to match, resolves `pg_worker` from

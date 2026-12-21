@@ -227,3 +227,32 @@ fn mismatched_worker_override_is_rejected() -> Result<()> {
     }
     Ok(())
 }
+
+/// The explicit shared constructor must preserve ambient backend rejection.
+#[cfg(feature = "postgres")]
+#[test]
+fn shared_cluster_rejects_an_unsupported_backend() -> Result<()> {
+    const CHILD: &str = "MXD_TEST_BACKEND_REJECTION";
+    if std::env::var_os(CHILD).is_some() {
+        let Err(error) = PostgresTestDb::new_from_template() else {
+            anyhow::bail!("unsupported backend started a shared cluster");
+        };
+        anyhow::ensure!(
+            error.to_string().contains("unsupported PG_TEST_BACKEND"),
+            "unexpected backend failure: {error}"
+        );
+        return Ok(());
+    }
+    let output = std::process::Command::new(std::env::current_exe()?)
+        .args(["--exact", "shared_cluster_rejects_an_unsupported_backend"])
+        .env(CHILD, "1")
+        .env("PG_TEST_BACKEND", "sqlite")
+        .output()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    anyhow::ensure!(
+        output.status.success() && stdout.contains("1 passed"),
+        "backend rejection child failed: {stdout} {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(())
+}

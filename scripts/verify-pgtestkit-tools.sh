@@ -145,6 +145,17 @@ if [ "${3:-}" = --warm ]; then
     /*) ;;
     *) worker=$PWD/$worker ;;
   esac
+  # Root's installation may be under /root. The setup worker runs as nobody.
+  if [ "$EUID" -eq 0 ]; then
+    stage=$(mktemp -d "/var/tmp/mxd-pgtestkit-$expected.XXXXXXXX")
+    trap 'rm -f "$stage/pg_worker"; rmdir "$stage"' EXIT
+    install -m 755 "$worker" "$stage/pg_worker"
+    [ "$(sha256_file "$stage/pg_worker")" = "$worker_hash" ] \
+      || die "staged pg_worker does not match the pinned checksum"
+    chmod 755 "$stage"
+    PG_EMBEDDED_WORKER="$stage/pg_worker" "$setup"
+    exit 0
+  fi
   export PG_EMBEDDED_WORKER=$worker
   exec "$setup"
 fi

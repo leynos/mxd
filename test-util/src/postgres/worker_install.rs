@@ -35,6 +35,42 @@ fn publish(source: &Path, directory: &Path) -> io::Result<PathBuf> {
     }
 }
 
+/// Root drops to nobody before exec, so its home cannot host the live worker.
+fn install_directory(version: &str, target: &str) -> anyhow::Result<PathBuf> {
+    let relative = Path::new(version).join(target);
+    if nix::unistd::Uid::effective().is_root() {
+        return root_install_directory(&relative);
+    }
+    let home = env::home_dir().ok_or_else(|| anyhow::anyhow!("missing home directory"))?;
+    let directory = Path::new(".cache/mxd/pgtestkit").join(relative);
+    Dir::open_ambient_dir(&home, ambient_authority())?.create_dir_all(&directory)?;
+    Ok(home.join(directory))
+}
+
+/// Give the execution user traversal rights only within the managed cache.
+fn root_install_directory(relative: &Path) -> anyhow::Result<PathBuf> {
+    use cap_std::fs::{MetadataExt, Permissions, PermissionsExt};
+
+    let base = Path::new("/var/cache");
+    let directory = Path::new("mxd-pgtestkit").join(relative);
+    let mut parent = Dir::open_ambient_dir(base, ambient_authority())?;
+    for name in &directory {
+        if let Err(error) = parent.create_dir(name)
+            && error.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(error.into());
+        }
+        let metadata = parent.symlink_metadata(name)?;
+        anyhow::ensure!(
+            metadata.is_dir() && metadata.uid() == 0 && metadata.mode() & 0o022 == 0,
+            "expected a root-owned pgtestkit cache directory without group or public write access"
+        );
+        parent.set_permissions(name, Permissions::from_mode(0o755))?;
+        parent = parent.open_dir(name)?;
+    }
+    Ok(base.join(directory))
+}
+
 /// Resolve and verify the source and the actual path passed to pgtestkit.
 fn installed_worker() -> anyhow::Result<String> {
     let release =
@@ -45,12 +81,8 @@ fn installed_worker() -> anyhow::Result<String> {
     })?;
     let source = process_worker_path()?;
     verify_worker_file(&source, target, &release)?;
-    let home = env::home_dir().ok_or_else(|| anyhow::anyhow!("missing home directory"))?;
-    let relative = Path::new(".cache/mxd/pgtestkit")
-        .join(&release.version)
-        .join(target);
-    Dir::open_ambient_dir(&home, ambient_authority())?.create_dir_all(&relative)?;
-    let worker = publish(&source, &home.join(relative))?;
+    let directory = install_directory(&release.version, target)?;
+    let worker = publish(&source, &directory)?;
     verify_worker_file(&worker, target, &release)?;
     std::path::absolute(worker)?
         .into_os_string()
@@ -58,8 +90,20 @@ fn installed_worker() -> anyhow::Result<String> {
         .map_err(|_| anyhow::anyhow!("pg_worker path is not UTF-8"))
 }
 
+/// Preserve the pinned release's backend selection rules before provisioning.
+fn validate_backend(value: Option<&std::ffi::OsStr>) -> anyhow::Result<()> {
+    let backend = value.unwrap_or_default().to_string_lossy();
+    anyhow::ensure!(
+        matches!(backend.trim(), "" | "postgresql_embedded"),
+        "SKIP-TEST-CLUSTER: unsupported PG_TEST_BACKEND, expected postgresql_embedded"
+    );
+    Ok(())
+}
+
 /// Supply the verified executable explicitly so discovery cannot run again.
 pub(in crate::postgres) fn verified_config() -> anyhow::Result<TestBootstrapConfig> {
+    // Explicit constructors bypass pgtestkit's ambient backend validation.
+    validate_backend(env::var_os("PG_TEST_BACKEND").as_deref())?;
     let worker = installed_worker()?;
     let config = TestBootstrapConfig::new(PgEnvCfg::load()?).with_worker_binary(worker);
     // Explicit bootstrap skips the ambient shutdown option. Keep its semantics.
@@ -77,6 +121,23 @@ mod tests {
     //! Exercise no-clobber publication independently of installation state.
 
     use super::{fixture_fs, publish};
+
+    #[rstest::rstest]
+    #[case(None, true)]
+    #[case(Some("  "), true)]
+    #[case(Some(" postgresql_embedded "), true)]
+    #[case(Some("sqlite"), false)]
+    fn backend_selection_matches_ambient_bootstrap(
+        #[case] value: Option<&str>,
+        #[case] accepted: bool,
+    ) {
+        let result = super::validate_backend(value.map(std::ffi::OsStr::new));
+        assert_eq!(
+            result.is_ok(),
+            accepted,
+            "unexpected backend outcome for {value:?}"
+        );
+    }
 
     /// The constructor must not rediscover a worker from the search path.
     #[test]
