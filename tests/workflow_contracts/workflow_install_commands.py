@@ -16,17 +16,17 @@ _PACKAGE = re.compile(r"pgtestkit@(.+)")
 _SEPARATOR_CHARS = frozenset(";&|<>()\n")
 
 
-def _delimiter(tokens: Iterator[str]) -> tuple[str, bool]:
-    """Decode a delimiter and its tab-stripping flag."""
+def _delimiter(tokens: Iterator[str]) -> tuple[str, bool, bool]:
+    """Decode a delimiter and its tab-stripping and quoting flags."""
     raw = next(tokens, "")
     strip_tabs = raw.startswith("-")
     if strip_tabs:
         raw = raw[1:] or next(tokens, "")
     delimiter = "".join(shlex.split(raw))
-    return delimiter, strip_tabs
+    return delimiter, strip_tabs, raw != delimiter
 
 
-def _heredocs(line: str) -> Iterator[tuple[str, bool]]:
+def _heredocs(line: str) -> Iterator[tuple[str, bool, bool]]:
     """Preserve quotes so a quoted redirection remains ordinary text."""
     if "<<" not in line:
         return
@@ -39,9 +39,24 @@ def _heredocs(line: str) -> Iterator[tuple[str, bool]]:
             yield _delimiter(tokens)
 
 
-def _skip_body(lines: Iterator[str], delimiter: str, strip_tabs: bool) -> None:
-    """Consume input through the matching delimiter."""
+def _logical_lines(lines: Iterator[str]) -> Iterator[str]:
+    """Join unquoted body lines ending in an odd number of backslashes."""
+    pending = ""
     for line in lines:
+        text = line.rstrip("\r\n")
+        trailing = len(text) - len(text.rstrip("\\"))
+        if trailing % 2:
+            pending += text[:-1]
+            continue
+        yield pending + text
+        pending = ""
+
+
+def _skip_body(
+    lines: Iterator[str], delimiter: str, strip_tabs: bool, quoted: bool
+) -> None:
+    """Consume input through the matching delimiter."""
+    for line in lines if quoted else _logical_lines(lines):
         candidate = line.lstrip("\t") if strip_tabs else line
         if candidate.rstrip("\r\n") == delimiter:
             break
@@ -53,8 +68,8 @@ def _without_heredoc_bodies(run: str) -> str:
     commands: list[str] = []
     for line in lines:
         commands.append(line)
-        for delimiter, strip_tabs in _heredocs(line):
-            _skip_body(lines, delimiter, strip_tabs)
+        for delimiter, strip_tabs, quoted in _heredocs(line):
+            _skip_body(lines, delimiter, strip_tabs, quoted)
     return "".join(commands)
 
 

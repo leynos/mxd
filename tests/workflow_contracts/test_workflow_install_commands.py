@@ -22,6 +22,7 @@ def test_install_after_a_comment_remains_executable(gap: str) -> None:
         "cat <<'EOF'\ncargo binstall pgtestkit@0.9.0\nEOF\n",
         'cat <<"EOF"\ncargo binstall pgtestkit@0.9.0\nEOF\n',
         "cat <<'E F'\nE\\\nF\ncargo binstall pgtestkit@0.9.0\nE F\n",
+        "cat <<EOF\nx\\\nEOF\ncargo binstall pgtestkit@0.9.0\nEOF\n",
         "cat <<EOF\ncargo binstall pgtestkit@0.9.0\nEOF\n",
         "cat <<-EOF\n\tcargo binstall pgtestkit@0.9.0\n\tEOF\n",
         "cat <<A <<'B'\ncargo binstall pgtestkit@0.9.0\nA\n"
@@ -62,3 +63,12 @@ def test_only_executable_install_survives(
     assert pgtestkit_installs(run) == [(version, True)], (
         f"expected exactly one executable install in {run!r}"
     )
+
+
+@pytest.mark.parametrize(
+    "opening, body", [("EOF", "x\\\\\nEOF"), ("'EOF'", "x\\\nEOF"), ("EOF", "E\\\nOF")]
+)
+def test_body_terminator_releases_the_next_command(opening: str, body: str) -> None:
+    """Escaped backslashes and quoted delimiters preserve physical line breaks."""
+    run = f"cat <<{opening}\n{body}\ncargo binstall pgtestkit@0.9.0\n"
+    assert pgtestkit_installs(run) == [("0.9.0", True)], f"missed install in {run!r}"
