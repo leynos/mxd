@@ -132,7 +132,9 @@ where
     let mut attempt = 0;
     loop {
         // The selected binary can be replaced during backoff.
-        let config = prepare()?;
+        let config = prepare().inspect_err(|_| {
+            telemetry::record_failure(started, attempt, false);
+        })?;
         attempt += 1;
         match start(config).await {
             Ok(value) => {

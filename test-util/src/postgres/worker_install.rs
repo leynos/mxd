@@ -215,15 +215,18 @@ mod tests {
             anyhow::ensure!(result.is_err(), "unsafe existing directory was accepted");
             return Ok(());
         }
-        let output = std::process::Command::new("sh")
-            .args([
-                "-c",
-                r#"umask 0002 && exec "$1" cache_tree_respects_the_creation_mode"#,
-                "sh",
-            ])
-            .arg(std::env::current_exe()?)
-            .env(CHILD, "1")
-            .output()?;
+        let output = crate::subprocess::output_with_timeout(
+            std::process::Command::new("sh")
+                .args([
+                    "-c",
+                    r#"umask 0002 && exec "$1" cache_tree_respects_the_creation_mode"#,
+                    "sh",
+                ])
+                .arg(std::env::current_exe()?)
+                .env(CHILD, "1"),
+            std::time::Duration::from_secs(60),
+            "worker cache mode check",
+        )?;
         let stdout = String::from_utf8_lossy(&output.stdout);
         anyhow::ensure!(
             output.status.success() && stdout.contains("1 passed"),

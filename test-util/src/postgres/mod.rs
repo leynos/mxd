@@ -8,6 +8,7 @@
 pub(crate) mod common;
 mod embedded;
 mod shared;
+pub mod subprocess;
 #[cfg(test)]
 mod test_errors;
 mod worker;

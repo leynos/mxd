@@ -325,12 +325,15 @@ fn replaced_worker_is_rejected() -> anyhow::Result<()> {
     }
 
     let directory = tempfile::tempdir()?;
-    let output = std::process::Command::new(env::current_exe()?)
-        .current_dir(directory.path())
-        .arg("replaced_worker_is_rejected")
-        .env(SOURCE, std::path::absolute(super::process_worker_path()?)?)
-        .env(ENV_WORKER, Path::new(DIRECTORY).join(WORKER_BINARY_NAME))
-        .output()?;
+    let output = crate::subprocess::output_with_timeout(
+        std::process::Command::new(env::current_exe()?)
+            .current_dir(directory.path())
+            .arg("replaced_worker_is_rejected")
+            .env(SOURCE, std::path::absolute(super::process_worker_path()?)?)
+            .env(ENV_WORKER, Path::new(DIRECTORY).join(WORKER_BINARY_NAME)),
+        std::time::Duration::from_secs(60),
+        "worker replacement check",
+    )?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     anyhow::ensure!(
         output.status.success() && stdout.contains("1 passed"),

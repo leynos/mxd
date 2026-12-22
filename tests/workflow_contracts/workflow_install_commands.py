@@ -10,15 +10,60 @@ from __future__ import annotations
 import re
 import shlex
 from collections.abc import Iterator
+from itertools import groupby
 
 _PACKAGE = re.compile(r"pgtestkit@(.+)")
 _SEPARATOR_CHARS = frozenset(";&|<>()\n")
 
 
+def _delimiter(tokens: Iterator[str]) -> tuple[str, bool]:
+    """Decode a delimiter and its tab-stripping flag."""
+    raw = next(tokens, "")
+    strip_tabs = raw.startswith("-")
+    if strip_tabs:
+        raw = raw[1:] or next(tokens, "")
+    delimiter = "".join(shlex.split(raw))
+    return delimiter, strip_tabs
+
+
+def _heredocs(line: str) -> Iterator[tuple[str, bool]]:
+    """Preserve quotes so a quoted redirection remains ordinary text."""
+    if "<<" not in line:
+        return
+    # Preserve quotes so a quoted "<<" remains ordinary command text.
+    lexer = shlex.shlex(line, posix=False, punctuation_chars=";&|<>()")
+    lexer.whitespace_split = True
+    tokens = iter(lexer)
+    for token in tokens:
+        if token == "<<":
+            yield _delimiter(tokens)
+
+
+def _skip_body(lines: Iterator[str], delimiter: str, strip_tabs: bool) -> None:
+    """Consume input through the matching delimiter."""
+    for line in lines:
+        candidate = line.lstrip("\t") if strip_tabs else line
+        if candidate.rstrip("\r\n") == delimiter:
+            break
+
+
+def _without_heredoc_bodies(run: str) -> str:
+    """Keep command lines while dropping their queued here-document input."""
+    lines = iter(run.splitlines(keepends=True))
+    commands: list[str] = []
+    for line in lines:
+        commands.append(line)
+        for delimiter, strip_tabs in _heredocs(line):
+            _skip_body(lines, delimiter, strip_tabs)
+    return "".join(commands)
+
+
 def _shell_tokens(run: str) -> Iterator[str]:
     """Yield tokens from a shell run body, with newlines as separators."""
     lexer = shlex.shlex(
-        run.replace("\\\n", " "), posix=True, punctuation_chars=";&|<>()\n"
+        _without_heredoc_bodies(run.replace("\\\n", " ")),
+        posix=True,
+        punctuation_chars=";&|<>()\n",
     )
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
@@ -31,7 +76,7 @@ def _uncommented(tokens: Iterator[str]) -> Iterator[str]:
     in_comment = False
     for token in tokens:
         if in_comment:
-            in_comment = token != "\n"
+            in_comment = "\n" not in token
             if not in_comment:
                 yield token
         elif token.startswith("#"):
@@ -47,28 +92,18 @@ def _is_separator(token: str) -> bool:
 
 def _shell_commands(run: str) -> list[list[str]]:
     """Split a shell run body into executable token lists."""
-    commands: list[list[str]] = []
-    current: list[str] = []
-    for token in _uncommented(_shell_tokens(run)):
-        if _is_separator(token):
-            if current:
-                commands.append(current)
-                current = []
-        else:
-            current.append(token)
-    if current:
-        commands.append(current)
-    return commands
+    groups = groupby(_uncommented(_shell_tokens(run)), _is_separator)
+    return [list(group) for separator, group in groups if not separator]
 
 
 def _uses_cargo_binstall(command: list[str]) -> bool:
     """Report whether the executable command is `cargo binstall`."""
-    if not command or command[0] != "cargo":
+    if command[:1] != ["cargo"]:
         return False
     rest = command[1:]
     if rest and rest[0].startswith("+"):
         rest = rest[1:]
-    return bool(rest) and rest[0] == "binstall"
+    return rest[:1] == ["binstall"]
 
 
 def pgtestkit_installs(run: str) -> list[tuple[str, bool]]:

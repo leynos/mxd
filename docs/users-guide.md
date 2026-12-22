@@ -303,11 +303,10 @@ values, allowing the cache to be warmed once and then switching between
 additional setup. Refer to `docs/pgtestkit-users-guide.md` for cluster path
 customization and privilege troubleshooting details.
 
-`make test-postgres` leaves the PostgreSQL bundle to the harness, which selects
-the newest release. To try another bundle, set `PG_VERSION_REQ` to an exact
-requirement, such as `PG_VERSION_REQ='=17.11.0'`: a bare version is a semver
-requirement rather than an exact pin, and selection uses the highest matching
-release.
+`make test-postgres` reuses a cached bundle matching `PG_VERSION_REQ` even if a
+newer release exists. With no matching cached bundle, the harness selects the
+highest matching release. To try a specific bundle, use an exact requirement
+such as `PG_VERSION_REQ='=17.11.0'`. A bare version allows compatible releases.
 
 ## Behaviour coverage
 

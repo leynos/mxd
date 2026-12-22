@@ -3122,7 +3122,7 @@ are compared with the pinned release archive checksums in
 `test-util/src/postgres/pgtestkit-release-checksums.txt` for the host target.
 `scripts/verify-pgtestkit-tools.sh` runs this check from
 `make check-pgtestkit-tools`, and the harness repeats the `pg_worker` digest
-check once per process before any cluster lifecycle, covering raw Cargo
+check at lifecycle entry and on each direct attempt, covering raw Cargo
 invocations and explicit `PG_EMBEDDED_WORKER` selections. `pg_worker` has no
 version query (upstream
 [#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522)), so digest

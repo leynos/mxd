@@ -199,10 +199,13 @@ mod tests {
         }
         let directory = tempfile::tempdir()?;
         let file = directory.path().join("port");
-        let output = std::process::Command::new(std::env::current_exe()?)
-            .arg("fallback_shutdown_runs_at_process_exit")
-            .env(CHILD, &file)
-            .output()?;
+        let output = crate::subprocess::output_with_timeout(
+            std::process::Command::new(std::env::current_exe()?)
+                .arg("fallback_shutdown_runs_at_process_exit")
+                .env(CHILD, &file),
+            std::time::Duration::from_secs(300),
+            "shared cluster shutdown check",
+        )?;
         anyhow::ensure!(
             output.status.success(),
             "fallback child failed: {} {}",

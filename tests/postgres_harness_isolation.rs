@@ -205,12 +205,15 @@ fn mismatched_worker_override_is_rejected() -> Result<()> {
             child.env_remove(MISSING);
             worker.clone()
         };
-        let output = child
-            .arg("--exact")
-            .arg("mismatched_worker_override_is_rejected")
-            .env(OPERATION, operation)
-            .env("PG_EMBEDDED_WORKER", selected)
-            .output()?;
+        let output = test_util::subprocess::output_with_timeout(
+            child
+                .arg("--exact")
+                .arg("mismatched_worker_override_is_rejected")
+                .env(OPERATION, operation)
+                .env("PG_EMBEDDED_WORKER", selected),
+            std::time::Duration::from_secs(60),
+            "worker or backend rejection check",
+        )?;
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         anyhow::ensure!(
@@ -238,11 +241,14 @@ fn shared_cluster_rejects_an_unsupported_backend() -> Result<()> {
         );
         return Ok(());
     }
-    let output = std::process::Command::new(std::env::current_exe()?)
-        .args(["--exact", "shared_cluster_rejects_an_unsupported_backend"])
-        .env(CHILD, "1")
-        .env("PG_TEST_BACKEND", "sqlite")
-        .output()?;
+    let output = test_util::subprocess::output_with_timeout(
+        std::process::Command::new(std::env::current_exe()?)
+            .args(["--exact", "shared_cluster_rejects_an_unsupported_backend"])
+            .env(CHILD, "1")
+            .env("PG_TEST_BACKEND", "sqlite"),
+        std::time::Duration::from_secs(60),
+        "worker or backend rejection check",
+    )?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     anyhow::ensure!(
         output.status.success() && stdout.contains("1 passed"),

@@ -189,10 +189,12 @@ def test_warm_postgres_accepts_a_matching_worker_from_the_environment(
     assert result.returncode == 0, result.stdout + result.stderr
     selected = Path((tmp_path / "worker-used").read_text().strip())
     if os.geteuid() == 0:
-        assert selected.parent.name.startswith("mxd-pgtestkit-")
+        assert selected.parent.name.startswith("mxd-pgtestkit-"), (
+            f"expected a private versioned stage, got {selected}"
+        )
         assert not selected.exists(), "root warm-up must remove its private stage"
     else:
-        assert selected == worker
+        assert selected == worker, f"expected selected worker {worker}, got {selected}"
 
 
 def test_warm_postgres_rejects_a_mismatched_worker_from_the_environment(
@@ -292,8 +294,9 @@ def test_verification_does_not_repair_a_missing_alias(tmp_path: Path) -> None:
         "check-only",
         env=host.env,
     )
-    assert result.returncode != 0 and "share/timezone/UTC" in result.stderr
+    assert result.returncode != 0, "verify-only must reject a missing alias"
+    assert "share/timezone/UTC" in result.stderr, result.stderr
     for root in (host.cache, install):
         timezone = root / "19.0.0" / "share" / "timezone"
-        assert (timezone / "UCT").exists()
-        assert not (timezone / "UTC").exists()
+        assert (timezone / "UCT").exists(), f"expected source timezone {timezone}/UCT"
+        assert not (timezone / "UTC").exists(), f"verify-only repaired {timezone}/UTC"

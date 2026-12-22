@@ -88,74 +88,89 @@ read_manifest_entry() {
   printf '%s\n%s\n%s\n' "$version" "$worker_hash" "$setup_hash"
 }
 
-expected=${1:-}
-manifest=${2:-}
+# Root setup drops privileges. Keep this stage alive until setup finishes.
+# Inputs have already passed the source digest checks in main.
+stage_worker_for_setup() (
+  local worker=$1 worker_hash=$2 setup=$3 expected=$4 stage
+  stage=$(mktemp -d "/var/tmp/mxd-pgtestkit-$expected.XXXXXXXX")
+  trap 'rm -f "$stage/pg_worker"; rmdir "$stage"' EXIT
+  install -m 755 "$worker" "$stage/pg_worker"
+  [ "$(sha256_file "$stage/pg_worker")" = "$worker_hash" ] \
+    || die "staged pg_worker does not match the pinned checksum"
+  chmod 755 "$stage"
+  PG_EMBEDDED_WORKER="$stage/pg_worker" "$setup"
+)
 
-[ -n "$expected" ] || die "pgtestkit is missing from Cargo.lock"
-if [ -z "$manifest" ] || [ ! -f "$manifest" ]; then
-  die "pgtestkit release checksums file not found: ${manifest:-<unset>}"
-fi
+main() {
+  expected=${1:-}
+  manifest=${2:-}
 
-if [ -n "${PGTESTKIT_BIN:-}" ]; then
-  setup=$PGTESTKIT_BIN/pgtestkit
-else
-  setup=$(command -v pgtestkit 2>/dev/null || true)
-fi
-[ -n "$setup" ] || die "pgtestkit not found; run: cargo binstall pgtestkit@$expected"
-actual=$("$setup" --version 2>/dev/null || true)
-[ "$actual" = "pgtestkit $expected" ] \
-  || die "pgtestkit version mismatch: Cargo.lock requires pgtestkit $expected, found '$actual'; run: cargo binstall pgtestkit@$expected"
-
-if [ "${PG_EMBEDDED_WORKER+x}" = x ]; then
-  worker=$PG_EMBEDDED_WORKER
-  [ -n "$worker" ] \
-    || die "PG_EMBEDDED_WORKER is set but empty; point it at a verified pg_worker or unset it"
-else
-  worker=$(command -v pg_worker 2>/dev/null || true)
-  [ -n "$worker" ] || die "pg_worker not found; run: cargo binstall pgtestkit@$expected"
-fi
-[ -x "$worker" ] \
-  || die "pg_worker not executable at $worker; run: cargo binstall pgtestkit@$expected"
-
-target=$(host_target) \
-  || die "no pinned pgtestkit release checksums for host $(uname -s) $(uname -m)"
-
-entry=$(read_manifest_entry "$manifest" "$target")
-manifest_version=$(printf '%s\n' "$entry" | sed -n '1p')
-worker_hash=$(printf '%s\n' "$entry" | sed -n '2p')
-setup_hash=$(printf '%s\n' "$entry" | sed -n '3p')
-
-[ "$manifest_version" = "$expected" ] \
-  || die "pgtestkit release checksums are for version '$manifest_version', but Cargo.lock requires pgtestkit $expected"
-if [ -z "$worker_hash" ] || [ -z "$setup_hash" ]; then
-  die "pgtestkit release checksums have no entry for target $target: $manifest"
-fi
-
-setup_digest=$(sha256_file "$setup")
-[ "$setup_digest" = "$setup_hash" ] \
-  || die "pgtestkit at $setup does not match the pinned $target release checksum; run: cargo binstall pgtestkit@$expected"
-
-worker_digest=$(sha256_file "$worker")
-[ "$worker_digest" = "$worker_hash" ] \
-  || die "pg_worker at $worker does not match the pinned $target release checksum; run: cargo binstall pgtestkit@$expected"
-
-# Keep setup and worker selection in the same process as verification.
-if [ "${3:-}" = --warm ]; then
-  case "$worker" in
-    /*) ;;
-    *) worker=$PWD/$worker ;;
-  esac
-  # Root's installation may be under /root. The setup worker runs as nobody.
-  if [ "$EUID" -eq 0 ]; then
-    stage=$(mktemp -d "/var/tmp/mxd-pgtestkit-$expected.XXXXXXXX")
-    trap 'rm -f "$stage/pg_worker"; rmdir "$stage"' EXIT
-    install -m 755 "$worker" "$stage/pg_worker"
-    [ "$(sha256_file "$stage/pg_worker")" = "$worker_hash" ] \
-      || die "staged pg_worker does not match the pinned checksum"
-    chmod 755 "$stage"
-    PG_EMBEDDED_WORKER="$stage/pg_worker" "$setup"
-    exit 0
+  [ -n "$expected" ] || die "pgtestkit is missing from Cargo.lock"
+  if [ -z "$manifest" ] || [ ! -f "$manifest" ]; then
+    die "pgtestkit release checksums file not found: ${manifest:-<unset>}"
   fi
-  export PG_EMBEDDED_WORKER=$worker
-  exec "$setup"
+
+  if [ -n "${PGTESTKIT_BIN:-}" ]; then
+    setup=$PGTESTKIT_BIN/pgtestkit
+  else
+    setup=$(command -v pgtestkit 2>/dev/null || true)
+  fi
+  [ -n "$setup" ] || die "pgtestkit not found; run: cargo binstall pgtestkit@$expected"
+
+  if [ "${PG_EMBEDDED_WORKER+x}" = x ]; then
+    worker=$PG_EMBEDDED_WORKER
+    [ -n "$worker" ] \
+      || die "PG_EMBEDDED_WORKER is set but empty; point it at a verified pg_worker or unset it"
+  else
+    worker=$(command -v pg_worker 2>/dev/null || true)
+    [ -n "$worker" ] || die "pg_worker not found; run: cargo binstall pgtestkit@$expected"
+  fi
+  [ -x "$worker" ] \
+    || die "pg_worker not executable at $worker; run: cargo binstall pgtestkit@$expected"
+
+  target=$(host_target) \
+    || die "no pinned pgtestkit release checksums for host $(uname -s) $(uname -m)"
+
+  entry=$(read_manifest_entry "$manifest" "$target")
+  manifest_version=$(printf '%s\n' "$entry" | sed -n '1p')
+  worker_hash=$(printf '%s\n' "$entry" | sed -n '2p')
+  setup_hash=$(printf '%s\n' "$entry" | sed -n '3p')
+
+  [ "$manifest_version" = "$expected" ] \
+    || die "pgtestkit release checksums are for version '$manifest_version', but Cargo.lock requires pgtestkit $expected"
+  if [ -z "$worker_hash" ] || [ -z "$setup_hash" ]; then
+    die "pgtestkit release checksums have no entry for target $target: $manifest"
+  fi
+
+  setup_digest=$(sha256_file "$setup")
+  [ "$setup_digest" = "$setup_hash" ] \
+    || die "pgtestkit at $setup does not match the pinned $target release checksum; run: cargo binstall pgtestkit@$expected"
+
+  worker_digest=$(sha256_file "$worker")
+  [ "$worker_digest" = "$worker_hash" ] \
+    || die "pg_worker at $worker does not match the pinned $target release checksum; run: cargo binstall pgtestkit@$expected"
+
+  actual=$("$setup" --version 2>/dev/null || true)
+  [ "$actual" = "pgtestkit $expected" ] \
+    || die "pgtestkit version mismatch: Cargo.lock requires pgtestkit $expected, found '$actual'; run: cargo binstall pgtestkit@$expected"
+
+  # Keep setup and worker selection in the same process as verification.
+  if [ "${3:-}" = --warm ]; then
+    case "$worker" in
+      /*) ;;
+      *) worker=$PWD/$worker ;;
+    esac
+    # Root's installation may be under /root. The setup worker runs as nobody.
+    if [ "$EUID" -eq 0 ]; then
+      stage_worker_for_setup "$worker" "$worker_hash" "$setup" "$expected"
+      exit 0
+    fi
+    export PG_EMBEDDED_WORKER=$worker
+    exec "$setup"
+  fi
+}
+
+# Sourcing exposes the staging unit for failure-injection tests only.
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  main "$@"
 fi

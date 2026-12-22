@@ -49,3 +49,162 @@ pub(super) fn record_failure(started: Instant, attempt: u32, contention: bool) {
         "embedded PostgreSQL bootstrap failed; cause returned to caller"
     );
 }
+
+#[cfg(test)]
+mod tests {
+    //! Exercise retry measurements through the policy with a thread-local recorder.
+
+    use std::{
+        cell::Cell,
+        future::ready,
+        sync::{
+            Arc,
+            atomic::{AtomicU64, Ordering},
+        },
+    };
+
+    use futures_util::FutureExt;
+    use metrics::{
+        Counter,
+        Gauge,
+        Histogram,
+        HistogramFn,
+        Key,
+        KeyName,
+        Metadata,
+        Recorder,
+        SharedString,
+        Unit,
+    };
+    use rstest::rstest;
+
+    use super::super::{
+        EmbeddedPgError,
+        SLOT_CONTENTION_ATTEMPTS,
+        retry_slot_contention,
+        test_config,
+    };
+    use crate::postgres::test_errors::NestedError;
+
+    #[derive(Default)]
+    struct Samples(AtomicU64);
+
+    impl HistogramFn for Samples {
+        fn record(&self, value: f64) {
+            assert!(
+                value.is_finite() && value >= 0.0,
+                "invalid duration: {value}"
+            );
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    #[derive(Default)]
+    struct BootstrapRecorder {
+        retries: Arc<AtomicU64>,
+        exhausted: Arc<AtomicU64>,
+        durations: Arc<Samples>,
+    }
+
+    impl Recorder for BootstrapRecorder {
+        fn describe_counter(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
+        fn describe_gauge(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
+        fn describe_histogram(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
+
+        fn register_counter(&self, key: &Key, _: &Metadata<'_>) -> Counter {
+            match key.name() {
+                "mxd_test_postgres_retry_attempts_total" => {
+                    Counter::from_arc(Arc::clone(&self.retries))
+                }
+                "mxd_test_postgres_retry_exhausted_total" => {
+                    Counter::from_arc(Arc::clone(&self.exhausted))
+                }
+                _ => Counter::noop(),
+            }
+        }
+
+        fn register_gauge(&self, _: &Key, _: &Metadata<'_>) -> Gauge { Gauge::noop() }
+
+        fn register_histogram(&self, key: &Key, _: &Metadata<'_>) -> Histogram {
+            if key.name() == "mxd_test_postgres_bootstrap_seconds" {
+                Histogram::from_arc(Arc::clone(&self.durations))
+            } else {
+                Histogram::noop()
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Scenario {
+        Success,
+        Retry,
+        Exhaustion,
+        Terminal,
+        Preparation,
+    }
+
+    #[rstest]
+    #[case(Scenario::Success, 0, 0)]
+    #[case(Scenario::Retry, 1, 0)]
+    #[case(Scenario::Exhaustion, SLOT_CONTENTION_ATTEMPTS - 1, 1)]
+    #[case(Scenario::Terminal, 0, 0)]
+    #[case(Scenario::Preparation, 1, 0)]
+    fn records_one_terminal_sample(
+        #[case] scenario: Scenario,
+        #[case] retries: u32,
+        #[case] exhausted: u64,
+    ) {
+        let recorder = BootstrapRecorder::default();
+        let starts = Cell::new(0);
+        let prepare = || {
+            if scenario == Scenario::Preparation && starts.get() == 1 {
+                Err(EmbeddedPgError::BootstrapFailed(
+                    "preparation rejected".into(),
+                ))
+            } else {
+                Ok(test_config())
+            }
+        };
+        let start = |_| {
+            starts.set(starts.get() + 1);
+            ready(match scenario {
+                Scenario::Success => Ok(()),
+                Scenario::Retry if starts.get() == 2 => Ok(()),
+                Scenario::Terminal => Err(NestedError::new("unrelated failure")),
+                _ => Err(NestedError::new("slot lock /test is already held")),
+            })
+        };
+        let result = metrics::with_local_recorder(&recorder, || {
+            retry_slot_contention(prepare, start, |_| ready(()))
+                .now_or_never()
+                .expect("ready callbacks must not suspend")
+        });
+        assert_eq!(
+            result.is_ok(),
+            matches!(scenario, Scenario::Success | Scenario::Retry),
+            "unexpected result for {scenario:?}"
+        );
+        if scenario == Scenario::Preparation {
+            assert_eq!(
+                starts.get(),
+                1,
+                "failed preparation must prevent the next start"
+            );
+        }
+        assert_eq!(
+            recorder.durations.0.load(Ordering::Relaxed),
+            1,
+            "missing or repeated duration for {scenario:?}"
+        );
+        assert_eq!(
+            recorder.retries.load(Ordering::Relaxed),
+            u64::from(retries),
+            "wrong retry count for {scenario:?}"
+        );
+        assert_eq!(
+            recorder.exhausted.load(Ordering::Relaxed),
+            exhausted,
+            "wrong exhaustion count for {scenario:?}"
+        );
+    }
+}

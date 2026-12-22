@@ -214,20 +214,27 @@ home after dropping privileges. Explicit configuration preserves the shutdown
 timeout and rejects non-empty `PG_TEST_BACKEND` values other than
 `postgresql_embedded` after trimming whitespace.
 
+PostgreSQL diagnostic tests use `test_util::subprocess::output_with_timeout`
+for child probes. It limits captured output to one MiB per stream and kills and
+reaps stalled children, signalling their process group on Unix. The shutdown
+probe allows 300 seconds and shorter probes allow 60 seconds. Direct startup
+records worker preparation errors as terminal failures through the same tracing
+and latency instrumentation as exhausted retries.
+
 `make check-pgtestkit-tools` runs `scripts/verify-pgtestkit-tools.sh`. The
-script compares the setup binary's `pgtestkit --version` with `Cargo.lock`,
-requires the manifest version to match, resolves `pg_worker` from
-`PG_EMBEDDED_WORKER` or `PATH`, and verifies both selected binaries' digests
-for the host target. `PG_EMBEDDED_WORKER` may select a matching release worker
-anywhere; a stale worker or one from another release fails its digest check
-with the selected path and expected digest. The Makefile prepends
-`$(HOME)/.cargo/bin` to `PATH`, so a stale ambient worker there is selected
-first and must be removed or overridden. The harness repeats the `pg_worker`
-digest check in `test-util/src/postgres/worker.rs` before any cluster
-lifecycle, covering raw Cargo invocations that bypass the Make targets and
-explicit worker selections; a missing worker, digest mismatch, or host target
-with no published release archive fails cluster startup with an actionable
-message. Upstream issue
+script checks both digests before running the setup binary. It compares the
+setup binary's `pgtestkit --version` with `Cargo.lock`, requires the manifest
+version to match, resolves `pg_worker` from `PG_EMBEDDED_WORKER` or `PATH`, and
+verifies both selected binaries' digests for the host target.
+`PG_EMBEDDED_WORKER` may select a matching release worker anywhere; a stale
+worker or one from another release fails its digest check with the selected
+path and expected digest. The Makefile prepends `$(HOME)/.cargo/bin` to `PATH`,
+so a stale ambient worker there is selected first and must be removed or
+overridden. The harness repeats the `pg_worker` digest check in
+`test-util/src/postgres/worker.rs` before any cluster lifecycle, covering raw
+Cargo invocations that bypass the Make targets and explicit worker selections;
+a missing worker, digest mismatch, or host target with no published release
+archive fails cluster startup with an actionable message. Upstream issue
 [#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522) still tracks
 a native worker version query, which would replace the digest check with a
 direct query. The upstream users' guide at

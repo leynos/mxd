@@ -170,6 +170,7 @@ def make_host(tmp_path: Path, layout: CacheLayout | None = None) -> Host:
         cache_root.symlink_to(cache, target_is_directory=True)
     seen = tmp_path / "seen.txt"
     body = f"""#!/usr/bin/env sh
+echo called >> "{tmp_path}/setup-called"
 if [ "${{1:-}}" = "--version" ]; then
   echo "{layout.setup_version}"
   exit 0

@@ -12,6 +12,8 @@ pub mod postgres;
 
 mod bdd_helpers;
 pub mod fixture_fs;
+#[cfg(feature = "postgres")]
+pub use postgres::subprocess;
 mod fixtures;
 mod protocol;
 mod server;

@@ -1,0 +1,44 @@
+"""Guard executable-install detection around comments and here-documents."""
+
+import pytest
+
+from workflow_install_commands import pgtestkit_installs
+
+
+@pytest.mark.parametrize("gap", ["\n", "\n\n", "\n\n\n"])
+def test_install_after_a_comment_remains_executable(gap: str) -> None:
+    """Comment termination must survive grouped newline punctuation."""
+    run = f"# preparation{gap}cargo binstall pgtestkit@0.9.0\n"
+    assert pgtestkit_installs(run) == [("0.9.0", True)], (
+        f"the install following the comment must be detected in {run!r}"
+    )
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        "cat <<'EOF'\ncargo binstall pgtestkit@0.9.0\nEOF\n",
+        'cat <<"EOF"\ncargo binstall pgtestkit@0.9.0\nEOF\n',
+        "cat <<EOF\ncargo binstall pgtestkit@0.9.0\nEOF\n",
+        "cat <<-EOF\n\tcargo binstall pgtestkit@0.9.0\n\tEOF\n",
+        "cat <<A <<'B'\ncargo binstall pgtestkit@0.9.0\nA\n"
+        "cargo binstall pgtestkit@0.9.0\nB\n",
+    ],
+)
+def test_here_document_input_does_not_install_a_package(run: str) -> None:
+    """Literal input cannot satisfy the executable installation contract."""
+    assert pgtestkit_installs(run) == [], (
+        f"here-document contents must not count as an install in {run!r}"
+    )
+    following = run + "cargo binstall pgtestkit@0.9.0\n"
+    assert pgtestkit_installs(following) == [("0.9.0", True)], (
+        f"the executable install after the here-document must be detected in {following!r}"
+    )
+
+
+def test_quoted_here_document_operator_does_not_hide_the_next_install() -> None:
+    """An operator printed as quoted text must not open a here-document."""
+    run = 'echo "<<EOF"\ncargo binstall pgtestkit@0.9.0\n'
+    assert pgtestkit_installs(run) == [("0.9.0", True)], (
+        "quoted output must not hide a later executable install"
+    )
