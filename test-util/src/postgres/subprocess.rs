@@ -7,6 +7,13 @@ use std::{
 };
 
 use anyhow::Context;
+#[cfg(not(any(
+    target_os = "android",
+    target_os = "freebsd",
+    target_os = "haiku",
+    target_vendor = "apple",
+    all(target_os = "linux", not(target_env = "uclibc")),
+)))]
 use wait_timeout::ChildExt;
 
 const OUTPUT_LIMIT: u64 = 1024 * 1024;
@@ -17,6 +24,8 @@ const POLL_INTERVAL: Duration = Duration::from_millis(25);
 /// Output is spooled to temporary files so inherited pipes cannot delay return.
 /// A child exceeding the deadline or one MiB per stream is killed and reaped.
 /// Unix descendants in the child's process group are killed on failure as well.
+/// Platforms without waitid can reap the leader before capture completes, so
+/// post-exit capture errors there cannot safely signal its former process group.
 ///
 /// # Errors
 ///
@@ -54,22 +63,50 @@ fn capture(command: &mut Command, timeout: Duration) -> anyhow::Result<Output> {
     }
     let started = Instant::now();
     let mut child = command.spawn()?;
-    let result = wait_for_output(&mut child, (&stdout, &stderr), started, timeout);
-    match result {
-        Ok(status) => Ok(Output {
-            status,
-            stdout: read_capture(&mut stdout)?,
-            stderr: read_capture(&mut stderr)?,
-        }),
-        Err(error) => {
-            terminate(&mut child)?;
-            Err(error.context(format!(
-                "stdout: {}\nstderr: {}",
-                diagnostic(&mut stdout),
-                diagnostic(&mut stderr),
-            )))
+    let mut reaped = false;
+    let result = wait_for_output(
+        &mut child,
+        (&stdout, &stderr),
+        (started, timeout),
+        &mut reaped,
+    )
+    .and_then(|()| collect_output(&mut child, &mut stdout, &mut stderr));
+    finish_capture(&mut child, (&mut stdout, &mut stderr), result, reaped)
+}
+
+/// Retain the process identity until both reads have succeeded.
+fn collect_output(
+    child: &mut Child,
+    stdout_file: &mut cap_std::fs::File,
+    stderr_file: &mut cap_std::fs::File,
+) -> anyhow::Result<Output> {
+    let stdout = read_capture(stdout_file)?;
+    let stderr = read_capture(stderr_file)?;
+    let status = child.wait()?;
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+fn finish_capture(
+    child: &mut Child,
+    (stdout, stderr): (&mut cap_std::fs::File, &mut cap_std::fs::File),
+    result: anyhow::Result<Output>,
+    reaped: bool,
+) -> anyhow::Result<Output> {
+    result.map_err(|error| {
+        let diagnostics = format!(
+            "stdout: {}\nstderr: {}",
+            diagnostic(stdout),
+            diagnostic(stderr)
+        );
+        match terminate(child, reaped) {
+            Ok(()) => error.context(diagnostics),
+            Err(cleanup) => error.context(format!("{diagnostics}\ncleanup failed: {cleanup:#}")),
         }
-    }
+    })
 }
 
 /// Keep the original timeout visible even when reading a stream fails.
@@ -83,9 +120,9 @@ fn diagnostic(file: &mut cap_std::fs::File) -> String {
 fn wait_for_output(
     child: &mut Child,
     (stdout, stderr): (&cap_std::fs::File, &cap_std::fs::File),
-    started: Instant,
-    timeout: Duration,
-) -> anyhow::Result<std::process::ExitStatus> {
+    (started, timeout): (Instant, Duration),
+    reaped: &mut bool,
+) -> anyhow::Result<()> {
     loop {
         anyhow::ensure!(
             stdout.metadata()?.len() <= OUTPUT_LIMIT && stderr.metadata()?.len() <= OUTPUT_LIMIT,
@@ -94,10 +131,83 @@ fn wait_for_output(
         let remaining = timeout
             .checked_sub(started.elapsed())
             .ok_or_else(|| anyhow::anyhow!("deadline expired after {timeout:?}"))?;
-        if let Some(status) = child.wait_timeout(remaining.min(POLL_INTERVAL))? {
-            return Ok(status);
+        if observe_exit(child, remaining.min(POLL_INTERVAL), reaped)? {
+            return Ok(());
         }
     }
+}
+
+/// Observe exit without reaping so a failed read can still clean up the group.
+#[cfg(any(
+    target_os = "android",
+    target_os = "freebsd",
+    target_os = "haiku",
+    target_vendor = "apple",
+    all(target_os = "linux", not(target_env = "uclibc")),
+))]
+fn observe_exit(child: &mut Child, interval: Duration, _reaped: &mut bool) -> anyhow::Result<bool> {
+    if child_has_exited(child.id())? {
+        Ok(true)
+    } else {
+        std::thread::sleep(interval);
+        Ok(false)
+    }
+}
+
+#[cfg(any(
+    target_os = "android",
+    target_os = "freebsd",
+    target_os = "haiku",
+    all(target_os = "linux", not(target_env = "uclibc")),
+))]
+fn child_has_exited(id: u32) -> anyhow::Result<bool> {
+    use nix::{
+        sys::wait::{Id, WaitPidFlag, WaitStatus, waitid},
+        unistd::Pid,
+    };
+    let pid = Pid::from_raw(i32::try_from(id)?);
+    let status = waitid(
+        Id::Pid(pid),
+        WaitPidFlag::WEXITED | WaitPidFlag::WNOHANG | WaitPidFlag::WNOWAIT,
+    )?;
+    Ok(!matches!(status, WaitStatus::StillAlive))
+}
+
+// nix does not expose waitid on Apple targets, although libc provides it.
+#[cfg(target_vendor = "apple")]
+fn child_has_exited(id: u32) -> anyhow::Result<bool> {
+    use nix::libc;
+    // SAFETY: An all-zero siginfo_t is valid storage for waitid to initialize.
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    // SAFETY: info points to writable initialized storage. P_PID restricts this
+    // observation to our own child. WNOWAIT leaves its identity reserved until
+    // capture finishes, while WNOHANG prevents this call from blocking.
+    let result = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            id,
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    };
+    if result == -1 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    // SAFETY: waitid succeeded and initializes si_pid, or leaves it zero when
+    // there is no exit notification because WNOHANG was requested.
+    Ok(unsafe { info.si_pid() } != 0)
+}
+
+#[cfg(not(any(
+    target_os = "android",
+    target_os = "freebsd",
+    target_os = "haiku",
+    target_vendor = "apple",
+    all(target_os = "linux", not(target_env = "uclibc")),
+)))]
+fn observe_exit(child: &mut Child, interval: Duration, reaped: &mut bool) -> anyhow::Result<bool> {
+    *reaped = child.wait_timeout(interval)?.is_some();
+    Ok(*reaped)
 }
 
 fn read_capture(file: &mut cap_std::fs::File) -> anyhow::Result<Vec<u8>> {
@@ -111,7 +221,12 @@ fn read_capture(file: &mut cap_std::fs::File) -> anyhow::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn terminate(child: &mut Child) -> anyhow::Result<()> {
+fn terminate(child: &mut Child, reaped: bool) -> anyhow::Result<()> {
+    // The fallback wait_timeout implementation reaps a completed child. Its
+    // numeric identity can then be reused, so it must never be signalled.
+    if reaped {
+        return Ok(());
+    }
     #[cfg(unix)]
     {
         use nix::{
@@ -131,74 +246,5 @@ fn terminate(child: &mut Child) -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    //! Exercise completed output and cleanup of a stalled child.
-
-    use std::{process::Command, time::Duration};
-
-    use super::output_with_timeout;
-
-    #[test]
-    fn captures_both_streams_and_status() -> anyhow::Result<()> {
-        let output = output_with_timeout(
-            Command::new("sh").args(["-c", "printf out; printf err >&2; exit 7"]),
-            Duration::from_secs(5),
-            "capture",
-        )?;
-        anyhow::ensure!(
-            output.status.code() == Some(7) && output.stdout == b"out" && output.stderr == b"err",
-            "unexpected capture: {output:?}"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn excess_output_is_rejected() -> anyhow::Result<()> {
-        let error = output_with_timeout(
-            Command::new("sh").args(["-c", "head -c 1048577 /dev/zero"]),
-            Duration::from_secs(5),
-            "noisy child",
-        )
-        .expect_err("oversized output must fail");
-        anyhow::ensure!(
-            format!("{error:#}").contains("one MiB"),
-            "wrong output-limit diagnostic: {error:#}"
-        );
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn deadline_kills_and_reaps_the_child() -> anyhow::Result<()> {
-        let temporary = tempfile::tempdir()?;
-        let pid_file = temporary.path().join("pid");
-        let result = output_with_timeout(
-            Command::new("sh")
-                .args([
-                    "-c",
-                    "echo $$ > \"$1\"; echo before-out; echo before-err >&2; exec sleep 30",
-                    "sh",
-                ])
-                .arg(&pid_file),
-            Duration::from_secs(2),
-            "stalled shutdown probe",
-        );
-        let error = result.expect_err("a stalled child must exceed the deadline");
-        anyhow::ensure!(
-            format!("{error:#}").contains("stalled shutdown probe")
-                && format!("{error:#}").contains("deadline")
-                && format!("{error:#}").contains("stdout: before-out")
-                && format!("{error:#}").contains("stderr: before-err"),
-            "wrong timeout diagnostic: {error:#}"
-        );
-        let pid = crate::fixture_fs::read_to_string(&pid_file)?
-            .trim()
-            .parse::<i32>()?;
-        let alive = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None);
-        anyhow::ensure!(
-            alive == Err(nix::errno::Errno::ESRCH),
-            "timed-out child {pid} remained alive: {alive:?}"
-        );
-        Ok(())
-    }
-}
+#[path = "subprocess_tests.rs"]
+mod tests;

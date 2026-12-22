@@ -219,7 +219,12 @@ trimming whitespace.
 
 PostgreSQL diagnostic tests use `test_util::subprocess::output_with_timeout`
 for child probes. It limits captured output to one MiB per stream and kills and
-reaps stalled children, signalling their process group on Unix. The shutdown
+reaps stalled children, signalling their process group on Unix. On Linux with
+glibc and on macOS, the probe observes exit with `waitid` and `WNOWAIT`. It
+retains the child identity through both output reads so a capture failure can
+still terminate descendants in the original group. On platforms using
+`wait_timeout`, a completed child has already been reaped. The probe avoids
+signalling a potentially reused process identifier in that case. The shutdown
 probe allows 300 seconds and shorter probes allow 60 seconds. Direct startup
 records worker preparation errors as terminal failures through the same tracing
 and latency instrumentation as exhausted retries.

@@ -3157,15 +3157,16 @@ confirmed the fix with a cross-process concurrency test or given slot
 contention a typed error, so the harness keeps the retry and fallback linked to
 that issue as defence. Template startup calls the documented
 `pgtestkit::fixtures::shared_cluster_handle_with` singleton first and falls
-back to a retried `TestCluster::new_split` cluster when it reports slot
+back to a retried `TestCluster::new_split_with` cluster when it reports slot
 contention; the fallback registers its process-exit shutdown hook and forgets
 its guard so the cluster lives for the process lifetime.
 
-The implementation is split between
-[`embedded.rs`](../test-util/src/postgres/embedded.rs), which starts clusters
-and prepares fresh databases, and [`mod.rs`](../test-util/src/postgres/mod.rs),
-which exposes the public fixture types and constructors. Database names, URLs,
-the migration-template key and teardown helpers live in
+[`mod.rs`](../test-util/src/postgres/mod.rs) exposes the public fixture types
+and constructors. [`embedded.rs`](../test-util/src/postgres/embedded.rs) starts
+clusters and prepares fresh databases.
+[`shared.rs`](../test-util/src/postgres/shared.rs) initializes the shared
+cluster, selects the cached fallback and registers its exit-time shutdown.
+Database names, URLs, the migration-template key and teardown helpers live in
 [`common.rs`](../test-util/src/postgres/common.rs).
 [`postgres_harness_isolation.rs`](../tests/postgres_harness_isolation.rs)
 checks separate live databases and time-zone handling.

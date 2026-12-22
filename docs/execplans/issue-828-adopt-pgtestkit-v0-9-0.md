@@ -409,7 +409,7 @@ with mode `0775` and require rejection before bootstrap.
 
 - Legacy cache: new `scripts/verify-pgtestkit-cache.sh` (90 lines) validates
   the binary cache and throwaway install tree after `make warm-postgres`,
-  repairs a missing or dangling `share/timezone/UTC` aliases from `UCT`
+  repairs a missing or dangling `share/timezone/UTC` alias from `UCT`
   (including through a symlinked cache root), accepts a resolvable alias, and
   fails with the exact `rm -rf` recovery command for an unrepairable entry or
   tree. The full-suite cold/warm runs on both sides left fresh 0.9.0
@@ -1173,3 +1173,9 @@ permissions. Separated retry observation from policy, added bounded probes and
 covered shell continuations in the workflow contracts. The plan and issue
 assessments on `b824e74` found no remaining substantive implementation defect.
 The formal review and merge remain open.
+
+Revision 9, 2026-12-22. The formal review on `8b94607` identified a gap in
+descendant cleanup on capture errors and false positives and negatives in the
+workflow installation contract. Cover these alongside the existing timeout and
+shell cases. Correct the shared-cluster file map and the second paired
+test-time comparison. Final review and merge remain pending.

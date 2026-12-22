@@ -148,9 +148,9 @@ coverage lanes and `make warm-postgres`.
   open and requests a typed slot-contention error and retry in direct
   constructors. Inspection of `src/bootstrap/prepare/cluster_slot/mod.rs`
   confirmed `claim_slot_with_hooks` holds `.claim-guard` across both the dead
-  slot sweep and `lock_new_slot`. Because the issue is unconfirmed, the retry
-  and cached fallback in `test-util/src/postgres/embedded.rs` are retained and
-  linked to #516 rather than removed.
+  slot sweep and `lock_new_slot`. Because the issue is unconfirmed, the retry in
+  `test-util/src/postgres/retry_policy.rs` and the cached fallback in
+  `test-util/src/postgres/shared.rs` remain linked to #516.
 - The fresh-extraction time-zone behaviour was verified directly rather than
   inferred from release notes: a fresh 0.9.0 extraction of PostgreSQL 19.0.0
   with the matching 0.9.0 `pg_worker` contains regular files
@@ -281,11 +281,12 @@ the template-name integration test
 
 Test counts and wall time are close, but the medians are 10–15% longer on the
 after side in repetitions 1 and 2 (paired at moderate host load), and
-repetition 3 was 2.3× longer during a load spike to 112. Test-time sums
-normalize out some of the scheduling difference: the after sum is 15% higher in
-repetitions 1 and 2 and 2.3× higher in repetition 3. The difference was not
-uniform across workloads: in the focused runs below, the fresh-cluster UTC test
-was slower after (median 6.995 vs 1.880 s), the two-cluster isolation test was
+repetition 3 was 2.3× longer during a load spike to 112. Test-time sums reduce
+the effect of scheduling differences. The sums after adoption were
+approximately 15% higher in repetition 1 and 21% higher in repetition 2. In
+repetition 3 the sum was 2.3 times the baseline. The difference was not uniform
+across workloads: in the focused runs below, the fresh-cluster UTC test was
+slower after (median 6.995 vs 1.880 s), the two-cluster isolation test was
 faster after under lower host load (3.734 vs 9.214 s, baseline load 69.8–76.6
 versus after 53.8–69.0), and template-clone and admin medians were close (2.310
 vs 2.818 s and 2.662 vs 2.386 s). Wireframe BDD binaries, which start a fresh
@@ -702,28 +703,29 @@ beyond comments.
 Measured against `fc597e0` with `git diff --numstat fc597e0`. Counts below
 separate test support, release inputs and imported documentation.
 
-The twelve Rust harness files under `test-util/src/postgres/` added 1,999 lines
-and removed 181. This includes `retry_tests.rs`, `worker_properties.rs` and
-`worker_tests.rs` (+446/-6 together). The remaining nine files account for
-+1,553/-175, including inline unit tests. Separately, `fixture_fs.rs` and
-`fixture_fs_tests.rs` together changed by +258/-194. Infrastructure (`.config`,
-`.github`, `Makefile`, `scripts` and `tests/workflow_contracts`) added 1,396
-lines and removed 288. These totals exclude documentation, the lockfile and the
-integration tests reported separately below.
+The thirteen Rust harness files under `test-util/src/postgres/` added 2,212
+lines and removed 181. This includes `retry_tests.rs`, `subprocess_tests.rs`,
+`worker_properties.rs` and `worker_tests.rs` (+613/-6 together). The remaining
+nine files account for +1,599/-175, including inline unit tests. Separately,
+`fixture_fs.rs` and `fixture_fs_tests.rs` together changed by +258/-194.
+Infrastructure (`.config`, `.github`, `Makefile`, `scripts` and
+`tests/workflow_contracts`) added 1,459 lines and removed 288. These totals
+exclude documentation, the lockfile and the integration tests reported
+separately below.
 
-- The twelve changed Rust files under `test-util/src/postgres/` cover the
+- The thirteen changed Rust files under `test-util/src/postgres/` cover the
   migration key (`common.rs`), lifecycle and retry policy (`embedded.rs`,
   `shared.rs`, `retry_policy.rs`, `retry_telemetry.rs`, `retry_tests.rs`),
-  module wiring (`mod.rs`), probe deadlines (`subprocess.rs`), worker validation
-  (`worker.rs`), publication and explicit configuration (`worker_install.rs`)
-  and worker tests (`worker_tests.rs`, `worker_properties.rs`). The 12-line
-  release manifest pins digests. The root cache rejects unexpected existing
-  directory modes without widening access. Primary and fallback starts use the
-  same captured worker verifier. The PostgreSQL feature adds optional `sha2`.
-  The filesystem helpers in `fixture_fs.rs` now follow symlinks for metadata
-  and reads, and their tests moved to `fixture_fs_tests.rs`. The
-  `ensure_worker_env` call, `with_worker_guard` wrapper and hidden
-  `hash_directory` import are gone.
+  module wiring (`mod.rs`), probe deadlines (`subprocess.rs`,
+  `subprocess_tests.rs`), worker validation (`worker.rs`), publication and
+  explicit configuration (`worker_install.rs`) and worker tests
+  (`worker_tests.rs`, `worker_properties.rs`). The 12-line release manifest
+  pins digests. The root cache rejects unexpected existing directory modes
+  without widening access. Primary and fallback starts use the same captured
+  worker verifier. The PostgreSQL feature adds optional `sha2`. The filesystem
+  helpers in `fixture_fs.rs` now follow symlinks for metadata and reads, and
+  their tests moved to `fixture_fs_tests.rs`. The `ensure_worker_env` call,
+  `with_worker_guard` wrapper and hidden `hash_directory` import are gone.
 - `Cargo.lock` removed 153 lines and added 14, and its package count fell from
   600 to 586 (net 14 fewer): the retired `pg-embed-setup-unpriv` 0.7.0, the
   duplicate `ortho_config` 0.9.0 and `ortho_config_macros` 0.9.0, the `dirs`
@@ -750,8 +752,8 @@ integration tests reported separately below.
   `test_pgtestkit_warm_cache.py` (301 new lines, warm-up/cache/worker
   assertions) and `pgtestkit_make_support.py` (233 new lines, shared probes and
   fake-host builders). The formal review added `workflow_install_commands.py`
-  (133 new lines) for shell-command tokenization, with regressions in
-  `test_workflow_install_commands.py` (74 lines) and setup checks in
+  (136 new lines) for shell-command tokenization, with regressions in
+  `test_workflow_install_commands.py` (134 lines) and setup checks in
   `test_pgtestkit_tool_validation.py` (136 lines). The checksum repair added
   `test_pgtestkit_release_checksums.py` (79 new lines) and expanded the
   warm-cache and support fixtures with pinned release manifests, matching and

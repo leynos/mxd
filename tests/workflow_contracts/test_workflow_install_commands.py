@@ -72,3 +72,63 @@ def test_body_terminator_releases_the_next_command(opening: str, body: str) -> N
     """Escaped backslashes and quoted delimiters preserve physical line breaks."""
     run = f"cat <<{opening}\n{body}\ncargo binstall pgtestkit@0.9.0\n"
     assert pgtestkit_installs(run) == [("0.9.0", True)], f"missed install in {run!r}"
+
+
+@pytest.mark.parametrize("argument", ['"#"', "'#'", r"\#", "prefix#suffix"])
+def test_hash_arguments_do_not_hide_an_extra_install(argument: str) -> None:
+    """Only an unquoted hash beginning a word starts a comment."""
+    run = (
+        "cargo binstall pgtestkit@0.9.0\n"
+        f"echo {argument}; cargo install pgtestkit@0.9.1"
+    )
+    assert pgtestkit_installs(run) == [("0.9.0", True), ("0.9.1", False)], (
+        f"hash argument hid the prohibited additional install in {run!r}"
+    )
+
+
+@pytest.mark.parametrize("argument", ['";"', "'&&'", r"\;", '"\n"'])
+def test_quoted_operators_do_not_create_an_install(argument: str) -> None:
+    """Printed operators remain words until a real separator is reached."""
+    printed = f"echo {argument} cargo binstall pgtestkit@0.9.0"
+    assert pgtestkit_installs(printed) == [], (
+        f"printed command text counted as an installation in {printed!r}"
+    )
+    run = printed + "; cargo binstall pgtestkit@0.9.1"
+    assert pgtestkit_installs(run) == [("0.9.1", True)], (
+        f"real separator did not release the executable installation in {run!r}"
+    )
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        'echo "pgtestkit@0.9.0"',
+        "printf '%s' pgtestkit@0.9.0",
+        "cargo check pgtestkit@0.9.0",
+        "cargo +stable check pgtestkit@0.9.0",
+    ],
+)
+def test_non_install_packages_do_not_count_toward_installations(prefix: str) -> None:
+    """Only cargo install and binstall contribute to the exactly-once check."""
+    run = prefix + "\ncargo binstall pgtestkit@0.9.0"
+    assert pgtestkit_installs(run) == [("0.9.0", True)], (
+        f"non-install package argument counted as an installation in {run!r}"
+    )
+
+
+@pytest.mark.parametrize(
+    "run, expected",
+    [
+        ('"ca"rgo binstall pgtestkit@"0.9.0"', [("0.9.0", True)]),
+        ("cargo +stable install 'pgtestkit@0.9.0'", [("0.9.0", False)]),
+        ("car\\\ngo binstall pgtestkit@0.9.0", [("0.9.0", True)]),
+        ('# ignored "; cargo install pgtestkit@0.9.1\n\n', []),
+    ],
+)
+def test_shell_words_are_decoded_after_comment_and_operator_classification(
+    run: str, expected: list[tuple[str, bool]]
+) -> None:
+    """Preserve quoted and continued executable words without parsing comments."""
+    assert pgtestkit_installs(run) == expected, (
+        f"unexpected executable installations in {run!r}"
+    )

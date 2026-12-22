@@ -14,6 +14,11 @@ from itertools import groupby
 
 _PACKAGE = re.compile(r"pgtestkit@(.+)")
 _SEPARATOR_CHARS = frozenset(";&|<>()\n")
+_SHELL_TOKEN = re.compile(
+    r"(?P<comment>\#[^\n]*)"
+    r"|(?P<separator>[;&|<>()\n]+)"
+    r"|(?P<word>(?:[^\s;&|<>()'\"\\]|'[^']*'|\"(?:\\[\s\S]|[^\"\\])*\"|\\[\s\S])+)"
+)
 
 
 def _delimiter(tokens: Iterator[str]) -> tuple[str, bool, bool]:
@@ -74,30 +79,17 @@ def _without_heredoc_bodies(run: str) -> str:
 
 
 def _shell_tokens(run: str) -> Iterator[str]:
-    """Yield tokens from a shell run body, with newlines as separators."""
-    lexer = shlex.shlex(
-        _without_heredoc_bodies(run).replace("\\\n", " "),
-        posix=True,
-        punctuation_chars=";&|<>()\n",
-    )
-    lexer.whitespace = " \t\r"
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    yield from lexer
-
-
-def _uncommented(tokens: Iterator[str]) -> Iterator[str]:
-    """Drop shell comment text while keeping newline separators."""
-    in_comment = False
-    for token in tokens:
-        if in_comment:
-            in_comment = "\n" not in token
-            if not in_comment:
-                yield token
-        elif token.startswith("#"):
-            in_comment = True
-        else:
-            yield token
+    """Keep raw quotes until operators and comments have been classified."""
+    source = _without_heredoc_bodies(run).replace("\\\n", "")
+    end = 0
+    for token in _SHELL_TOKEN.finditer(source):
+        if source[end : token.start()].strip():
+            raise ValueError("unsupported or unterminated shell token")
+        end = token.end()
+        if token.lastgroup != "comment":
+            yield token.group()
+    if source[end:].strip():
+        raise ValueError("unsupported or unterminated shell token")
 
 
 def _is_separator(token: str) -> bool:
@@ -107,27 +99,38 @@ def _is_separator(token: str) -> bool:
 
 def _shell_commands(run: str) -> list[list[str]]:
     """Split a shell run body into executable token lists."""
-    groups = groupby(_uncommented(_shell_tokens(run)), _is_separator)
-    return [list(group) for separator, group in groups if not separator]
+    groups = groupby(_shell_tokens(run), _is_separator)
+    return [
+        [shlex.split(token, comments=False)[0] for token in group]
+        for separator, group in groups
+        if not separator
+    ]
 
 
-def _uses_cargo_binstall(command: list[str]) -> bool:
-    """Report whether the executable command is `cargo binstall`."""
+def _cargo_install_kind(command: list[str]) -> str | None:
+    """Return the install subcommand only for an executable Cargo install."""
     if command[:1] != ["cargo"]:
-        return False
+        return None
     rest = command[1:]
     if rest and rest[0].startswith("+"):
         rest = rest[1:]
-    return rest[:1] == ["binstall"]
+    return rest[0] if rest[:1] in (["install"], ["binstall"]) else None
+
+
+def _installed_packages(command: list[str]) -> Iterator[tuple[str, bool]]:
+    """Extract version arguments from an actual Cargo installation."""
+    kind = _cargo_install_kind(command)
+    if kind is None:
+        return
+    for token in command:
+        if match := _PACKAGE.fullmatch(token):
+            yield match.group(1), kind == "binstall"
 
 
 def pgtestkit_installs(run: str) -> list[tuple[str, bool]]:
     """Return `(version, uses_binstall)` for executable `pgtestkit` installs."""
-    installs: list[tuple[str, bool]] = []
-    for command in _shell_commands(run):
-        uses_binstall = _uses_cargo_binstall(command)
-        for token in command:
-            match = _PACKAGE.fullmatch(token)
-            if match:
-                installs.append((match.group(1), uses_binstall))
-    return installs
+    return [
+        item
+        for command in _shell_commands(run)
+        for item in _installed_packages(command)
+    ]
