@@ -4,7 +4,7 @@ This ExecPlan is a living document. The sections `Constraints`, `Tolerances`,
 `Risks`, `Progress`, `Surprises & Discoveries`, `Decision Log`, and
 `Outcomes & Retrospective` must be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: IN REVIEW — merge pending
 
 No `PLANS.md` was found in the repository root.
 
@@ -370,7 +370,15 @@ with mode `0775` and require rejection before bootstrap.
   matching/mismatched worker, setup-digest, manifest and lifecycle entry-point
   tests, keep worker file access capability-scoped through `fixture_fs`
   helpers, and update repository documentation.
-- [ ] Run full gates, CodeRabbit review, draft PR and merge.
+- [x] Open draft [PR #831](https://github.com/leynos/mxd/pull/831) and mark
+  it ready for review after validation.
+- [x] (2026-12-22) Run full local gates on `b824e74`. All passed, including
+  334 workflow contracts, 548 PostgreSQL tests and 53 harness tests. The
+  [hosted run](https://github.com/leynos/mxd/actions/runs/50977294835) passed
+  all three required checks. Python CodeQL analyses `2459775607` (head) and
+  `2458887439` (base) used matching configuration and reported no errors.
+- [ ] Reconcile the final CodeRabbit review and verify the published head.
+- [ ] Squash-merge #831 and verify the landing and main coverage run.
 
 ## Outcomes & Retrospective
 
@@ -1153,3 +1161,15 @@ added unit, integration and contract tests for matching/mismatched, explicit,
 sibling and setup-digest cases plus a help-line contract test, routed worker
 file access through capability-scoped `fixture_fs` helpers, and updated the
 repository documentation.
+
+Revision 8, 2026-12-22. The maintainer approved verification before the
+upstream shared handoff on 21 December. The harness keeps the verified
+versioned worker through shutdown without replacing an installation in use.
+Direct attempts and fallback starts recheck the captured selection. The
+upstream shared retry loop stays intact. Concurrent replacement remains
+unsupported. Rebased onto `fc597e0` after #832, retained the worker preflight
+and rejected private existing root cache directories without widening their
+permissions. Separated retry observation from policy, added bounded probes and
+covered shell continuations in the workflow contracts. The plan and issue
+assessments on `b824e74` found no remaining substantive implementation defect.
+The formal review and merge remain open.
