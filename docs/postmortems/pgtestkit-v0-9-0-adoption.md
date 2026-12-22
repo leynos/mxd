@@ -702,12 +702,12 @@ beyond comments.
 Measured against `3657c9d` with `git diff --numstat 3657c9d`. Counts below
 separate test support, release inputs and imported documentation.
 
-The eleven Rust harness files under `test-util/src/postgres/` added 1,668 lines
+The eleven Rust harness files under `test-util/src/postgres/` added 1,715 lines
 and removed 95. This includes `retry_tests.rs`, `worker_properties.rs` and
 `worker_tests.rs` (+413/-6 together). The remaining eight files account for
-+1,255/-89, including inline unit tests. Separately, `fixture_fs.rs` and
++1,302/-89, including inline unit tests. Separately, `fixture_fs.rs` and
 `fixture_fs_tests.rs` together changed by +258/-194. Infrastructure (`.config`,
-`.github`, `Makefile`, `scripts` and `tests/workflow_contracts`) added 1,352
+`.github`, `Makefile`, `scripts` and `tests/workflow_contracts`) added 1,371
 lines and removed 288. These totals exclude documentation, the lockfile and the
 integration tests reported separately below.
 
@@ -745,11 +745,11 @@ integration tests reported separately below.
   legacy cache repair/failure cases. To keep every source file under 400 lines,
   the local contracts are split across `test_postgres_make_targets.py`
   (+28/-212, recipe and tool-check help assertions),
-  `test_pgtestkit_warm_cache.py` (302 new lines, warm-up/cache/worker
+  `test_pgtestkit_warm_cache.py` (301 new lines, warm-up/cache/worker
   assertions) and `pgtestkit_make_support.py` (233 new lines, shared probes and
   fake-host builders). The formal review added `workflow_install_commands.py`
   (118 new lines) for shell-command tokenization, with regressions in
-  `test_workflow_install_commands.py` (44 lines) and setup checks in
+  `test_workflow_install_commands.py` (64 lines) and setup checks in
   `test_pgtestkit_tool_validation.py` (136 lines). The checksum repair added
   `test_pgtestkit_release_checksums.py` (79 new lines) and expanded the
   warm-cache and support fixtures with pinned release manifests, matching and

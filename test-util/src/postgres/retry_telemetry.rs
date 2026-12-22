@@ -4,6 +4,12 @@ use std::time::{Duration, Instant};
 
 use super::SLOT_CONTENTION_ATTEMPTS;
 
+/// Account for initial direct provisioning failures before retry timing starts.
+pub(super) fn direct_provision<T, E>(provision: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
+    let started = Instant::now();
+    provision().inspect_err(|_| record_failure(started, 0, false))
+}
+
 /// Keep completion telemetry outside retry decisions.
 pub(super) fn record_success(started: Instant, attempt: u32) {
     metrics::histogram!("mxd_test_postgres_bootstrap_seconds")
@@ -132,6 +138,29 @@ mod tests {
                 Histogram::noop()
             }
         }
+    }
+
+    #[rstest]
+    #[case(Ok(()), 0)]
+    #[case(Err("invalid worker"), 1)]
+    fn only_failed_provisioning_records_a_terminal_sample(
+        #[case] outcome: Result<(), &str>,
+        #[case] samples: u64,
+    ) {
+        let recorder = BootstrapRecorder::default();
+        let result =
+            metrics::with_local_recorder(&recorder, || super::direct_provision(|| outcome));
+        assert_eq!(result, outcome, "provisioning must preserve its result");
+        assert_eq!(
+            recorder.durations.0.load(Ordering::Relaxed),
+            samples,
+            "wrong initial sample count"
+        );
+        assert_eq!(
+            recorder.exhausted.load(Ordering::Relaxed),
+            0,
+            "provisioning cannot exhaust retries"
+        );
     }
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]

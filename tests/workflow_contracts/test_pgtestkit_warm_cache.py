@@ -38,10 +38,9 @@ def test_warm_postgres_succeeds_when_the_cache_is_filled(tmp_path: Path) -> None
     host = make_host(tmp_path)
     result = warm_up(tmp_path, host)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert host.seen.read_text("utf-8").split() == [
-        f"{tmp_path}/warm/install",
-        f"{tmp_path}/warm/data",
-    ]
+    actual = host.seen.read_text("utf-8").split()
+    expected = [f"{tmp_path}/warm/install", f"{tmp_path}/warm/data"]
+    assert actual == expected, f"expected warm-up directories {expected}, got {actual}"
 
 
 def test_warm_postgres_repairs_legacy_utc_aliases(tmp_path: Path) -> None:

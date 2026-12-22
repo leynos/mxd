@@ -1,6 +1,8 @@
 """Guard executable-install detection around comments and here-documents."""
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from workflow_install_commands import pgtestkit_installs
 
@@ -19,6 +21,7 @@ def test_install_after_a_comment_remains_executable(gap: str) -> None:
     [
         "cat <<'EOF'\ncargo binstall pgtestkit@0.9.0\nEOF\n",
         'cat <<"EOF"\ncargo binstall pgtestkit@0.9.0\nEOF\n',
+        "cat <<'E F'\nE\\\nF\ncargo binstall pgtestkit@0.9.0\nE F\n",
         "cat <<EOF\ncargo binstall pgtestkit@0.9.0\nEOF\n",
         "cat <<-EOF\n\tcargo binstall pgtestkit@0.9.0\n\tEOF\n",
         "cat <<A <<'B'\ncargo binstall pgtestkit@0.9.0\nA\n"
@@ -41,4 +44,21 @@ def test_quoted_here_document_operator_does_not_hide_the_next_install() -> None:
     run = 'echo "<<EOF"\ncargo binstall pgtestkit@0.9.0\n'
     assert pgtestkit_installs(run) == [("0.9.0", True)], (
         "quoted output must not hide a later executable install"
+    )
+
+
+@given(
+    version=st.from_regex(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", fullmatch=True),
+    delimiter=st.text(alphabet="ABCDEF_", min_size=1, max_size=12),
+    newlines=st.integers(min_value=1, max_value=8),
+)
+def test_only_executable_install_survives(
+    version: str, delimiter: str, newlines: int
+) -> None:
+    """Vary the release, delimiter and comment gap around a real install."""
+    install = f"cargo binstall pgtestkit@{version}"
+    prefix = f"cat <<'{delimiter}'\n{install}\n{delimiter}\n# {install}"
+    run = prefix + "\n" * newlines + install
+    assert pgtestkit_installs(run) == [(version, True)], (
+        f"expected exactly one executable install in {run!r}"
     )

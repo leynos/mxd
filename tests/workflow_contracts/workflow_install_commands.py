@@ -61,7 +61,7 @@ def _without_heredoc_bodies(run: str) -> str:
 def _shell_tokens(run: str) -> Iterator[str]:
     """Yield tokens from a shell run body, with newlines as separators."""
     lexer = shlex.shlex(
-        _without_heredoc_bodies(run.replace("\\\n", " ")),
+        _without_heredoc_bodies(run).replace("\\\n", " "),
         posix=True,
         punctuation_chars=";&|<>()\n",
     )

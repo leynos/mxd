@@ -242,6 +242,11 @@ acceptance criteria remain in force.
 
 ## Progress
 
+- [x] (2026-12-22) Record initial direct provisioning failures outside the
+  retry loop. Retain both diagnostic streams on probe timeout and skip quoted
+  here-document input before joining continued commands. Exercise generated
+  release, delimiter and comment combinations.
+
 - [x] (2026-12-21) Formal review found that preparation errors could bypass
   the existing terminal measurement. Preserve that measurement and exercise the
   retry policy through a local recorder. Check the setup digest before

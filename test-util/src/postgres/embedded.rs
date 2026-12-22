@@ -161,7 +161,7 @@ where
 pub(super) fn start_cluster_retrying_slot_contention()
 -> Result<(ClusterHandle, ClusterGuard), EmbeddedPgError> {
     retry_slot_contention(
-        provision_worker()?,
+        telemetry::direct_provision(provision_worker)?,
         |config| std::future::ready(TestCluster::new_split_with(config)),
         |delay| {
             std::thread::sleep(delay);
@@ -349,7 +349,7 @@ where
     F: FnOnce(&DatabaseUrl) -> Result<(), Box<dyn StdError + Send + Sync>> + Send + 'static,
 {
     let (handle, guard) = start_cluster_async_retrying_slot_contention(
-        provision_worker()?,
+        telemetry::direct_provision(provision_worker)?,
         TestCluster::start_async_split_with,
         tokio::time::sleep,
     )

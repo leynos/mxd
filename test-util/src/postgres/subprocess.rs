@@ -63,8 +63,20 @@ fn capture(command: &mut Command, timeout: Duration) -> anyhow::Result<Output> {
         }),
         Err(error) => {
             terminate(&mut child)?;
-            Err(error)
+            Err(error.context(format!(
+                "stdout: {}\nstderr: {}",
+                diagnostic(&mut stdout),
+                diagnostic(&mut stderr),
+            )))
         }
+    }
+}
+
+/// Keep the original timeout visible even when reading a stream fails.
+fn diagnostic(file: &mut cap_std::fs::File) -> String {
+    match read_capture(file) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(error) => format!("<capture unavailable: {error}>"),
     }
 }
 
@@ -162,7 +174,11 @@ mod tests {
         let pid_file = temporary.path().join("pid");
         let result = output_with_timeout(
             Command::new("sh")
-                .args(["-c", "echo $$ > \"$1\"; exec sleep 30", "sh"])
+                .args([
+                    "-c",
+                    "echo $$ > \"$1\"; echo before-out; echo before-err >&2; exec sleep 30",
+                    "sh",
+                ])
                 .arg(&pid_file),
             Duration::from_secs(2),
             "stalled shutdown probe",
@@ -170,7 +186,9 @@ mod tests {
         let error = result.expect_err("a stalled child must exceed the deadline");
         anyhow::ensure!(
             format!("{error:#}").contains("stalled shutdown probe")
-                && format!("{error:#}").contains("deadline"),
+                && format!("{error:#}").contains("deadline")
+                && format!("{error:#}").contains("stdout: before-out")
+                && format!("{error:#}").contains("stderr: before-err"),
             "wrong timeout diagnostic: {error:#}"
         );
         let pid = crate::fixture_fs::read_to_string(&pid_file)?
