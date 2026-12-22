@@ -276,12 +276,14 @@ increasing in 25 ms steps. The `is_slot_contention` check searches the full
 error chain for both `slot lock` and `is already held`. Template startup uses
 `pgtestkit::fixtures::shared_cluster_handle_with` first; if it reports
 contention, `shared.rs` starts a separate shared cluster through the retry
-path, caches the fallback result, and registers its shutdown hook. `pgtestkit`
-0.9.0 removed `ensure_worker_env` and `ClusterGuard::with_worker_guard`; no
-replacement is needed because every lifecycle now launches `pg_worker` and
-passes the prepared environment in the worker request. The fallback therefore
-registers `ClusterHandle::register_shutdown_on_exit` and forgets the guard
-directly.
+path, caches the fallback result, and registers its shutdown hook. Each
+fallback attempt calls the same verifier used for primary handoff. This retains
+the selected worker and shutdown settings without rediscovering either from the
+process environment. `pgtestkit` 0.9.0 removed `ensure_worker_env` and
+`ClusterGuard::with_worker_guard`; no replacement is needed because every
+lifecycle now launches `pg_worker` and passes the prepared environment in the
+worker request. The fallback therefore registers
+`ClusterHandle::register_shutdown_on_exit` and forgets the guard directly.
 
 Structured tracing records numeric `attempt`, `max_attempts`, and
 `delay_seconds` fields with bounded `error_category`, `outcome`, `source`, and

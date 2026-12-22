@@ -1,7 +1,7 @@
 //! Shared cluster initialization with a fallback for upstream slot races.
 //!
-//! The caller in `embedded.rs` verifies the configuration via `worker_install.rs`
-//! before handing it to pgtestkit. The fallback uses direct retry telemetry
+//! The caller in `embedded.rs` supplies one verifier from `worker_install.rs`
+//! for primary and fallback starts. The fallback uses direct retry telemetry
 //! from `retry_telemetry.rs`. Both handles serve the template keyed by `common.rs`.
 
 use std::{cell::Cell, error::Error, sync::OnceLock};
@@ -12,7 +12,8 @@ use super::embedded::{
     EmbeddedPgError,
     describe_error_chain,
     is_slot_contention,
-    start_cluster_retrying_slot_contention,
+    start_with_verifier,
+    telemetry,
 };
 
 static FALLBACK_CLUSTER: OnceLock<Result<ClusterHandle, String>> = OnceLock::new();
@@ -22,12 +23,13 @@ static FALLBACK_CLUSTER: OnceLock<Result<ClusterHandle, String>> = OnceLock::new
 /// For example, repeated calls return the same initialized handle.
 #[tracing::instrument(skip_all, fields(operation = "shared_cluster_initialize"))]
 pub(super) fn initialize_shared_cluster(
-    config: TestBootstrapConfig,
+    verify: impl Fn() -> Result<TestBootstrapConfig, EmbeddedPgError>,
 ) -> Result<&'static ClusterHandle, EmbeddedPgError> {
+    let config = verify()?;
     initialize_or_select_shared_cluster(
         &FALLBACK_CLUSTER,
         || shared_cluster_handle_with(config),
-        initialize_fallback_cluster,
+        || initialize_fallback_cluster(verify),
     )
 }
 
@@ -41,11 +43,7 @@ fn initialize_or_select_shared_cluster<'a, T, E: Error>(
 ) -> Result<&'a T, EmbeddedPgError> {
     match primary() {
         Ok(handle) => {
-            tracing::debug!(
-                source = "primary",
-                outcome = "success",
-                "shared cluster selected"
-            );
+            telemetry::record_primary();
             Ok(handle)
         }
         Err(error) if is_slot_contention(&error) => initialize_fallback(fallback, initialize),
@@ -62,26 +60,13 @@ fn initialize_fallback<T>(
     fallback: &OnceLock<Result<T, String>>,
     initialize: impl FnOnce() -> Result<T, EmbeddedPgError>,
 ) -> Result<&T, EmbeddedPgError> {
-    metrics::counter!("mxd_test_postgres_fallback_selected_total").increment(1);
+    telemetry::record_selection();
     let initialized = Cell::new(false);
     let cached = fallback.get_or_init(|| {
         initialized.set(true);
         initialize().map_err(|failure| failure.to_string())
     });
-    let outcome = if cached.is_ok() { "success" } else { "failure" };
-    let cache_state = if initialized.get() {
-        "initialized"
-    } else {
-        "reused"
-    };
-    metrics::counter!("mxd_test_postgres_fallback_cache_total", "outcome" => outcome, "state" => cache_state).increment(1);
-    tracing::warn!(
-        source = "fallback",
-        error_category = "slot_contention",
-        cache_state,
-        outcome,
-        "shared cluster fallback selected"
-    );
+    telemetry::record_fallback(cached.is_ok(), initialized.get());
     cached
         .as_ref()
         .map_err(|message| EmbeddedPgError::BootstrapFailed(message.clone()))
@@ -95,8 +80,10 @@ fn initialize_fallback<T>(
 /// with the prepared environment in its request, so the guard only has to be
 /// forgotten after the exit hook is armed, as the upstream shared singleton
 /// does.
-fn initialize_fallback_cluster() -> Result<ClusterHandle, EmbeddedPgError> {
-    let (handle, guard) = start_cluster_retrying_slot_contention()?;
+fn initialize_fallback_cluster(
+    verify: impl Fn() -> Result<TestBootstrapConfig, EmbeddedPgError>,
+) -> Result<ClusterHandle, EmbeddedPgError> {
+    let (handle, guard) = start_with_verifier(verify)?;
     handle.register_shutdown_on_exit().map_err(|error| {
         EmbeddedPgError::BootstrapFailed(format!(
             "registering shared PostgreSQL shutdown: {}",
@@ -158,7 +145,7 @@ mod tests {
     /// Start a real cluster for the template fallback regression.
     fn start_real_cluster()
     -> Result<(pgtestkit::ClusterHandle, pgtestkit::ClusterGuard), NestedError> {
-        super::start_cluster_retrying_slot_contention()
+        crate::postgres::embedded::start_cluster_retrying_slot_contention()
             .map_err(|error| NestedError::new(&error.to_string()))
     }
 
@@ -186,13 +173,32 @@ mod tests {
         assert_eq!(initializes.get(), 1);
     }
 
+    /// An injected rejection must win over the valid ambient worker.
+    #[test]
+    fn fallback_obeys_the_injected_worker_verifier() -> anyhow::Result<()> {
+        let ambient = crate::postgres::embedded::provision_worker()?;
+        ambient()?;
+        let reject = || {
+            Err(EmbeddedPgError::BootstrapFailed(
+                "injected rejection".into(),
+            ))
+        };
+        let result = super::initialize_fallback_cluster(reject);
+        anyhow::ensure!(
+            matches!(result, Err(EmbeddedPgError::BootstrapFailed(message)) if message == "injected rejection"),
+            "fallback ignored the supplied verifier or changed its rejection"
+        );
+        Ok(())
+    }
+
     /// Confirm the fallback serves connections until the child exits, then stops.
     #[test]
     fn fallback_shutdown_runs_at_process_exit() -> anyhow::Result<()> {
         use std::net::{Ipv4Addr, TcpStream};
         const CHILD: &str = "MXD_FALLBACK_PORT_FILE";
         if let Some(file) = std::env::var_os(CHILD) {
-            let handle = super::initialize_fallback_cluster()?;
+            let verify = crate::postgres::embedded::provision_worker()?;
+            let handle = super::initialize_fallback_cluster(verify)?;
             let port = handle.connection().port();
             let _connection = TcpStream::connect((Ipv4Addr::LOCALHOST, port))?;
             crate::fixture_fs::write_file(

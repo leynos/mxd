@@ -117,7 +117,7 @@ pub(super) fn test_config() -> TestBootstrapConfig {
 }
 
 #[path = "retry_telemetry.rs"]
-mod telemetry;
+pub(super) mod telemetry;
 
 /// Retry a whole bootstrap after a lost slot race, using the caller's wait.
 /// For example, one lost slot followed by success starts twice and waits once.
@@ -166,8 +166,15 @@ where
 /// For example, a lost slot is retried before a handle and guard are returned.
 pub(super) fn start_cluster_retrying_slot_contention()
 -> Result<(ClusterHandle, ClusterGuard), EmbeddedPgError> {
+    start_with_verifier(telemetry::direct_provision(provision_worker)?)
+}
+
+/// Start with the caller's captured worker selection, rechecking each attempt.
+pub(super) fn start_with_verifier(
+    verify: impl Fn() -> Result<TestBootstrapConfig, EmbeddedPgError>,
+) -> Result<(ClusterHandle, ClusterGuard), EmbeddedPgError> {
     retry_slot_contention(
-        telemetry::direct_provision(provision_worker)?,
+        verify,
         |config| std::future::ready(TestCluster::new_split_with(config)),
         |delay| {
             std::thread::sleep(delay);
@@ -252,7 +259,7 @@ where
     F: FnOnce(&DatabaseUrl) -> Result<(), Box<dyn StdError + Send + Sync>>,
 {
     let verify = provision_worker()?;
-    let handle = super::shared::initialize_shared_cluster(verify()?)?;
+    let handle = super::shared::initialize_shared_cluster(verify)?;
     let connection = handle.connection();
     let admin_url = parse_url(&connection.database_url("postgres"))?;
     let db_name =

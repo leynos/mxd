@@ -242,6 +242,11 @@ acceptance criteria remain in force.
 
 ## Progress
 
+- [x] (2026-12-22) Pass one captured verifier through the primary shared
+  handoff and any slot-contention fallback. Check that a verifier rejection
+  takes precedence over a valid ambient worker. Keep the upstream singleton,
+  fallback cache, bounded direct retries and shutdown hook intact.
+
 - [x] (2026-12-22) Reject private existing cache directories without widening
   access. Pass captured lifecycle inputs into provisioning and resolve the
   cache base once before publishing or verifying the worker.

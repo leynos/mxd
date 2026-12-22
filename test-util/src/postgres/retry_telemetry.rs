@@ -56,6 +56,34 @@ pub(super) fn record_failure(started: Instant, attempt: u32, contention: bool) {
     );
 }
 
+/// Record successful selection of the upstream shared cluster.
+pub(in crate::postgres) fn record_primary() {
+    tracing::debug!(
+        source = "primary",
+        outcome = "success",
+        "shared cluster selected"
+    );
+}
+
+/// Count selections before waiting for a potentially slow initializer.
+pub(in crate::postgres) fn record_selection() {
+    metrics::counter!("mxd_test_postgres_fallback_selected_total").increment(1);
+}
+
+/// Distinguish a cached result from a new fallback initialization.
+pub(in crate::postgres) fn record_fallback(success: bool, initialized: bool) {
+    let outcome = if success { "success" } else { "failure" };
+    let cache_state = if initialized { "initialized" } else { "reused" };
+    metrics::counter!("mxd_test_postgres_fallback_cache_total", "outcome" => outcome, "state" => cache_state).increment(1);
+    tracing::warn!(
+        source = "fallback",
+        error_category = "slot_contention",
+        cache_state,
+        outcome,
+        "shared cluster fallback selected"
+    );
+}
+
 #[cfg(test)]
 mod tests {
     //! Exercise retry measurements through the policy with a thread-local recorder.
