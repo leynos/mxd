@@ -119,14 +119,13 @@ def is_external_call(calls: str) -> bool:
 # developers' guide, "Embedded PostgreSQL in tests"); resize them from three
 # green runs of that shape.
 #
-# `build-test` is the exception to sizing on observed duration, because its two
-# UI gates are bounded by configuration rather than by how fast the host is:
-# `rstest-bdd-ui` sets `global-timeout = 30m`, and
-# `test-rstest-bdd-ui-timeouts` runs three end-to-end builds under successive
-# 900-second timeouts. A warm leg finishes both in about two minutes, but a
-# ceiling sized on that would cancel exactly the cold run the raised budgets
-# exist to allow, and a cancelled leg fails `build-test-result`. It is
-# therefore the pre-gate cold ceiling (24 min) plus both gates' own limits.
+# `build-test` is the exception to sizing on observed duration, because its UI
+# gate is bounded by configuration rather than by how fast the host is:
+# `rstest-bdd-ui` sets `global-timeout = 30m`. A warm leg finishes it quickly,
+# but a ceiling sized on that would cancel exactly the cold run the raised
+# budget exists to allow, and a cancelled leg fails `build-test-result`. It is
+# the pre-gate cold ceiling (24 min) plus the gate's own limit, with extra
+# headroom left from a second UI step that has since been removed.
 PINNED_CEILINGS: typ.Final[cabc.Mapping[tuple[str, str], int]] = {
     ("audit.yml", "audit"): 20,
     ("build-and-package.yml", "build"): 45,
