@@ -1,4 +1,4 @@
-.PHONY: help all clean build release fetch test test-doc test-postgres test-sqlite test-wireframe-only test-verification test-fuzz-harness test-rstest-bdd-ui test-rstest-bdd-ui-timeouts validator-sqlite-server validator-postgres-server test-validator-sqlite test-validator-postgres lint lint-postgres lint-sqlite lint-wireframe-only typecheck typecheck-postgres typecheck-sqlite typecheck-wireframe-only fmt check-fmt markdownlint nixie audit rust-audit corpus sqlite postgres sqlite-release postgres-release tlc tlc-handshake spelling test-codescene-boundary test-spelling-gate test-workflow-contracts check-locked test-dependabot-policy test-concurrency test-members check-loom test-loom test-loom-runner warm-postgres prepare-nested-builds prepare-rstest-bdd-ui interrogate install-kani kani
+.PHONY: help all clean build release fetch test test-doc test-postgres test-sqlite test-wireframe-only test-verification test-fuzz-harness test-rstest-bdd-ui validator-sqlite-server validator-postgres-server test-validator-sqlite test-validator-postgres lint lint-postgres lint-sqlite lint-wireframe-only typecheck typecheck-postgres typecheck-sqlite typecheck-wireframe-only fmt check-fmt markdownlint nixie audit rust-audit corpus sqlite postgres sqlite-release postgres-release tlc tlc-handshake spelling test-codescene-boundary test-spelling-gate test-workflow-contracts check-locked test-dependabot-policy test-concurrency test-members check-loom test-loom test-loom-runner warm-postgres prepare-nested-builds prepare-rstest-bdd-ui interrogate install-kani kani
 
 export PATH := $(HOME)/.cargo/bin:$(HOME)/.local/bin:$(HOME)/.bun/bin:$(PATH)
 
@@ -145,17 +145,10 @@ check-locked: ## Refuse a lockfile the manifest does not admit
 test-workflow-contracts: ## Assert the CI workflows place and gate what they claim
 	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) format --isolated --target-version py313 --check $(WORKFLOW_CONTRACT_SRCS)
 	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) check --isolated --target-version py313 $(WORKFLOW_CONTRACT_SRCS)
-	# The `test_rstest_bdd_ui_timeout_*` modules drive a real nextest over
-	# generated fixtures and take minutes, so they belong to
-	# `test-rstest-bdd-ui-timeouts` rather than here. Without the exclusion this
-	# target would run them on any machine that happens to have nextest
-	# installed, which is neither fast nor Rust-free. The ruff checks above
-	# still lint them, because they are cheap.
 	@PYTHONPATH=tests/workflow_contracts $(UV_ENV) $(UV) run --no-project \
 		--python 3.14 --with pytest==9.0.2 --with pyyaml==$(PYYAML_VERSION) \
 		--with hypothesis==6.168.5 \
 		python -m pytest tests/workflow_contracts -c /dev/null --rootdir=. \
-		--ignore-glob='tests/workflow_contracts/test_rstest_bdd_ui_timeout_*.py' \
 		-p no:cacheprovider
 
 typecheck: typecheck-postgres typecheck-sqlite typecheck-wireframe-only ## Run cargo check for all feature sets
@@ -376,29 +369,6 @@ test-rstest-bdd-ui: prepare-nested-builds ## Run compile-time rstest-bdd scenari
 	# override cannot do. See "Compile-time scenario contracts" in the
 	# developers' guide.
 	NESTED_BUILDS_PREPARED=1 NEXTEST_PROFILE=rstest-bdd-ui $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) -p rstest-bdd-ui-tests
-
-# Serial: the 85 s in CI (run 48788452287) is the real nextest runs these tests
-# launch, which already use the runner's cores; more pytest workers would only
-# contend with them (wireframe measured that loss on two vCPUs).
-test-rstest-bdd-ui-timeouts: ## Prove nextest enforces the UI gate's time budget
-	# Unlike `test-workflow-contracts`, this target never skips: it exists to
-	# show that a real nextest acts on the configured budgets, so a lane without
-	# nextest must fail loudly rather than quietly drop the coverage it is here
-	# to provide. The probe therefore stays a hard requirement, and it is run
-	# through `$(CARGO)` because that is the Cargo the contracts themselves use
-	# (`_fixture_env` scrubs the environment but not the toolchain the fixtures
-	# are built with). The suite's own skip is disabled here for the same
-	# reason: it protects the docs-tooling lane, which this target is not.
-	# See "Compile-time scenario contracts" in the developers' guide.
-	@$(CARGO) nextest --version || { \
-		echo "cargo nextest is required: this target proves nextest enforces" >&2; \
-		echo "the UI gate time budget and cannot run without it." >&2; \
-		exit 1; }
-	@PYTHONPATH=tests/workflow_contracts $(UV_ENV) $(UV) run --no-project \
-		--python 3.14 --with pytest==9.0.2 --with pyyaml==$(PYYAML_VERSION) \
-		--with hypothesis==6.168.5 \
-		python -m pytest tests/workflow_contracts/test_rstest_bdd_ui_timeout_*.py \
-		-c /dev/null --rootdir=. -p no:cacheprovider
 
 test-verification: ## Run verification crate tests
 	$(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) -p mxd-verification
