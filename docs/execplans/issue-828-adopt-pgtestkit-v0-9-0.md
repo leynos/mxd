@@ -242,6 +242,10 @@ acceptance criteria remain in force.
 
 ## Progress
 
+- [x] (2026-12-22) Reject private existing cache directories without widening
+  access. Pass captured lifecycle inputs into provisioning and resolve the
+  cache base once before publishing or verifying the worker.
+
 - [x] (2026-12-22) Rebase 27 commits onto `fc597e0` after #832. Retain the
   worker preflight and the upstream removal of the UI timeout proof target from
   `.PHONY`. The range comparison showed only that overlap. Preserve the

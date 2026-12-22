@@ -1,4 +1,12 @@
 //! Publish verified workers for pgtestkit without replacing live executables.
+//!
+//! `WorkerInputs` captures backend validation, shutdown settings and cache root
+//! selection at lifecycle entry. The privileged tree must permit traversal
+//! after privilege drop while leaving existing permissions unchanged.
+//! Using digest checks from `worker.rs`, `provision_worker` publishes the pinned
+//! executable in a versioned cache and returns a read-only verifier. This keeps
+//! stale workers out of direct attempts in `embedded.rs` and out of the verified
+//! configuration passed to `shared.rs` for the upstream cluster lifetime.
 
 use std::{
     env,
@@ -36,7 +44,7 @@ fn publish(source: &Path, directory: &Path) -> io::Result<PathBuf> {
 }
 
 /// Inputs captured at the process boundary. Tests can supply a private root.
-struct WorkerInputs {
+pub(in crate::postgres) struct WorkerInputs {
     source: PathBuf,
     base: PathBuf,
     privileged: bool,
@@ -44,7 +52,7 @@ struct WorkerInputs {
 }
 
 impl WorkerInputs {
-    fn from_process() -> anyhow::Result<Self> {
+    pub(in crate::postgres) fn from_process() -> anyhow::Result<Self> {
         validate_backend(env::var_os("PG_TEST_BACKEND").as_deref())?;
         let source = process_worker_path()?;
         let privileged = nix::unistd::Uid::effective().is_root();
@@ -63,7 +71,7 @@ impl WorkerInputs {
         }
         Ok(Self {
             source,
-            base,
+            base: std::path::absolute(base)?,
             privileged,
             config,
         })
@@ -100,7 +108,7 @@ impl WorkerPlan {
         let directory = self.inputs.base.join(&self.directory);
         let parent = Dir::open_ambient_dir(&self.inputs.base, ambient_authority())?;
         if self.inputs.privileged {
-            create_cache_tree(parent, &self.directory, 0)?;
+            ensure_traversable_cache_tree(parent, &self.directory, 0)?;
         } else if !directory.try_exists()? {
             parent.create_dir_all(&self.directory)?;
         }
@@ -117,44 +125,46 @@ impl WorkerPlan {
             .join(&self.directory)
             .join(WORKER_BINARY_NAME);
         verify_worker_file(&worker, self.target, &self.release)?;
-        let absolute = std::path::absolute(worker)?;
-        let path = absolute
+        let path = worker
             .to_str()
             .ok_or_else(|| anyhow::anyhow!("pg_worker path is not UTF-8"))?;
         Ok(self.inputs.config.clone().with_worker_binary(path))
     }
 }
 
-/// Refuse unsafe existing entries before granting traversal to the worker.
-fn create_cache_tree(mut parent: Dir, directory: &Path, owner: u32) -> anyhow::Result<()> {
+/// Set traversal on newly created directories only, even under a restrictive umask.
+/// Reject existing directories with unexpected ownership or mode unchanged.
+fn ensure_traversable_cache_tree(
+    mut parent: Dir,
+    directory: &Path,
+    owner: u32,
+) -> anyhow::Result<()> {
     use cap_std::fs::{DirBuilder, DirBuilderExt, MetadataExt, Permissions, PermissionsExt};
 
     // A group-friendly umask must not make a new directory fail our own check.
     let mut builder = DirBuilder::new();
     builder.mode(0o755);
     for name in directory {
-        if let Err(error) = parent.create_dir_with(name, &builder)
-            && error.kind() != io::ErrorKind::AlreadyExists
-        {
-            return Err(error.into());
+        match parent.create_dir_with(name, &builder) {
+            Ok(()) => parent.set_permissions(name, Permissions::from_mode(0o755))?,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.into()),
         }
         let metadata = parent.symlink_metadata(name)?;
         anyhow::ensure!(
-            metadata.is_dir() && metadata.uid() == owner && metadata.mode() & 0o022 == 0,
-            "expected a root-owned pgtestkit cache directory without group or public write access"
+            metadata.is_dir() && metadata.uid() == owner && metadata.mode() & 0o7777 == 0o755,
+            "expected a root-owned pgtestkit cache directory with mode 0755 at {}",
+            name.display()
         );
-        if metadata.mode() & 0o777 != 0o755 {
-            parent.set_permissions(name, Permissions::from_mode(0o755))?;
-        }
         parent = parent.open_dir(name)?;
     }
     Ok(())
 }
 
 /// Provision at lifecycle entry and return a read-only check for each attempt.
-pub(in crate::postgres) fn provision_worker()
--> anyhow::Result<impl Fn() -> anyhow::Result<TestBootstrapConfig>> {
-    let inputs = WorkerInputs::from_process()?;
+pub(in crate::postgres) fn provision_worker(
+    inputs: WorkerInputs,
+) -> anyhow::Result<impl Fn() -> anyhow::Result<TestBootstrapConfig>> {
     let release =
         parse_pinned_release(PINNED_CHECKSUMS).map_err(super::WorkerVerificationError::Manifest)?;
     let target = host_target().ok_or(super::WorkerVerificationError::UnsupportedHost {
@@ -209,9 +219,9 @@ mod tests {
             let parent = Dir::open_ambient_dir(temporary.path(), super::ambient_authority())?;
             let owner = nix::unistd::Uid::effective().as_raw();
             let path = std::path::Path::new("release/target");
-            super::create_cache_tree(parent.try_clone()?, path, owner)?;
+            super::ensure_traversable_cache_tree(parent.try_clone()?, path, owner)?;
             parent.set_permissions(path, Permissions::from_mode(0o775))?;
-            let result = super::create_cache_tree(parent, path, owner);
+            let result = super::ensure_traversable_cache_tree(parent, path, owner);
             anyhow::ensure!(result.is_err(), "unsafe existing directory was accepted");
             return Ok(());
         }
@@ -232,6 +242,31 @@ mod tests {
             output.status.success() && stdout.contains("1 passed"),
             "cache mode child failed: {stdout} {}",
             String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
+    }
+
+    #[rstest::rstest]
+    #[case(0o700)]
+    #[case(0o750)]
+    fn rejects_private_cache_without_widening_access(#[case] mode: u32) -> anyhow::Result<()> {
+        use cap_std::fs::{Dir, MetadataExt, Permissions, PermissionsExt};
+
+        let temporary = tempfile::tempdir()?;
+        let parent = Dir::open_ambient_dir(temporary.path(), super::ambient_authority())?;
+        let path = std::path::Path::new("private");
+        parent.create_dir(path)?;
+        parent.set_permissions(path, Permissions::from_mode(mode))?;
+        let owner = nix::unistd::Uid::effective().as_raw();
+        let error = super::ensure_traversable_cache_tree(parent.try_clone()?, path, owner)
+            .expect_err("private cache directory must be rejected");
+        anyhow::ensure!(
+            error.to_string().contains("0755"),
+            "missing required mode: {error}"
+        );
+        anyhow::ensure!(
+            parent.symlink_metadata(path)?.mode() & 0o7777 == mode,
+            "existing cache mode {mode:o} must remain unchanged"
         );
         Ok(())
     }

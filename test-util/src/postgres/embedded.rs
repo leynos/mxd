@@ -1,4 +1,9 @@
 //! Embedded `PostgreSQL` cluster lifecycle helpers for integration tests.
+//!
+//! Capture worker inputs at lifecycle entry. The verifier from `worker_install.rs`
+//! supplies each direct attempt and the initial shared handoff in `shared.rs`.
+//! Direct retry measurements live in `retry_telemetry.rs`. Template creation
+//! uses the migration-derived key from `common.rs`.
 
 use std::{
     error::Error as StdError,
@@ -28,7 +33,8 @@ use super::common::{
 pub(super) fn provision_worker()
 -> Result<impl Fn() -> Result<TestBootstrapConfig, EmbeddedPgError>, EmbeddedPgError> {
     let failure = |error| EmbeddedPgError::BootstrapFailed(format!("verifying pg_worker: {error}"));
-    let verify = super::worker::provision_worker().map_err(failure)?;
+    let inputs = super::worker::WorkerInputs::from_process().map_err(failure)?;
+    let verify = super::worker::provision_worker(inputs).map_err(failure)?;
     Ok(move || verify().map_err(failure))
 }
 

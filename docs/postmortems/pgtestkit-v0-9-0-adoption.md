@@ -702,10 +702,10 @@ beyond comments.
 Measured against `fc597e0` with `git diff --numstat fc597e0`. Counts below
 separate test support, release inputs and imported documentation.
 
-The eleven Rust harness files under `test-util/src/postgres/` added 1,715 lines
+The eleven Rust harness files under `test-util/src/postgres/` added 1,764 lines
 and removed 95. This includes `retry_tests.rs`, `worker_properties.rs` and
 `worker_tests.rs` (+413/-6 together). The remaining eight files account for
-+1,302/-89, including inline unit tests. Separately, `fixture_fs.rs` and
++1,351/-89, including inline unit tests. Separately, `fixture_fs.rs` and
 `fixture_fs_tests.rs` together changed by +258/-194. Infrastructure (`.config`,
 `.github`, `Makefile`, `scripts` and `tests/workflow_contracts`) added 1,396
 lines and removed 288. These totals exclude documentation, the lockfile and the
@@ -717,9 +717,10 @@ integration tests reported separately below.
   (`mod.rs`), probe deadlines (`subprocess.rs`), worker validation
   (`worker.rs`), publication and explicit configuration (`worker_install.rs`)
   and worker tests (`worker_tests.rs`, `worker_properties.rs`). The 12-line
-  release manifest pins digests. The PostgreSQL feature adds optional `sha2`.
-  The filesystem helpers in `fixture_fs.rs` now follow symlinks for metadata
-  and reads, and their tests moved to `fixture_fs_tests.rs`. The
+  release manifest pins digests. The root cache rejects unexpected existing
+  directory modes without widening access. The PostgreSQL feature adds optional
+  `sha2`. The filesystem helpers in `fixture_fs.rs` now follow symlinks for
+  metadata and reads, and their tests moved to `fixture_fs_tests.rs`. The
   `ensure_worker_env` call, `with_worker_guard` wrapper and hidden
   `hash_directory` import are gone.
 - `Cargo.lock` removed 153 lines and added 14, and its package count fell from

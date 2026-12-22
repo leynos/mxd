@@ -208,11 +208,14 @@ all processes using that installation have exited.
 
 When running as root, the harness publishes under
 `/var/cache/mxd-pgtestkit/<version>/<target>` so that `nobody` can traverse the
-path after privilege drop. Root warm-up uses a fresh versioned directory under
-`/var/tmp` for the setup process only. Neither route requires access to root's
-home after dropping privileges. Explicit configuration preserves the shutdown
-timeout and rejects non-empty `PG_TEST_BACKEND` values other than
-`postgresql_embedded` after trimming whitespace.
+path after privilege drop. The harness sets mode `0755` only on new cache
+directories. It rejects existing components below `/var/cache` unless they are
+root-owned directories with mode `0755`. It leaves their permissions unchanged.
+Root warm-up uses a fresh versioned directory under `/var/tmp` for the setup
+process only. Neither route requires access to root's home after dropping
+privileges. Explicit configuration preserves the shutdown timeout and rejects
+non-empty `PG_TEST_BACKEND` values other than `postgresql_embedded` after
+trimming whitespace.
 
 PostgreSQL diagnostic tests use `test_util::subprocess::output_with_timeout`
 for child probes. It limits captured output to one MiB per stream and kills and

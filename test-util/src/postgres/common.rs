@@ -1,4 +1,8 @@
 //! Shared URL, database-name, and cleanup helpers for embedded `PostgreSQL` tests.
+//!
+//! The migration-derived key identifies the shared template in `embedded.rs`.
+//! Database cleanup is independent of worker publication in `worker_install.rs`
+//! and startup measurements in `retry_telemetry.rs`.
 
 use std::{error::Error as StdError, ops::Deref};
 

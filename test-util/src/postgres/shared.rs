@@ -1,4 +1,8 @@
 //! Shared cluster initialization with a fallback for upstream slot races.
+//!
+//! The caller in `embedded.rs` verifies the configuration via `worker_install.rs`
+//! before handing it to pgtestkit. The fallback uses direct retry telemetry
+//! from `retry_telemetry.rs`. Both handles serve the template keyed by `common.rs`.
 
 use std::{cell::Cell, error::Error, sync::OnceLock};
 
