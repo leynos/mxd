@@ -1179,3 +1179,9 @@ descendant cleanup on capture errors and false positives and negatives in the
 workflow installation contract. Cover these alongside the existing timeout and
 shell cases. Correct the shared-cluster file map and the second paired
 test-time comparison. Final review and merge remain pending.
+
+Revision 10, 2026-12-22. Exercise fallback selection and all four labelled
+cache outcomes with the local recorder. Check that text decoding rejects
+invalid UTF-8 while binary reads preserve the bytes. Generate sequences of
+shell fragments and their expected installs together to test the parser against
+an independent result.

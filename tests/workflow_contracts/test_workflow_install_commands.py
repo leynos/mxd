@@ -132,3 +132,46 @@ def test_shell_words_are_decoded_after_comment_and_operator_classification(
     assert pgtestkit_installs(run) == expected, (
         f"unexpected executable installations in {run!r}"
     )
+
+
+@st.composite
+def _shell_step(draw: st.DrawFn) -> tuple[str, tuple[str, bool] | None]:
+    """Build shell fragments and their expected effects without parsing text."""
+    version = draw(st.from_regex(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", fullmatch=True))
+    binstall = draw(st.booleans())
+    verb = "binstall" if binstall else "install"
+    install = f"cargo {verb} pgtestkit@{version}"
+    kind = draw(st.sampled_from(["install", "comment", "quoted", "input", "operator"]))
+    if kind == "comment":
+        return f"# {install}\n", None
+    if kind == "input":
+        delimiter = draw(st.text(alphabet="ABCDE_", min_size=1, max_size=10))
+        opener = draw(st.sampled_from([delimiter, f"'{delimiter}'", f'"{delimiter}"']))
+        dash, indent = draw(st.sampled_from([("", ""), ("-", "\t")]))
+        return f"cat <<{dash}{opener}\n{indent}{install}\n{indent}{delimiter}\n", None
+    quote = draw(st.sampled_from(["'", '"']))
+    if kind == "quoted":
+        return f"echo {quote}{install}{quote}\n", None
+    separator = draw(st.sampled_from([";", "&&", "||", "|", "\n", "\n\n"]))
+    if kind == "operator":
+        return f"echo {quote}{separator}{quote} {install}\n", None
+    cargo = draw(
+        st.sampled_from(["cargo", "car\\\ngo", r"car\go", "'cargo'", '"cargo"'])
+    )
+    prefix = draw(st.sampled_from(['echo "#"', "echo '#'", r"echo \#", "echo word"]))
+    package = draw(
+        st.sampled_from([f"pgtestkit@{version}", f"{quote}pgtestkit@{version}{quote}"])
+    )
+    return f"{prefix} {separator} {cargo} {verb} {package}\n", (version, binstall)
+
+
+@given(steps=st.lists(_shell_step(), min_size=1, max_size=10))
+def test_only_cargo_commands_contribute_in_order(
+    steps: list[tuple[str, tuple[str, bool] | None]],
+) -> None:
+    """Every install contributes once and literal shell data contributes nothing."""
+    run = "".join(fragment for fragment, _ in steps)
+    expected = [effect for _, effect in steps if effect is not None]
+    assert pgtestkit_installs(run) == expected, (
+        f"wrong installation sequence in {run!r}"
+    )

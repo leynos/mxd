@@ -176,3 +176,22 @@ fn a_link_loop_is_reported() {
         "a link loop is reported as invalid input"
     );
 }
+
+#[test]
+fn binary_fixture_rejects_text_reads_without_losing_bytes() {
+    let dir = TempDir::new().expect("temporary directory");
+    let path = dir.path().join("binary");
+    let bytes = [0xff, 0xfe];
+    write_file(&path, &bytes).expect("write non-UTF-8 fixture");
+    let error = read_to_string(&path).expect_err("invalid UTF-8 must fail");
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::InvalidData,
+        "unexpected text error: {error}"
+    );
+    assert_eq!(
+        read_bytes(&path).expect("read unchanged binary"),
+        bytes,
+        "text decoding changed the fixture"
+    );
+}

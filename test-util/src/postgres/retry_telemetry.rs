@@ -165,6 +165,9 @@ mod tests {
 
     #[derive(Default)]
     struct BootstrapRecorder {
+        selection: Arc<AtomicU64>,
+        expected_cache: Option<Key>,
+        cache: Arc<AtomicU64>,
         retries: Arc<AtomicU64>,
         exhausted: Arc<AtomicU64>,
         durations: Arc<Samples>,
@@ -176,7 +179,13 @@ mod tests {
         fn describe_histogram(&self, _: KeyName, _: Option<Unit>, _: SharedString) {}
 
         fn register_counter(&self, key: &Key, _: &Metadata<'_>) -> Counter {
+            if self.expected_cache.as_ref() == Some(key) {
+                return Counter::from_arc(Arc::clone(&self.cache));
+            }
             match key.name() {
+                "mxd_test_postgres_fallback_selected_total" => {
+                    Counter::from_arc(Arc::clone(&self.selection))
+                }
                 "mxd_test_postgres_retry_attempts_total" => {
                     Counter::from_arc(Arc::clone(&self.retries))
                 }
@@ -196,6 +205,44 @@ mod tests {
                 Histogram::noop()
             }
         }
+    }
+
+    #[rstest]
+    #[case(true, true, "success", "initialized")]
+    #[case(false, true, "failure", "initialized")]
+    #[case(true, false, "success", "reused")]
+    #[case(false, false, "failure", "reused")]
+    fn selection_and_cache_metrics_distinguish_each_outcome(
+        #[case] success: bool,
+        #[case] initialized: bool,
+        #[case] outcome: &'static str,
+        #[case] state: &'static str,
+    ) {
+        let expected = Key::from_parts(
+            "mxd_test_postgres_fallback_cache_total",
+            vec![
+                metrics::Label::new("outcome", outcome),
+                metrics::Label::new("state", state),
+            ],
+        );
+        let recorder = BootstrapRecorder {
+            expected_cache: Some(expected),
+            ..BootstrapRecorder::default()
+        };
+        metrics::with_local_recorder(&recorder, || {
+            super::record_selection();
+            assert_eq!(
+                recorder.selection.load(Ordering::Relaxed),
+                1,
+                "expected one selection"
+            );
+            super::record_fallback(success, initialized);
+        });
+        assert_eq!(
+            recorder.cache.load(Ordering::Relaxed),
+            1,
+            "expected one {outcome}/{state} observation"
+        );
     }
 
     #[rstest]
