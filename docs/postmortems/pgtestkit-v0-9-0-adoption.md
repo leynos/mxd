@@ -702,19 +702,19 @@ beyond comments.
 Measured against `fc597e0` with `git diff --numstat fc597e0`. Counts below
 separate test support, release inputs and imported documentation.
 
-The eleven Rust harness files under `test-util/src/postgres/` added 1,830 lines
-and removed 120. This includes `retry_tests.rs`, `worker_properties.rs` and
-`worker_tests.rs` (+413/-6 together). The remaining eight files account for
-+1,417/-114, including inline unit tests. Separately, `fixture_fs.rs` and
+The twelve Rust harness files under `test-util/src/postgres/` added 1,999 lines
+and removed 181. This includes `retry_tests.rs`, `worker_properties.rs` and
+`worker_tests.rs` (+446/-6 together). The remaining nine files account for
++1,553/-175, including inline unit tests. Separately, `fixture_fs.rs` and
 `fixture_fs_tests.rs` together changed by +258/-194. Infrastructure (`.config`,
 `.github`, `Makefile`, `scripts` and `tests/workflow_contracts`) added 1,396
 lines and removed 288. These totals exclude documentation, the lockfile and the
 integration tests reported separately below.
 
-- The eleven changed Rust files under `test-util/src/postgres/` cover the
+- The twelve changed Rust files under `test-util/src/postgres/` cover the
   migration key (`common.rs`), lifecycle and retry policy (`embedded.rs`,
-  `shared.rs`, `retry_telemetry.rs`, `retry_tests.rs`), module wiring
-  (`mod.rs`), probe deadlines (`subprocess.rs`), worker validation
+  `shared.rs`, `retry_policy.rs`, `retry_telemetry.rs`, `retry_tests.rs`),
+  module wiring (`mod.rs`), probe deadlines (`subprocess.rs`), worker validation
   (`worker.rs`), publication and explicit configuration (`worker_install.rs`)
   and worker tests (`worker_tests.rs`, `worker_properties.rs`). The 12-line
   release manifest pins digests. The root cache rejects unexpected existing

@@ -108,7 +108,7 @@ impl WorkerPlan {
         let directory = self.inputs.base.join(&self.directory);
         let parent = Dir::open_ambient_dir(&self.inputs.base, ambient_authority())?;
         if self.inputs.privileged {
-            ensure_traversable_cache_tree(parent, &self.directory, 0)?;
+            create_cache_tree_and_set_new_modes(parent, &self.directory, 0)?;
         } else if !directory.try_exists()? {
             parent.create_dir_all(&self.directory)?;
         }
@@ -134,7 +134,7 @@ impl WorkerPlan {
 
 /// Set traversal on newly created directories only, even under a restrictive umask.
 /// Reject existing directories with unexpected ownership or mode unchanged.
-fn ensure_traversable_cache_tree(
+fn create_cache_tree_and_set_new_modes(
     mut parent: Dir,
     directory: &Path,
     owner: u32,
@@ -219,9 +219,9 @@ mod tests {
             let parent = Dir::open_ambient_dir(temporary.path(), super::ambient_authority())?;
             let owner = nix::unistd::Uid::effective().as_raw();
             let path = std::path::Path::new("release/target");
-            super::ensure_traversable_cache_tree(parent.try_clone()?, path, owner)?;
+            super::create_cache_tree_and_set_new_modes(parent.try_clone()?, path, owner)?;
             parent.set_permissions(path, Permissions::from_mode(0o775))?;
-            let result = super::ensure_traversable_cache_tree(parent, path, owner);
+            let result = super::create_cache_tree_and_set_new_modes(parent, path, owner);
             anyhow::ensure!(result.is_err(), "unsafe existing directory was accepted");
             return Ok(());
         }
@@ -258,7 +258,7 @@ mod tests {
         parent.create_dir(path)?;
         parent.set_permissions(path, Permissions::from_mode(mode))?;
         let owner = nix::unistd::Uid::effective().as_raw();
-        let error = super::ensure_traversable_cache_tree(parent.try_clone()?, path, owner)
+        let error = super::create_cache_tree_and_set_new_modes(parent.try_clone()?, path, owner)
             .expect_err("private cache directory must be rejected");
         anyhow::ensure!(
             error.to_string().contains("0755"),

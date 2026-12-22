@@ -189,3 +189,36 @@ proptest! {
         prop_assert_eq!(&*delays.borrow(), &expected_delays);
     }
 }
+
+/// Observe retry decisions independently of the metrics recorder.
+#[test]
+fn observed_attempts_preserve_start_counts() {
+    use super::{Attempt, run_attempts};
+
+    let mut decisions = Vec::new();
+    let starts = Cell::new(0);
+    let result = run_attempts(
+        || Ok(super::test_config()),
+        |_| {
+            starts.set(starts.get() + 1);
+            ready(if starts.get() == 1 {
+                Err(NestedError::new("slot lock /test is already held"))
+            } else {
+                Ok(())
+            })
+        },
+        |_| ready(()),
+        |decision| decisions.push(decision),
+    )
+    .now_or_never()
+    .expect("ready callbacks must not suspend");
+    result.expect("second attempt should succeed");
+    assert_eq!(
+        decisions,
+        [
+            Attempt::Retry(1, Duration::from_millis(25)),
+            Attempt::Success(2)
+        ],
+        "observer should receive one retry and one terminal outcome"
+    );
+}

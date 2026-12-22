@@ -61,15 +61,24 @@ fn initialize_fallback<T>(
     initialize: impl FnOnce() -> Result<T, EmbeddedPgError>,
 ) -> Result<&T, EmbeddedPgError> {
     telemetry::record_selection();
+    let (cached, initialized) = cached_fallback(fallback, initialize);
+    telemetry::record_fallback(cached.is_ok(), initialized);
+    cached
+        .as_ref()
+        .map_err(|message| EmbeddedPgError::BootstrapFailed(message.clone()))
+}
+
+/// Cache successes and failures once, returning whether this call initialized it.
+fn cached_fallback<T>(
+    fallback: &OnceLock<Result<T, String>>,
+    initialize: impl FnOnce() -> Result<T, EmbeddedPgError>,
+) -> (&Result<T, String>, bool) {
     let initialized = Cell::new(false);
     let cached = fallback.get_or_init(|| {
         initialized.set(true);
         initialize().map_err(|failure| failure.to_string())
     });
-    telemetry::record_fallback(cached.is_ok(), initialized.get());
-    cached
-        .as_ref()
-        .map_err(|message| EmbeddedPgError::BootstrapFailed(message.clone()))
+    (cached, initialized.get())
 }
 
 /// Keep the fallback alive until the upstream shutdown hook runs at exit.

@@ -242,6 +242,10 @@ acceptance criteria remain in force.
 
 ## Progress
 
+- [x] (2026-12-22) Observe retry decisions through an injected callback and
+  report cache outcomes separately from initialization. Supply the verifier at
+  strategy selection and name the cache creation and mode changes.
+
 - [x] (2026-12-22) Pass one captured verifier through the primary shared
   handoff and any slot-contention fallback. Check that a verifier rejection
   takes precedence over a valid ambient worker. Keep the upstream singleton,

@@ -1,8 +1,38 @@
 //! Record embedded bootstrap outcomes independently of the retry policy.
 
-use std::time::{Duration, Instant};
+use std::{
+    error::Error as StdError,
+    future::Future,
+    time::{Duration, Instant},
+};
 
-use super::SLOT_CONTENTION_ATTEMPTS;
+use pgtestkit::TestBootstrapConfig;
+
+use super::{Attempt, EmbeddedPgError, SLOT_CONTENTION_ATTEMPTS, run_attempts};
+
+/// Retry a whole bootstrap after a lost slot race, using the caller's wait.
+/// For example, one lost slot followed by success starts twice and waits once.
+#[tracing::instrument(skip_all, fields(operation = "cluster_start"))]
+pub(in crate::postgres) async fn retry_slot_contention<T, E, Start, StartFuture, Wait, WaitFuture>(
+    prepare: impl Fn() -> Result<TestBootstrapConfig, EmbeddedPgError>,
+    start: Start,
+    wait: Wait,
+) -> Result<T, EmbeddedPgError>
+where
+    E: StdError,
+    Start: FnMut(TestBootstrapConfig) -> StartFuture,
+    StartFuture: Future<Output = Result<T, E>>,
+    Wait: FnMut(Duration) -> WaitFuture,
+    WaitFuture: Future<Output = ()>,
+{
+    let started = Instant::now();
+    run_attempts(prepare, start, wait, |event| match event {
+        Attempt::Success(attempt) => record_success(started, attempt),
+        Attempt::Retry(attempt, delay) => record_retry(attempt, delay),
+        Attempt::Failed { starts, exhausted } => record_failure(started, starts, exhausted),
+    })
+    .await
+}
 
 /// Account for initial direct provisioning failures before retry timing starts.
 pub(super) fn direct_provision<T, E>(provision: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
@@ -11,7 +41,7 @@ pub(super) fn direct_provision<T, E>(provision: impl FnOnce() -> Result<T, E>) -
 }
 
 /// Keep completion telemetry outside retry decisions.
-pub(super) fn record_success(started: Instant, attempt: u32) {
+fn record_success(started: Instant, attempt: u32) {
     metrics::histogram!("mxd_test_postgres_bootstrap_seconds")
         .record(started.elapsed().as_secs_f64());
     tracing::debug!(
@@ -23,7 +53,7 @@ pub(super) fn record_success(started: Instant, attempt: u32) {
 }
 
 /// Record a recoverable slot collision.
-pub(super) fn record_retry(attempt: u32, delay: Duration) {
+fn record_retry(attempt: u32, delay: Duration) {
     metrics::counter!("mxd_test_postgres_retry_attempts_total").increment(1);
     tracing::warn!(
         attempt,
@@ -36,7 +66,7 @@ pub(super) fn record_retry(attempt: u32, delay: Duration) {
 }
 
 /// Record terminal latency and distinguish exhausted slot retries.
-pub(super) fn record_failure(started: Instant, attempt: u32, contention: bool) {
+fn record_failure(started: Instant, attempt: u32, contention: bool) {
     let category = if contention {
         "slot_contention"
     } else {

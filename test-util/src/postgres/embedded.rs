@@ -5,11 +5,7 @@
 //! Direct retry measurements live in `retry_telemetry.rs`. Template creation
 //! uses the migration-derived key from `common.rs`.
 
-use std::{
-    error::Error as StdError,
-    future::Future,
-    time::{Duration, Instant},
-};
+use std::{error::Error as StdError, future::Future, time::Duration};
 
 use eyre::eyre;
 use futures_util::FutureExt;
@@ -91,24 +87,9 @@ pub(super) fn is_slot_contention(error: &impl StdError) -> bool {
     message.contains("slot lock") && message.contains("is already held")
 }
 
-/// Decides what a failed cluster start means.
-///
-/// `Ok` carries how long to wait before the next attempt, so a lost slot race
-/// costs another bootstrap. `Err` carries the failure to report, either
-/// because the attempt budget is spent or because the failure is something
-/// other than the lost slot race.
-/// For example, the first lost slot gets a 25 ms delay; an unrelated error
-/// is returned immediately.
-fn slot_contention_retry(attempt: u32, error: &impl StdError) -> Result<Duration, EmbeddedPgError> {
-    if attempt < SLOT_CONTENTION_ATTEMPTS && is_slot_contention(error) {
-        Ok(SLOT_CONTENTION_BACKOFF * attempt)
-    } else {
-        Err(EmbeddedPgError::BootstrapFailed(format!(
-            "bootstrapping embedded PostgreSQL: {}",
-            describe_error_chain(error)
-        )))
-    }
-}
+#[path = "retry_policy.rs"]
+mod policy;
+use policy::{Attempt, run_attempts};
 
 /// Retry policy tests inject an inert configuration without provisioning.
 #[cfg(test)]
@@ -119,51 +100,12 @@ pub(super) fn test_config() -> TestBootstrapConfig {
 #[path = "retry_telemetry.rs"]
 pub(super) mod telemetry;
 
-/// Retry a whole bootstrap after a lost slot race, using the caller's wait.
-/// For example, one lost slot followed by success starts twice and waits once.
-#[tracing::instrument(skip_all, fields(operation = "cluster_start"))]
-pub(super) async fn retry_slot_contention<T, E, Start, StartFuture, Wait, WaitFuture>(
-    prepare: impl Fn() -> Result<TestBootstrapConfig, EmbeddedPgError>,
-    mut start: Start,
-    mut wait: Wait,
-) -> Result<T, EmbeddedPgError>
-where
-    E: StdError,
-    Start: FnMut(TestBootstrapConfig) -> StartFuture,
-    StartFuture: Future<Output = Result<T, E>>,
-    Wait: FnMut(Duration) -> WaitFuture,
-    WaitFuture: Future<Output = ()>,
-{
-    let started = Instant::now();
-    let mut attempt = 0;
-    loop {
-        // The selected binary can be replaced during backoff.
-        let config = prepare().inspect_err(|_| {
-            telemetry::record_failure(started, attempt, false);
-        })?;
-        attempt += 1;
-        match start(config).await {
-            Ok(value) => {
-                telemetry::record_success(started, attempt);
-                return Ok(value);
-            }
-            Err(error) => match slot_contention_retry(attempt, &error) {
-                Ok(delay) => {
-                    telemetry::record_retry(attempt, delay);
-                    wait(delay).await;
-                }
-                Err(failure) => {
-                    telemetry::record_failure(started, attempt, is_slot_contention(&error));
-                    return Err(failure);
-                }
-            },
-        }
-    }
-}
+pub(super) use telemetry::retry_slot_contention;
 
 /// Start a cluster synchronously without constructing a nested runtime.
 ///
 /// For example, a lost slot is retried before a handle and guard are returned.
+#[cfg(test)]
 pub(super) fn start_cluster_retrying_slot_contention()
 -> Result<(ClusterHandle, ClusterGuard), EmbeddedPgError> {
     start_with_verifier(telemetry::direct_provision(provision_worker)?)
@@ -243,9 +185,9 @@ where
     F: FnOnce(&DatabaseUrl) -> Result<(), Box<dyn StdError + Send + Sync>>,
 {
     if use_template {
-        start_from_template(setup)
+        start_from_template(setup, provision_worker()?)
     } else {
-        start_fresh_cluster(setup)
+        start_fresh_cluster(setup, telemetry::direct_provision(provision_worker)?)
     }
 }
 
@@ -254,11 +196,13 @@ where
 /// Template-based creation uses per-template locking in the shared handle, so
 /// `setup` runs only once per process. mxd passes `reset_postgres_db`, so the
 /// template holds an empty `public` schema rather than a migrated one.
-fn start_from_template<F>(setup: F) -> Result<EmbeddedPg, EmbeddedPgError>
+fn start_from_template<F>(
+    setup: F,
+    verify: impl Fn() -> Result<TestBootstrapConfig, EmbeddedPgError>,
+) -> Result<EmbeddedPg, EmbeddedPgError>
 where
     F: FnOnce(&DatabaseUrl) -> Result<(), Box<dyn StdError + Send + Sync>>,
 {
-    let verify = provision_worker()?;
     let handle = super::shared::initialize_shared_cluster(verify)?;
     let connection = handle.connection();
     let admin_url = parse_url(&connection.database_url("postgres"))?;
@@ -289,11 +233,14 @@ where
 }
 
 /// Start a cluster of this database's own, create the database and run setup.
-fn start_fresh_cluster<F>(setup: F) -> Result<EmbeddedPg, EmbeddedPgError>
+fn start_fresh_cluster<F>(
+    setup: F,
+    verify: impl Fn() -> Result<TestBootstrapConfig, EmbeddedPgError>,
+) -> Result<EmbeddedPg, EmbeddedPgError>
 where
     F: FnOnce(&DatabaseUrl) -> Result<(), Box<dyn StdError + Send + Sync>>,
 {
-    let (handle, guard) = start_cluster_retrying_slot_contention()?;
+    let (handle, guard) = start_with_verifier(verify)?;
     let connection = handle.connection();
     let admin_url = parse_url(&connection.database_url("postgres"))?;
     let db_name =

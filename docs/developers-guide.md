@@ -271,6 +271,11 @@ has not yet confirmed the fix with a cross-process concurrency test or supplied
 a typed slot-contention error, so the local retry and fallback stay as defence
 and are linked to that issue.
 
+The startup helpers pass a verifier to the selected database strategy. The
+retry policy reports each decision to an observer. The telemetry adapter owns
+timing and recording. Fallback initialization returns the cache outcome to its
+caller for recording.
+
 `retry_slot_contention` allows up to eight start attempts with a backoff
 increasing in 25 ms steps. The `is_slot_contention` check searches the full
 error chain for both `slot lock` and `is already held`. Template startup uses
