@@ -1185,3 +1185,8 @@ cache outcomes with the local recorder. Check that text decoding rejects
 invalid UTF-8 while binary reads preserve the bytes. Generate sequences of
 shell fragments and their expected installs together to test the parser against
 an independent result.
+
+Revision 11, 2026-12-23. The formal review of `f32b4d0` found a wrapped install
+could escape the exactly-once contract. Count leading assignments and supported
+wrappers, test both a valid wrapped install and a second source install, and
+reject ambiguous wrapper options. The published workflows use direct installs.

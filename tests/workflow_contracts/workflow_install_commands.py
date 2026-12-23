@@ -12,11 +12,19 @@ import shlex
 from collections.abc import Iterator
 from itertools import groupby
 
+_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z_0-9]*=")
+_WRAPPER_FLAGS = {
+    "env": {"-i", "--ignore-environment", "--"},
+    "sudo": {"-n", "-E", "--"},
+    "command": {"-p", "--"},
+    "time": {"-p", "--"},
+}
+_WRAPPER_VALUES = {"env": {"-u", "--unset"}, "sudo": {"-u", "--user"}}
 _PACKAGE = re.compile(r"pgtestkit@(.+)")
-_SEPARATOR_CHARS = frozenset(";&|<>()\n")
+_SEPARATOR = re.compile(r"[;&|<>()\n]+")
 _SHELL_TOKEN = re.compile(
     r"(?P<comment>\#[^\n]*)"
-    r"|(?P<separator>[;&|<>()\n]+)"
+    rf"|(?P<separator>{_SEPARATOR.pattern})"
     r"|(?P<word>(?:[^\s;&|<>()'\"\\]|'[^']*'|\"(?:\\[\s\S]|[^\"\\])*\"|\\[\s\S])+)"
 )
 
@@ -94,7 +102,7 @@ def _shell_tokens(run: str) -> Iterator[str]:
 
 def _is_separator(token: str) -> bool:
     """Report whether the token separates shell commands."""
-    return bool(token) and all(ch in _SEPARATOR_CHARS for ch in token)
+    return _SEPARATOR.fullmatch(token) is not None
 
 
 def _shell_commands(run: str) -> list[list[str]]:
@@ -105,6 +113,35 @@ def _shell_commands(run: str) -> list[list[str]]:
         for separator, group in groups
         if not separator
     ]
+
+
+def _after_options(words: list[str], wrapper: str, index: int) -> int:
+    """Consume known wrapper options and reject ambiguous installer syntax."""
+    while index < len(words) and words[index].startswith("-"):
+        option = words[index]
+        if option in _WRAPPER_VALUES.get(wrapper, set()):
+            index += 2
+        elif option in _WRAPPER_FLAGS[wrapper]:
+            index += 1
+        else:
+            raise ValueError(f"unsupported {wrapper} option in pgtestkit install")
+        if option == "--":
+            break
+    return index
+
+
+def _executable(words: list[str]) -> list[str]:
+    """Peel only recognized prefixes, never search arbitrary arguments for Cargo."""
+    index = 0
+    while index < len(words):
+        word = words[index]
+        if _ASSIGNMENT.match(word):
+            index += 1
+        elif word in _WRAPPER_FLAGS:
+            index = _after_options(words, word, index + 1)
+        else:
+            break
+    return words[index:]
 
 
 def _cargo_install_kind(command: list[str]) -> str | None:
@@ -119,12 +156,14 @@ def _cargo_install_kind(command: list[str]) -> str | None:
 
 def _installed_packages(command: list[str]) -> Iterator[tuple[str, bool]]:
     """Extract version arguments from an actual Cargo installation."""
-    kind = _cargo_install_kind(command)
+    versions = [m.group(1) for word in command if (m := _PACKAGE.fullmatch(word))]
+    if not versions:
+        return
+    kind = _cargo_install_kind(_executable(command))
     if kind is None:
         return
-    for token in command:
-        if match := _PACKAGE.fullmatch(token):
-            yield match.group(1), kind == "binstall"
+    for version in versions:
+        yield version, kind == "binstall"
 
 
 def pgtestkit_installs(run: str) -> list[tuple[str, bool]]:

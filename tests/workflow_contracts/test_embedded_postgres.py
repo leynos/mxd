@@ -321,6 +321,36 @@ def test_helper_install_contract_rejects_missing_or_wrong_versions(
             _assert_helper_install(job, "test", "0.9.0")
 
 
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        "env",
+        "MODE=test",
+        "A=1 B='two words'",
+        "env -i MODE=test",
+        "sudo",
+        "sudo -u builder",
+        "command",
+        "time",
+        "time -p command env -u MODE",
+    ],
+)
+def test_wrapped_install_is_counted_once(prefix: str) -> None:
+    """Accept a wrapped release install but reject an additional source install."""
+    release = "cargo binstall pgtestkit@0.9.0"
+    _assert_helper_install({"steps": [{"run": f"{prefix} {release}"}]}, "test", "0.9.0")
+    run = f"{release}\n{prefix} cargo install pgtestkit@0.9.1"
+    with pytest.raises(AssertionError, match="must install"):
+        _assert_helper_install({"steps": [{"run": run}]}, "test", "0.9.0")
+
+
+def test_unknown_wrapper_option_cannot_hide_a_second_install() -> None:
+    """Fail closed when the boundary between wrapper and installer is unclear."""
+    run = "cargo binstall pgtestkit@0.9.0\nenv -S cargo install pgtestkit@0.9.1"
+    with pytest.raises(ValueError, match="unsupported env option"):
+        _assert_helper_install({"steps": [{"run": run}]}, "test", "0.9.0")
+
+
 def test_the_installed_helper_matches_the_locked_version(documents) -> None:
     """Both workflows install the crate version the lockfile holds.
 

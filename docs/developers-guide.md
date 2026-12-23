@@ -1649,6 +1649,12 @@ two commit SHAs, which a checkout cannot do.
 what this guide says they do. The `docs-tooling` job runs it, because that is
 the cheapest lane on a pull request and already installs Python and uv.
 
+The `pgtestkit` install contract counts literal Cargo installs after leading
+variable assignments and the wrappers `env`, `sudo`, `command` and `time`.
+`workflow_install_commands.py` lists supported wrapper options and rejects
+unknown options on candidate package commands. Keep installs explicit. The
+check does not evaluate arbitrary shell functions or dynamic commands.
+
 A contract here asserts what would break a gate rather than what its author
 meant. Three rules follow from that, and each exists because a weaker reading
 passed against a tree it should have refused somewhere in this estate.

@@ -709,7 +709,7 @@ lines and removed 181. This includes `retry_tests.rs`, `subprocess_tests.rs`,
 nine files account for +1,646/-175, including inline unit tests. Separately,
 `fixture_fs.rs` and `fixture_fs_tests.rs` together changed by +277/-194.
 Infrastructure (`.config`, `.github`, `Makefile`, `scripts` and
-`tests/workflow_contracts`) added 1,502 lines and removed 288. These totals
+`tests/workflow_contracts`) added 1,571 lines and removed 288. These totals
 exclude documentation, the lockfile and the integration tests reported
 separately below.
 
@@ -743,7 +743,7 @@ separately below.
   `pg-embed-setup-unpriv@0.7.0` to `pgtestkit@0.9.0` (+14/-6 in each of
   `ci.yml` and `coverage-main.yml`). Each job adds a step to allocate a private
   versioned directory for the two release executables.
-- Tests and contracts: `test_embedded_postgres.py` (+83/-36) and the local
+- Tests and contracts: `test_embedded_postgres.py` (+113/-36) and the local
   PostgreSQL recipe/cache contracts were updated to the new name and now assert
   the worker requirement, version drift, removal of the old package, and the
   legacy cache repair/failure cases. To keep every source file under 400 lines,
@@ -752,7 +752,7 @@ separately below.
   `test_pgtestkit_warm_cache.py` (301 new lines, warm-up/cache/worker
   assertions) and `pgtestkit_make_support.py` (233 new lines, shared probes and
   fake-host builders). The formal review added `workflow_install_commands.py`
-  (136 new lines) for shell-command tokenization, with regressions in
+  (175 new lines) for shell-command tokenization, with regressions in
   `test_workflow_install_commands.py` (177 lines) and setup checks in
   `test_pgtestkit_tool_validation.py` (136 lines). The checksum repair added
   `test_pgtestkit_release_checksums.py` (79 new lines) and expanded the
