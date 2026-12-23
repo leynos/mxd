@@ -58,7 +58,7 @@ pub(super) enum WorkerVerificationError {
     #[error("PG_EMBEDDED_WORKER is set but empty; point it at a verified pg_worker or unset it")]
     EmptyWorkerOverride,
     /// No worker was found on `PATH` and no override was set.
-    #[error("pg_worker not found on PATH; run: cargo binstall pgtestkit@0.9.0")]
+    #[error("pg_worker not found on PATH; run: cargo binstall pgtestkit@0.9.1")]
     WorkerNotFound,
     /// The worker's file metadata could not be read.
     #[error("cannot access pg_worker at {path}: {source}")]

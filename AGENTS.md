@@ -386,7 +386,7 @@ project:
   migration-template key is derived from the embedded Diesel migration metadata
   in `mxd::db::MIGRATIONS`. Every cluster lifecycle launches the native
   `pg_worker` helper, provisioned from the same release archive with
-  `cargo binstall pgtestkit@0.9.0`. See "Embedded PostgreSQL in tests" in
+  `cargo binstall pgtestkit@0.9.1`. See "Embedded PostgreSQL in tests" in
   [`docs/developers-guide.md`](docs/developers-guide.md) for the local
   requirements and workflow contract.
 

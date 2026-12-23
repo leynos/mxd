@@ -45,7 +45,7 @@ pub(super) fn provision_worker()
 /// would claim a new, differently named slot.
 ///
 /// Upstream 0.7.0 fixed that race by holding `.claim-guard` across the sweep
-/// and slot creation, and `pgtestkit` 0.9.0 retains the fix. The retry is
+/// and slot creation, and `pgtestkit` 0.9.1 retains the fix. The retry is
 /// retained as defence until upstream issue
 /// [#516](https://github.com/leynos/pg-embed-setup-unpriv/issues/516) confirms
 /// the fix with a cross-process test and gives slot contention a typed error.

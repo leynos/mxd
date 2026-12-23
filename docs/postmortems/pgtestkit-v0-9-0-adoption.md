@@ -7,6 +7,13 @@ recommends upstream actions with links to tracked issues. The historical
 execution record, including the living plan's contemporaneous notes, is
 [`docs/execplans/issue-828-adopt-pgtestkit-v0-9-0.md`](../execplans/issue-828-adopt-pgtestkit-v0-9-0.md).
 
+> **0.9.1 update (2026-12-23):** The branch now ships `pgtestkit` 0.9.1.
+> The 0.9.0 measurements, assessments and upstream recommendations below
+> remain historical evidence. Version 0.9.1 removes YAML configuration
+> support, makes `json5` and `toml` explicit pgtestkit features, repairs stale
+> binary cache entries automatically, and resolves upstream #531, so the
+> disabled-format contracts are restored in PostgreSQL test builds.
+
 ## Revised worker handoff
 
 The original implementation checked the selected file but left discovery to

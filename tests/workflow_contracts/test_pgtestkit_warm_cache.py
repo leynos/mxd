@@ -115,7 +115,7 @@ def test_warm_postgres_requires_a_cache_directory(tmp_path: Path) -> None:
 
 def test_warm_postgres_fails_when_the_setup_version_drifts(tmp_path: Path) -> None:
     """A setup binary from another release fails the tool-version check."""
-    host = make_host(tmp_path, CacheLayout(setup_version="pgtestkit 0.9.1"))
+    host = make_host(tmp_path, CacheLayout(setup_version="pgtestkit 0.9.2"))
     result = run_make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
     assert result.returncode != 0, "version drift must fail the warm-up"
     assert "version mismatch" in result.stderr, result.stderr
@@ -235,12 +235,12 @@ def test_warm_postgres_rejects_a_manifest_with_the_wrong_version(
     host = make_host(tmp_path)
     manifest = Path(host.env["PGTESTKIT_RELEASE_CHECKSUMS"])
     manifest.write_text(
-        manifest.read_text("utf-8").replace("version 0.9.0", "version 0.9.1"),
+        manifest.read_text("utf-8").replace("version 0.9.1", "version 0.9.2"),
         encoding="utf-8",
     )
     result = run_make("warm-postgres", f"PG_WARM_DIR={tmp_path}/warm", env=host.env)
     assert result.returncode != 0, "a manifest version mismatch must fail the warm-up"
-    assert "release checksums are for version '0.9.1'" in result.stderr, result.stderr
+    assert "release checksums are for version '0.9.2'" in result.stderr, result.stderr
     assert not host.seen.exists(), (
         "the setup binary must not run with mismatched checksums"
     )

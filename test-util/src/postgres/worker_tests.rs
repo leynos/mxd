@@ -36,7 +36,7 @@ fn release_for(worker_sha256: &str) -> PinnedRelease {
         },
     );
     PinnedRelease {
-        version: "0.9.0".to_owned(),
+        version: "0.9.1".to_owned(),
         targets,
     }
 }
@@ -50,10 +50,10 @@ fn write_worker(directory: &Path, contents: &[u8]) -> PathBuf {
 
 #[test]
 fn parse_pinned_release_reads_version_and_targets() {
-    let manifest = format!("version 0.9.0\n{TEST_TARGET} {MATCHING_SHA256} {ZERO_SHA256}\n");
+    let manifest = format!("version 0.9.1\n{TEST_TARGET} {MATCHING_SHA256} {ZERO_SHA256}\n");
     let release = parse_pinned_release(&manifest).expect("a valid manifest should parse");
     assert_eq!(
-        release.version, "0.9.0",
+        release.version, "0.9.1",
         "the manifest version should be retained"
     );
     let digests = release
@@ -75,26 +75,26 @@ fn parse_pinned_release_rejects_malformed_rows() {
         ),
         (
             "short digest",
-            format!("version 0.9.0\n{TEST_TARGET} abc {ZERO_SHA256}\n"),
+            format!("version 0.9.1\n{TEST_TARGET} abc {ZERO_SHA256}\n"),
         ),
         (
             "duplicate target",
             format!(
-                "version 0.9.0\n{TEST_TARGET} {MATCHING_SHA256} {ZERO_SHA256}\n{TEST_TARGET} \
+                "version 0.9.1\n{TEST_TARGET} {MATCHING_SHA256} {ZERO_SHA256}\n{TEST_TARGET} \
                  {MATCHING_SHA256} {ZERO_SHA256}\n"
             ),
         ),
         (
             "duplicate version",
             format!(
-                "version 0.9.0\nversion 0.9.0\n{TEST_TARGET} {MATCHING_SHA256} {ZERO_SHA256}\n"
+                "version 0.9.1\nversion 0.9.1\n{TEST_TARGET} {MATCHING_SHA256} {ZERO_SHA256}\n"
             ),
         ),
         (
             "invalid setup digest",
-            format!("version 0.9.0\n{TEST_TARGET} {MATCHING_SHA256} ABC\n"),
+            format!("version 0.9.1\n{TEST_TARGET} {MATCHING_SHA256} ABC\n"),
         ),
-        ("no targets", "version 0.9.0\n".to_owned()),
+        ("no targets", "version 0.9.1\n".to_owned()),
     ];
     for (name, manifest) in cases {
         let error =
@@ -183,7 +183,7 @@ fn verify_worker_file_reports_a_digest_mismatch() {
                 "the expected digest should be reported"
             );
             assert_eq!(actual, OTHER_SHA256, "the actual digest should be reported");
-            assert_eq!(version, "0.9.0", "the pinned version should be reported");
+            assert_eq!(version, "0.9.1", "the pinned version should be reported");
             assert_eq!(target, TEST_TARGET, "the target should be reported");
         }
         other => panic!("expected ChecksumMismatch, got {other}"),

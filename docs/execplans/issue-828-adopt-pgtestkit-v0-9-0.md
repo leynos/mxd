@@ -8,6 +8,12 @@ Status: IN REVIEW — merge pending
 
 No `PLANS.md` was found in the repository root.
 
+> **Current release (2026-12-23):** The branch now ships `pgtestkit` 0.9.1.
+> The 0.9.0 implementation evidence and measurements in this plan and the
+> postmortem remain historical records. The 0.9.1 upgrade updates the
+> dependency and checksum manifest, restores the disabled-format contracts in
+> PostgreSQL builds, and keeps the same harness design.
+
 ## Purpose / big picture
 
 Move mxd's embedded-PostgreSQL test harness from `pg-embed-setup-unpriv` 0.7.0
@@ -1190,3 +1196,29 @@ Revision 11, 2026-12-23. The formal review of `f32b4d0` found a wrapped install
 could escape the exactly-once contract. Count leading assignments and supported
 wrappers, test both a valid wrapped install and a second source install, and
 reject ambiguous wrapper options. The published workflows use direct installs.
+
+Revision 12, 2026-12-23. Move the branch from `pgtestkit` 0.9.0 to 0.9.1:
+update the dependency and lockfile entry, replace the pinned release checksums,
+update current version references, and correct the disabled-format
+feature-unification note. Upstream 0.9.1 removes YAML configuration support,
+makes `json5` and `toml` explicit features, and fixes #531, so the JSON5 and
+YAML disabled-format contracts run again in PostgreSQL test builds. `pgtestkit`
+0.9.1 no longer contributes `serde-saphyr` or `smallvec` 2.x to the dependency
+graph; the remaining `Cargo.lock` entries come from mxd's own optional `yaml`
+feature enabling `ortho_config/yaml`, so they are retained rather than removing
+YAML support. The `yaml` feature also keeps `smallvec 2.0.0-beta.4` locked; a
+future lockfile refresh may resolve `serde-saphyr` to a release requiring a
+newer Rust compiler, so this should be revisited when YAML support is next
+touched. Historical 0.9.0 measurements remain unchanged.
+
+Local gates on the 0.9.1 candidate (2026-12-23, sequential, logs
+`/tmp/gate-0.9.1-*.out`): `make check-fmt` passed; `make markdownlint` reported
+0 issues in 85 files; `make nixie` validated all diagrams;
+`make test-workflow-contracts` passed 361 tests; `make check-locked` passed;
+`make typecheck` passed all three feature sets; `make lint` passed (interrogate
+100%; Clippy and Whitaker clean for all three feature sets); `make test` passed
+all suites (552 PostgreSQL nextest tests plus 57 `test-util` postgres lib
+tests, 633 SQLite, 606 wireframe-only, 3 rstest-bdd UI, 3 verification, 69 fuzz
+with 1 skipped, 8 concurrency plus 7 doctests, 29 member tests, and workspace
+doctests). The restored disabled-format contracts ran in the PostgreSQL test
+build.

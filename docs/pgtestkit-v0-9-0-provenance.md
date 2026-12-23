@@ -127,3 +127,28 @@ does not construct `TestBootstrapSettings` literals. The Linux
 runtime-compatibility preflight that arrived in 0.8.0 still runs on the normal
 bootstrap path, so an incompatible host fails the PostgreSQL test bootstrap;
 the imported guide lists the supported host images and runtime packages.
+
+## Update to v0.9.1
+
+The branch now ships `pgtestkit` 0.9.1. The v0.9.0 guides above remain the
+vendored upstream documentation for the release that introduced the package
+rename and are retained unchanged. The published `pgtestkit` 0.9.1 crate has
+SHA-256 `a0e2146f1d2713adade4e4b5a48afdfd24f661a797d946d46b3300432870d009`. The
+`v0.9.1` annotated tag object `a4a06d237bcaa88bbb5fe05234d4f28295b69d8d` peels
+to commit `7330041aec7583cea3d0ff510743ccc8b048ff43`, which the published
+crate's `.cargo_vcs_info.json` names. The 0.9.1 release archives were checked
+against the published `.sha256` assets before extracting the binary digests now
+recorded in `test-util/src/postgres/pgtestkit-release-checksums.txt`:
+
+| Target triple               | Release archive SHA-256                                            |
+| --------------------------- | ------------------------------------------------------------------ |
+| `aarch64-apple-darwin`      | `0f90e9ed7d246c9a219ff8549c6a94f7444238dc46519e4f5d810d0c0695d225` |
+| `aarch64-unknown-linux-gnu` | `7bc5f9ba578e272c56dfa18b937a060c77844eb5d68adb5a1b64821627a97cca` |
+| `x86_64-apple-darwin`       | `3b5f13c3f861f26eee5c3defb95fe830673541b1f33beb298a912ec1a41911d6` |
+| `x86_64-pc-windows-msvc`    | `656b6632de21773d849c9feb1e253e104ff157af8ff0bd2187b339fff125fcae` |
+| `x86_64-unknown-linux-gnu`  | `1cb5e16b11dafa16239896a99b7cf3bd697fbf14a3811eb817d9f4aea29888f7` |
+
+The v0.9.1 release removes YAML configuration support, makes `json5` and `toml`
+explicit pgtestkit features, and repairs stale binary cache entries
+automatically. See the upstream
+[v0.9.1 upgrade note](https://github.com/leynos/pg-embed-setup-unpriv/blob/v0.9.1/docs/v0-9-1-migration-guide.md).

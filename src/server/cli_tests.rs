@@ -362,15 +362,11 @@ mod precedence;
 #[path = "cli_tests/argument_scanning.rs"]
 mod argument_scanning;
 
-// `pgtestkit`, reached through `test-util/postgres`, depends on
-// `ortho_config` with `json5`, `yaml` and `toml` unconditionally enabled.
-// Cargo unifies those features into the single `ortho_config` 0.12.0 build,
-// so a postgres test build accepts those formats even when mxd's own `json5`
-// and `yaml` features are off. The disabled-format contracts therefore apply
-// only to feature graphs without that unification.
-#[cfg(all(
-    not(all(feature = "json5", feature = "yaml")),
-    not(feature = "postgres")
-))]
+// `pgtestkit`, reached through `test-util/postgres`, depends on `ortho_config`
+// with only `serde_json` and `toml` enabled, and `test-util` disables its
+// default `json5` feature. Cargo therefore unifies only TOML into a postgres
+// test build, while mxd's own `json5` and `yaml` features still decide those
+// formats. The disabled-format contracts run wherever either format is off.
+#[cfg(not(all(feature = "json5", feature = "yaml")))]
 #[path = "cli_tests/disabled_formats.rs"]
 mod disabled_formats;

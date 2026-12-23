@@ -84,7 +84,7 @@ fn cached_fallback<T>(
 /// Keep the fallback alive until the upstream shutdown hook runs at exit.
 /// For example, successful registration returns a process-lifetime handle.
 ///
-/// `pgtestkit` 0.9.0 removed `ensure_worker_env` and
+/// `pgtestkit` has removed `ensure_worker_env` and
 /// `ClusterGuard::with_worker_guard`. Every lifecycle launches `pg_worker`
 /// with the prepared environment in its request, so the guard only has to be
 /// forgotten after the exit hook is armed, as the upstream shared singleton

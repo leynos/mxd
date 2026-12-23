@@ -13,7 +13,7 @@ codebase, plus the PostgreSQL helper needed for integration coverage.
 - `cargo-audit` available for `make audit`; CI installs it with
   `cargo binstall --no-confirm cargo-audit`.
 - Optional: `pgtestkit` and its matching `pg_worker` helper for
-  PostgreSQL-backed tests (`cargo binstall pgtestkit@0.9.0`).
+  PostgreSQL-backed tests (`cargo binstall pgtestkit@0.9.1`).
 
 ### SQLite prerequisites
 
@@ -166,7 +166,7 @@ installed under its resolved directory, and user-local tools under
 ## Embedded PostgreSQL in tests
 
 Every PostgreSQL test, locally and in CI, runs against an embedded cluster
-started by `pgtestkit` 0.9.0. There is no external database option: the
+started by `pgtestkit` 0.9.1. There is no external database option: the
 `POSTGRES_TEST_URL` override and the CI `postgres:15` service container that
 fed it are gone, and a cluster that fails to start fails the test rather than
 skipping it. `make test-postgres` needs no database running.
@@ -175,7 +175,7 @@ skipping it. `make test-postgres` needs no database running.
 
 A library dependency alone installs no binaries. Install the `pgtestkit` setup
 binary and its matching `pg_worker` helper together from one tagged release
-archive with `cargo binstall pgtestkit@0.9.0`; the archive publishes both
+archive with `cargo binstall pgtestkit@0.9.1`; the archive publishes both
 binaries at the same version. Keep `pg_worker` on `PATH` or set
 `PG_EMBEDDED_WORKER` to its absolute path. Every cluster lifecycle, privileged
 or unprivileged, launches `pg_worker`; only bootstrap preparation can succeed
@@ -188,7 +188,7 @@ that no `pg-embed-setup-unpriv` package remains in the lockfile.
 `cleanup` and `cleanup-full`; it has no `--version` flag. Version alignment is
 therefore checked by binary identity against the pinned release.
 `test-util/src/postgres/pgtestkit-release-checksums.txt` records the SHA-256
-digests of `pg_worker` and `pgtestkit` from each official v0.9.0 release
+digests of `pg_worker` and `pgtestkit` from each official v0.9.1 release
 archive (Linux x86_64 and aarch64 GNU, macOS x86_64 and aarch64, Windows x86_64
 MSVC), together with the release version. The archive digests were verified
 against the published release `.sha256` assets before extracting the binary
@@ -270,7 +270,7 @@ its owner fail with `slot lock ... is already held`. Upstream 0.7.0 changed
 that: `claim_slot_with_hooks` holds `.claim-guard` across both the dead-slot
 sweep and the creation and locking of the new slot, with a regression test that
 pauses the first claim in its sweep and after its slot is created. `pgtestkit`
-0.9.0 retains that ordering, so the original race appears fixed. Upstream issue
+0.9.1 retains that ordering, so the original race appears fixed. Upstream issue
 [#516](https://github.com/leynos/pg-embed-setup-unpriv/issues/516)
 has not yet confirmed the fix with a cross-process concurrency test or supplied
 a typed slot-contention error, so the local retry and fallback stay as defence
@@ -289,7 +289,7 @@ contention, `shared.rs` starts a separate shared cluster through the retry
 path, caches the fallback result, and registers its shutdown hook. Each
 fallback attempt calls the same verifier used for primary handoff. This retains
 the selected worker and shutdown settings without rediscovering either from the
-process environment. `pgtestkit` 0.9.0 removed `ensure_worker_env` and
+process environment. `pgtestkit` no longer has `ensure_worker_env` or
 `ClusterGuard::with_worker_guard`; no replacement is needed because every
 lifecycle now launches `pg_worker` and passes the prepared environment in the
 worker request. The fallback therefore registers
@@ -332,7 +332,7 @@ the run.
 
 ### The bundle is not pinned
 
-`pgtestkit` 0.9.0 depends on `postgresql_archive` 0.22.0, which extracts tar
+`pgtestkit` 0.9.1 depends on `postgresql_archive` 0.22.0, which extracts tar
 hard links. The October theseus rebuilds (18.6.1 and later) express their
 time-zone aliases as hard links; the `postgresql_archive` 0.20.x extractor
 shipped by the 0.6 helper skipped them, and every diesel connection then failed
@@ -349,7 +349,7 @@ bundle, export `PG_VERSION_REQ` with an exact requirement, such as `=17.11.0`.
 `pgtestkit` caches a cluster bootstrap failure for the rest of a test process,
 so a download failing inside the suite would fail every later test in that
 process. CI installs both `pgtestkit` and `pg_worker` from the release archive
-at the crate's locked version (`cargo binstall pgtestkit@0.9.0`) and runs
+at the crate's locked version (`cargo binstall pgtestkit@0.9.1`) and runs
 `make warm-postgres` first. That target runs `pgtestkit` with throwaway install
 and data directories under `.pg-embedded/warm`, which selects the same bundle
 as the tests and fills the binary cache named by `PG_BINARY_CACHE_DIR`. The
@@ -375,22 +375,27 @@ a cold cache on a shared address.
 
 ### The warm-up verifies the cache and repairs legacy time-zone aliases
 
-A fresh `pgtestkit` 0.9.0 extraction of the newest bundle (19.0.0) with the
-matching 0.9.0 `pg_worker` writes `share/timezone/UTC` and `share/timezone/UCT`
+A fresh `pgtestkit` 0.9.1 extraction of the newest bundle (19.0.0) with the
+matching 0.9.1 `pg_worker` writes `share/timezone/UTC` and `share/timezone/UCT`
 as regular files, and `UTC`, `UCT` and `Etc/UTC` are present in the install
 tree: `postgresql_archive` 0.22.0 extracts the tar hard links that the older
 0.20.x extractor shipped by the 0.6 helper skipped. A fresh extraction
 therefore needs no repair. An older cache entry written by a skip-hard-link
-download can still be present locally or on a persisted runner, and `pgtestkit`
-trusts an entry that has `.complete` and `bin/` without validating its
-time-zone data. The extraction is performed by `pg_worker`, so an old worker
-(for example a residual 0.5.2 `pg_worker` in `~/.cargo/bin`, built with the
-0.20.x extractor) still skips hard links and loses those files; the tool check
-and runtime verification reject any worker whose digest does not match the
-pinned release.
+download can still be present locally or on a persisted runner. `pgtestkit`
+0.9.1 skips such an entry and repairs it from the archive under the entry lock,
+or fails with an error naming the rejected path and missing file if that fetch
+fails. A stale installation directory is different: unless a good cache entry
+can overwrite it, `pgtestkit` 0.9.1 refuses it with an error naming the
+directory. Follow section 3 of the upstream
+[v0.9.1 upgrade note](https://github.com/leynos/pg-embed-setup-unpriv/blob/v0.9.1/docs/v0-9-1-migration-guide.md)
+before deleting such a directory. The extraction is performed by `pg_worker`,
+so an old worker (for example a residual 0.5.2 `pg_worker` in `~/.cargo/bin`,
+built with the 0.20.x extractor) still skips hard links and loses those files;
+the tool check and runtime verification reject any worker whose digest does not
+match the pinned release.
 
-`make warm-postgres` therefore runs `scripts/verify-pgtestkit-cache.sh` over
-both the binary cache and the throwaway install tree. Make invokes `--repair`
+`make warm-postgres` also runs `scripts/verify-pgtestkit-cache.sh` over both
+the binary cache and the throwaway install tree. Make invokes `--repair`
 explicitly before read-only verification. Repair restores a missing or dangling
 `share/timezone/UTC` alias when a usable `share/timezone/UCT` entry exists,
 preserving the old #665 workaround for legacy entries, and follows a symlinked
@@ -449,8 +454,13 @@ incomplete-cache, missing-root, empty-cache and missing-variable cases.
 ## PostgreSQL migration strategy (v0.9.0)
 
 The adoption of `pgtestkit` 0.9.0 from `pg-embed-setup-unpriv` 0.7.0 crosses
-the upstream v0.8.0 and v0.9.0 steps. The handle/guard split, the template
-helpers, and the `async-api` signatures mxd uses are unchanged. The upstream
+the upstream v0.8.0 and v0.9.0 steps. The branch now ships `pgtestkit` 0.9.1;
+the upstream
+[v0.9.1 upgrade note](https://github.com/leynos/pg-embed-setup-unpriv/blob/v0.9.1/docs/v0-9-1-migration-guide.md)
+records the later removal of YAML configuration support, the explicit `json5`
+and `toml` features, and the automatic stale-cache repair. The handle/guard
+split, the template helpers, and the `async-api` signatures mxd uses are
+unchanged. The upstream
 [v0.9.0 migration guide](pgtestkit-v0-9-0-migration-guide.md) records the API
 removals; its users' guide is
 [`pgtestkit-users-guide.md`](pgtestkit-users-guide.md). mxd uses

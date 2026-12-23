@@ -2804,9 +2804,9 @@ dependencies = [
 
 [[package]]
 name = "pgtestkit"
-version = "0.9.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be1bf85a822b7a7798c052977ab1936f4a7c945784401cb2a168e02ef46bd5b0"
+checksum = "a0e2146f1d2713adade4e4b5a48afdfd24f661a797d946d46b3300432870d009"
 dependencies = [
  "camino",
  "cap-std",

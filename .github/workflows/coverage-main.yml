@@ -106,7 +106,7 @@ jobs:
           baseline-artefact-name: coverage-baseline-handover
       - name: Allocate a private pgtestkit release directory
         run: |
-          tools=$(mktemp -d "$RUNNER_TEMP/pgtestkit-0.9.0.XXXXXXXX")
+          tools=$(mktemp -d "$RUNNER_TEMP/pgtestkit-0.9.1.XXXXXXXX")
           {
             echo "PGTESTKIT_BIN=$tools"
             echo "PG_EMBEDDED_WORKER=$tools/pg_worker"
@@ -114,7 +114,7 @@ jobs:
       - name: Install pgtestkit
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: cargo binstall --no-confirm --install-path "$PGTESTKIT_BIN" pgtestkit@0.9.0
+        run: cargo binstall --no-confirm --install-path "$PGTESTKIT_BIN" pgtestkit@0.9.1
       # pgtestkit caches a cluster bootstrap failure for the rest of a test
       # process, so a download failing mid-suite would fail every later test in
       # that process. Downloading first leaves no download inside the suite.

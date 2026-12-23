@@ -965,12 +965,13 @@ file sources rather than changing the process environment. The optional `json5`
 and `yaml` features are forwarded through both the runtime crate and
 `cli-defs`, so build-time and runtime consumers resolve the same format
 support. The YAML tests cover YAML 1.2 string scalars and duplicate-key
-failures. In a PostgreSQL test build, `pgtestkit` enables `ortho_config`'s
-`json5`, `yaml` and `toml` features and Cargo unifies them into the single
-`ortho_config` 0.12.0 dependency, so those formats parse even when mxd's own
-`json5` and `yaml` features are off; the disabled-format contracts therefore
-run only in feature graphs without that unification. The mxd binary's non-test
-graph does not include `pgtestkit`.
+failures. In a PostgreSQL test build, `pgtestkit` 0.9.1 enables only
+`ortho_config`'s `serde_json` and `toml` features, and `test-util` disables
+`pgtestkit`'s default `json5` feature, so Cargo unifies only TOML into the
+single `ortho_config` 0.12.0 dependency. JSON5 and YAML therefore remain
+disabled when mxd's own `json5` and `yaml` features are off, and the
+disabled-format contracts run in PostgreSQL test builds as well as other
+feature graphs. The mxd binary's non-test graph does not include `pgtestkit`.
 
 ## Database Support (SQLite and PostgreSQL via Diesel)
 
@@ -3112,9 +3113,9 @@ end-to-end protocol compliance with real clients.
 
 ### Embedded Postgres for Testing
 
-PostgreSQL tests use `pgtestkit` 0.9.0 through the fixtures in
+PostgreSQL tests use `pgtestkit` 0.9.1 through the fixtures in
 `test-util/src/postgres/`. Every cluster lifecycle launches `pg_worker`.
-`cargo binstall pgtestkit@0.9.0` provisions both binaries from the same release
+`cargo binstall pgtestkit@0.9.1` provisions both binaries from the same release
 archive, and both coverage workflows and `make warm-postgres` use that archive.
 A worker matching the locked release is required and checked. The setup binary's
 `--version` is compared with `Cargo.lock`, and both binaries' SHA-256 digests
@@ -3150,7 +3151,7 @@ concurrent filesystem mutation are unsupported.
 Fresh cluster starts and template fallback retain the bounded slot-contention
 retry and cached fallback from #668. Upstream 0.7.0 moved `.claim-guard` across
 the dead-slot sweep and the creation and locking of the next slot, and
-`pgtestkit` 0.9.0 retains that ordering, so the 0.6.3 race appears fixed.
+`pgtestkit` 0.9.1 retains that ordering, so the 0.6.3 race appears fixed.
 Upstream issue
 [#516](https://github.com/leynos/pg-embed-setup-unpriv/issues/516) has not yet
 confirmed the fix with a cross-process concurrency test or given slot
@@ -3176,7 +3177,9 @@ See the
 for test commands and telemetry, the
 [pgtestkit users' guide](pgtestkit-users-guide.md) for the supported APIs, and
 the [v0.9.0 migration guide](pgtestkit-v0-9-0-migration-guide.md) for the
-upstream changes absorbed by the adoption.
+upstream changes absorbed by the adoption, and the
+[v0.9.1 upgrade note](https://github.com/leynos/pg-embed-setup-unpriv/blob/v0.9.1/docs/v0-9-1-migration-guide.md)
+for the later changes shipped by this branch.
 
 For SQLite tests, it’s simpler: we can use `:memory:` or temp files and run
 migrations there. Many tests are written generic enough that they run under

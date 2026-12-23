@@ -2,8 +2,10 @@
 //!
 //! Verify the selected facade's Cargo features before running these tests:
 //! dependency feature unification can enable a format independently of mxd's
-//! feature flags. The postgres test lane is excluded because `pgtestkit`'s
-//! `ortho_config` dependency enables `json5`, `yaml` and `toml` unconditionally.
+//! feature flags. `pgtestkit` 0.9.1 enables only `ortho_config`'s `serde_json`
+//! and `toml` features, and `test-util` disables its default `json5` feature,
+//! so only TOML is always enabled; JSON5 and YAML remain governed by mxd's own
+//! features, including in PostgreSQL test builds.
 
 use anyhow::{Context, Result, anyhow};
 use ortho_config::OrthoError;

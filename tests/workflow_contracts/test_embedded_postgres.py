@@ -12,7 +12,7 @@ unless `PG_PASSWORD` fixes one, and a cluster directory left by one process
 then refuses the next, so each such job pins it. A cluster bootstrap failure
 is cached for the rest of a test process, so the binaries are downloaded by
 `make warm-postgres` before the tests start rather than by the first test.
-No job pins the PostgreSQL bundle: pgtestkit 0.9.0 extracts hard links, so the
+No job pins the PostgreSQL bundle: pgtestkit 0.9.1 extracts hard links, so the
 newest bundle works; see the no-pin contract for why.
 
 The tests themselves run in parallel. pgtestkit gives every cluster its own
@@ -240,7 +240,7 @@ def test_the_postgres_profile_keeps_its_time_budget() -> None:
 def test_no_postgres_job_pins_the_bundle(documents) -> None:
     """No job that runs the PostgreSQL tests pins the PostgreSQL bundle.
 
-    pgtestkit 0.9.0 extracts hard links, so the newest bundle works and the
+    pgtestkit 0.9.1 extracts hard links, so the newest bundle works and the
     exact `PG_VERSION_REQ` pin the 0.6 harness needed is gone.
     """
     for expected in POSTGRES_TEST_STEPS:
@@ -269,7 +269,7 @@ def _assert_helper_install(
 
     The version must come from `cargo binstall`, whose `pgtestkit` release
     archive contains both binaries at that version. A job installing
-    `pgtestkit@0.9.00` fails for lock `0.9.0`.
+    `pgtestkit@0.9.10` fails for lock `0.9.1`.
     """
     versions: list[tuple[str, bool]] = []
     for step in _steps(job):
@@ -285,16 +285,16 @@ def _assert_helper_install(
 @pytest.mark.parametrize(
     ("run", "valid"),
     [
-        ("cargo binstall pgtestkit@0.9.0", True),
-        ("cargo binstall pgtestkit@0.9.0 # trailing comment", True),
+        ("cargo binstall pgtestkit@0.9.1", True),
+        ("cargo binstall pgtestkit@0.9.1 # trailing comment", True),
         ("cargo binstall something-else", False),
-        ("cargo binstall pgtestkit@0.9.00", False),
-        ("cargo install pgtestkit@0.9.0", False),
-        ("cargo binstall pgtestkit@0.9.0 pgtestkit@0.9.1", False),
-        ("cargo binstall pgtestkit@0.9.0 pgtestkit@0.9.0", False),
-        ("cargo binstall cargo-nextest\ncargo install pgtestkit@0.9.0", False),
-        ("# cargo binstall pgtestkit@0.9.0", False),
-        ('echo "cargo binstall pgtestkit@0.9.0"', False),
+        ("cargo binstall pgtestkit@0.9.10", False),
+        ("cargo install pgtestkit@0.9.1", False),
+        ("cargo binstall pgtestkit@0.9.1 pgtestkit@0.9.2", False),
+        ("cargo binstall pgtestkit@0.9.1 pgtestkit@0.9.1", False),
+        ("cargo binstall cargo-nextest\ncargo install pgtestkit@0.9.1", False),
+        ("# cargo binstall pgtestkit@0.9.1", False),
+        ('echo "cargo binstall pgtestkit@0.9.1"', False),
     ],
     ids=[
         "locked",
@@ -315,10 +315,10 @@ def test_helper_install_contract_rejects_missing_or_wrong_versions(
     """The version contract refuses missing, partial and duplicate installs."""
     job = {"steps": [{"run": run}]}
     if valid:
-        _assert_helper_install(job, "test", "0.9.0")
+        _assert_helper_install(job, "test", "0.9.1")
     else:
         with pytest.raises(AssertionError, match="must install"):
-            _assert_helper_install(job, "test", "0.9.0")
+            _assert_helper_install(job, "test", "0.9.1")
 
 
 @pytest.mark.parametrize(
@@ -337,18 +337,18 @@ def test_helper_install_contract_rejects_missing_or_wrong_versions(
 )
 def test_wrapped_install_is_counted_once(prefix: str) -> None:
     """Accept a wrapped release install but reject an additional source install."""
-    release = "cargo binstall pgtestkit@0.9.0"
-    _assert_helper_install({"steps": [{"run": f"{prefix} {release}"}]}, "test", "0.9.0")
-    run = f"{release}\n{prefix} cargo install pgtestkit@0.9.1"
+    release = "cargo binstall pgtestkit@0.9.1"
+    _assert_helper_install({"steps": [{"run": f"{prefix} {release}"}]}, "test", "0.9.1")
+    run = f"{release}\n{prefix} cargo install pgtestkit@0.9.2"
     with pytest.raises(AssertionError, match="must install"):
-        _assert_helper_install({"steps": [{"run": run}]}, "test", "0.9.0")
+        _assert_helper_install({"steps": [{"run": run}]}, "test", "0.9.1")
 
 
 def test_unknown_wrapper_option_cannot_hide_a_second_install() -> None:
     """Fail closed when the boundary between wrapper and installer is unclear."""
-    run = "cargo binstall pgtestkit@0.9.0\nenv -S cargo install pgtestkit@0.9.1"
+    run = "cargo binstall pgtestkit@0.9.1\nenv -S cargo install pgtestkit@0.9.2"
     with pytest.raises(ValueError, match="unsupported env option"):
-        _assert_helper_install({"steps": [{"run": run}]}, "test", "0.9.0")
+        _assert_helper_install({"steps": [{"run": run}]}, "test", "0.9.1")
 
 
 def test_the_installed_helper_matches_the_locked_version(documents) -> None:
@@ -394,4 +394,4 @@ def test_one_pgtestkit_and_one_ortho_config_resolve() -> None:
             f"expected one {package} in Cargo.lock, found {versions}"
         )
         if package == CRATE:
-            assert versions == ["0.9.0"], f"expected pgtestkit 0.9.0, found {versions}"
+            assert versions == ["0.9.1"], f"expected pgtestkit 0.9.1, found {versions}"

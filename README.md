@@ -96,7 +96,7 @@ cargo test
 Integration tests live in the repository's `tests/` directory.
 
 With the `postgres` feature, database tests use embedded PostgreSQL started by
-`pgtestkit` 0.9.0. Install the tools with `cargo binstall pgtestkit@0.9.0` and
+`pgtestkit` 0.9.1. Install the tools with `cargo binstall pgtestkit@0.9.1` and
 keep `pg_worker` on `PATH` or set `PG_EMBEDDED_WORKER`. See
 [testing against PostgreSQL](docs/users-guide.md#testing-against-postgresql)
 for verification and troubleshooting.

@@ -274,7 +274,7 @@ worker checks run before setup and cache validation follows it:
 <!-- tested-example: users-guide-warm-postgres -->
 ```sh
 export PG_BINARY_CACHE_DIR="${PG_BINARY_CACHE_DIR:-$PWD/.pg-embedded/binaries}"
-cargo binstall pgtestkit@0.9.0
+cargo binstall pgtestkit@0.9.1
 make warm-postgres
 ```
 
@@ -284,7 +284,7 @@ the matching `pg_worker` helper. Keep `pg_worker` on `PATH` or set
 unprivileged execution, runs through the worker. The `make warm-postgres` and
 `make test-postgres` tool checks compare the setup binary's version with
 `Cargo.lock` and verify the SHA-256 digests of both binaries against the pinned
-`pgtestkit` 0.9.0 release archives for the host target. The test harness
+`pgtestkit` 0.9.1 release archives for the host target. The test harness
 repeats the `pg_worker` digest check before any cluster starts, including raw
 Cargo invocations and `PG_EMBEDDED_WORKER` selections. A matching release
 worker is accepted wherever `PG_EMBEDDED_WORKER` points; a different release or

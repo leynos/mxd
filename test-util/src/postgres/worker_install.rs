@@ -285,11 +285,11 @@ mod tests {
             config: pgtestkit::TestBootstrapConfig::new(pgtestkit::PgEnvCfg::default()),
         };
         let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-        let manifest = format!("version 0.9.0\ntest {digest} {digest}");
+        let manifest = format!("version 0.9.1\ntest {digest} {digest}");
         let release = super::parse_pinned_release(&manifest).map_err(anyhow::Error::msg)?;
         let plan = super::WorkerPlan::new(inputs, release, "test");
         let expected = base
-            .join(".cache/mxd/pgtestkit/0.9.0/test")
+            .join(".cache/mxd/pgtestkit/0.9.1/test")
             .join(super::WORKER_BINARY_NAME);
         anyhow::ensure!(
             plan.verified_config().is_err() && !base.join(".cache").try_exists()?,

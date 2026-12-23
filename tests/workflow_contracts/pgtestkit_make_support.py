@@ -114,7 +114,7 @@ class CacheLayout(typ.NamedTuple):
     """
 
     populates_cache: bool = True
-    setup_version: str = "pgtestkit 0.9.0"
+    setup_version: str = "pgtestkit 0.9.1"
     worker: typ.Literal["beside", "ambient", "missing"] = "beside"
     timezone: typ.Literal["valid", "missing_utc", "dangling_utc", "missing_both"] = (
         "valid"
@@ -150,7 +150,7 @@ def write_release_checksums(path: Path, setup_body: str, worker_body: str) -> Pa
     setup_digest = sha256_text(setup_body)
     lines = [
         "# fake release checksums",
-        "version 0.9.0",
+        "version 0.9.1",
         *(f"{target} {worker_digest} {setup_digest}" for target in RELEASE_TARGETS),
     ]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")

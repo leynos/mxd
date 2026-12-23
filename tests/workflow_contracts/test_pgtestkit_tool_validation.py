@@ -33,7 +33,7 @@ def test_manifest_failure_prevents_setup_execution(
     lines = manifest.read_text().splitlines()
     row = lines[2]
     if defect == "duplicate_version":
-        lines.append("version 0.9.0")
+        lines.append("version 0.9.1")
     elif defect == "duplicate_target":
         lines.extend(lines[2:])
     elif defect == "extra_field":
@@ -109,7 +109,7 @@ def test_private_stage_rechecks_digest_and_cleans_up(
         [
             "bash",
             "-c",  # noqa: S607 - bash is on PATH
-            'source "$1"; stage_worker_for_setup "$2" "$3" "$4" 0.9.0',
+            'source "$1"; stage_worker_for_setup "$2" "$3" "$4" 0.9.1',
             "stage-test",
             str(script),
             str(source),
