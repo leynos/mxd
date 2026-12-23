@@ -25,10 +25,11 @@ _WRAPPER_VALUES = {
     "sudo": {"-u", "--user", "-g", "--group", "-h", "--host"},
 }
 # None forbids assignments after the wrapper; True uses decoded arguments and
-# False uses the raw shell word, as the shell does for `time`.
+# False uses the raw shell word, as the shell does for `time`. `sudo` accepts
+# VAR=value arguments before the command, while `command` does not.
 _WRAPPER_ASSIGNMENTS: dict[str, bool | None] = {
     "env": True,
-    "sudo": None,
+    "sudo": True,
     "command": None,
     "time": False,
 }

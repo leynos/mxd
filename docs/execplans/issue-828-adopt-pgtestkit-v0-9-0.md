@@ -1240,3 +1240,12 @@ for complexity (`_after_options` Complex Method and Overall Code Complexity,
 peeling into `_is_wrapper` and `_peel_prefix`. Local `cs review` scores
 `workflow_install_commands.py` 10.0 with no findings; the contract suite still
 passes 383 tests.
+
+Revision 15, 2026-12-23. The reassessment of `a1afb7b` found one remaining
+workflow-contract defect: `sudo` accepts `VAR=value` assignments before the
+command, so ignoring a second `sudo CI=1 cargo install pgtestkit --version …`
+could let the exactly-once check pass. Revision 13's rejection of assignments
+after `sudo` was therefore wrong. Treat assignments after `sudo` as decoded
+arguments while keeping `command` strict, add wrapped-install contract cases
+including `sudo CI=1` for both a sole release install and a second source
+install, and record the workflow contract suite now passing 387 tests.

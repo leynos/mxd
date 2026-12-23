@@ -332,6 +332,7 @@ def test_helper_install_contract_rejects_missing_or_wrong_versions(
         "env -i MODE=test",
         "sudo",
         "sudo -u builder",
+        "sudo CI=1",
         "command",
         "time",
         "time -p command env -u MODE",
