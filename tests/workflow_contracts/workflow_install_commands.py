@@ -67,6 +67,7 @@ _INSTALL_VALUE_OPTIONS = frozenset(
         "--github-token",
     }
 )
+_SPLIT_STRING_OPTIONS = frozenset({"-S", "--split-string"})
 _PACKAGE = re.compile(r"pgtestkit@(.+)")
 _SEPARATOR = re.compile(r"[;&|<>()\n]+")
 _SHELL_TOKEN = re.compile(
@@ -169,20 +170,30 @@ def _shell_commands(run: str) -> list[list[_ShellWord]]:
     ]
 
 
+def _is_option(word: str) -> bool:
+    """Report whether a shell word is parsed as a command-line option."""
+    return word.startswith("-")
+
+
+def _wrapper_step(words: list[_ShellWord], wrapper: str, index: int) -> int:
+    """Consume one wrapper option and return the next word index."""
+    option = words[index].text
+    if option in _WRAPPER_FLAGS[wrapper]:
+        return index + 1
+    if option not in _WRAPPER_VALUES.get(wrapper, set()):
+        raise ValueError(f"unsupported {wrapper} option in pgtestkit install")
+    # `env -S` consumes the next word as its own command string, not as a
+    # plain argument, so reject it rather than guess its parsing.
+    if option in _SPLIT_STRING_OPTIONS or index + 1 >= len(words):
+        raise ValueError(f"unsupported {wrapper} option in pgtestkit install")
+    return index + 2
+
+
 def _after_options(words: list[_ShellWord], wrapper: str, index: int) -> int:
     """Consume known wrapper options and reject ambiguous installer syntax."""
-    while index < len(words) and words[index].text.startswith("-"):
+    while index < len(words) and _is_option(words[index].text):
         option = words[index].text
-        if option in _WRAPPER_VALUES.get(wrapper, set()):
-            # `env -S` consumes the next word as its own command string, not
-            # as a plain argument, so reject it rather than guess its parsing.
-            if option in {"-S", "--split-string"} or index + 1 >= len(words):
-                raise ValueError(f"unsupported {wrapper} option in pgtestkit install")
-            index += 2
-        elif option in _WRAPPER_FLAGS[wrapper]:
-            index += 1
-        else:
-            raise ValueError(f"unsupported {wrapper} option in pgtestkit install")
+        index = _wrapper_step(words, wrapper, index)
         if option == "--":
             break
     return index
@@ -196,8 +207,15 @@ def _is_assignment(word: _ShellWord, allow_decoded: bool | None) -> bool:
     return _ASSIGNMENT.match(candidate) is not None
 
 
-def _executable(words: list[_ShellWord]) -> list[str]:
-    """Peel only recognized prefixes, never search arbitrary arguments for Cargo."""
+def _is_wrapper(word: _ShellWord, time_available: bool) -> bool:
+    """Report whether a word names a wrapper usable at this pipeline position."""
+    if word.text == "time":
+        return time_available
+    return word.text in _WRAPPER_FLAGS
+
+
+def _peel_prefix(words: list[_ShellWord]) -> int:
+    """Return the index where the executable command begins."""
     index = 0
     allow_decoded: bool | None = False
     # Bash recognizes `time` only at the start of a pipeline, before any
@@ -205,9 +223,7 @@ def _executable(words: list[_ShellWord]) -> list[str]:
     time_available = True
     while index < len(words):
         word = words[index]
-        is_time = word.text == "time" and time_available
-        is_wrapper = word.text in _WRAPPER_FLAGS and (word.text != "time" or is_time)
-        if is_wrapper:
+        if _is_wrapper(word, time_available):
             index = _after_options(words, word.text, index + 1)
             allow_decoded = _WRAPPER_ASSIGNMENTS[word.text]
             time_available = False
@@ -216,6 +232,12 @@ def _executable(words: list[_ShellWord]) -> list[str]:
             time_available = False
         else:
             break
+    return index
+
+
+def _executable(words: list[_ShellWord]) -> list[str]:
+    """Peel only recognized prefixes, never search arbitrary arguments for Cargo."""
+    index = _peel_prefix(words)
     return [word.text for word in words[index:]]
 
 
@@ -231,31 +253,37 @@ def _cargo_install(command: list[str]) -> tuple[str, list[str]] | None:
     return rest[0], rest[1:]
 
 
+def _version_argument(argument: str, rest: Iterator[str]) -> tuple[bool, str | None]:
+    """Consume a `--version` option or its value, reporting whether it matched."""
+    if argument.startswith("--version="):
+        return True, argument.removeprefix("--version=")
+    if argument == "--version":
+        return True, next(rest, None)
+    return False, None
+
+
 def _install_arguments(arguments: list[str]) -> tuple[list[str], str | None]:
     """Return package arguments and any `--version` value."""
     packages: list[str] = []
     version: str | None = None
-    index = 0
-    while index < len(arguments):
-        argument = arguments[index]
+    rest = iter(arguments)
+    for argument in rest:
         if argument == "--":
-            packages.extend(arguments[index + 1 :])
+            packages.extend(rest)
             break
-        if argument.startswith("--version="):
-            version = argument.split("=", 1)[1]
-        elif argument == "--version":
-            if index + 1 < len(arguments):
-                version = arguments[index + 1]
-                index += 1
+        is_version, value = _version_argument(argument, rest)
+        if is_version:
+            version = value
         elif argument in _INSTALL_VALUE_OPTIONS:
-            index += 1
-        elif not argument.startswith("-"):
+            next(rest, None)
+        elif not _is_option(argument):
             packages.append(argument)
-        index += 1
     return packages, version
 
 
-def _installed_packages(command: list[str]) -> Iterator[tuple[str | None, bool]]:
+def _installed_packages(
+    command: list[_ShellWord],
+) -> Iterator[tuple[str | None, bool]]:
     """Extract pgtestkit package specifications from a Cargo installation."""
     install = _cargo_install(_executable(command))
     if install is None:

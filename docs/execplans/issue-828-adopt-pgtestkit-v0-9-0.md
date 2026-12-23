@@ -1232,3 +1232,11 @@ while `CI=1 command` and `command env CI=1` are accepted; count
 wrapper options; and ignore words consumed by `env -u` and `sudo -u`. Mark the
 v0.9.0 checksum verification in the provenance record as historical. The
 workflow contract suite now runs 383 tests.
+
+Revision 14, 2026-12-23. CodeScene flagged the first repair's helper functions
+for complexity (`_after_options` Complex Method and Overall Code Complexity,
+`_install_arguments` Bumpy Road Ahead). Split wrapper-option consumption into
+`_wrapper_step`, version parsing into `_version_argument`, and executable
+peeling into `_is_wrapper` and `_peel_prefix`. Local `cs review` scores
+`workflow_install_commands.py` 10.0 with no findings; the contract suite still
+passes 383 tests.
