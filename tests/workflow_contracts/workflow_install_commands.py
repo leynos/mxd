@@ -11,6 +11,7 @@ import re
 import shlex
 from collections.abc import Iterator
 from itertools import groupby
+from typing import NamedTuple
 
 _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z_0-9]*=")
 _WRAPPER_FLAGS = {
@@ -19,7 +20,53 @@ _WRAPPER_FLAGS = {
     "command": {"-p", "--"},
     "time": {"-p", "--"},
 }
-_WRAPPER_VALUES = {"env": {"-u", "--unset"}, "sudo": {"-u", "--user"}}
+_WRAPPER_VALUES = {
+    "env": {"-u", "--unset", "-C", "--chdir", "-S", "--split-string"},
+    "sudo": {"-u", "--user", "-g", "--group", "-h", "--host"},
+}
+# None forbids assignments after the wrapper; True uses decoded arguments and
+# False uses the raw shell word, as the shell does for `time`.
+_WRAPPER_ASSIGNMENTS: dict[str, bool | None] = {
+    "env": True,
+    "sudo": None,
+    "command": None,
+    "time": False,
+}
+_INSTALL_VALUE_OPTIONS = frozenset(
+    {
+        "--index",
+        "--registry",
+        "--git",
+        "--branch",
+        "--tag",
+        "--rev",
+        "--path",
+        "--root",
+        "--message-format",
+        "--color",
+        "--config",
+        "-Z",
+        "--bin",
+        "--example",
+        "--features",
+        "-F",
+        "--jobs",
+        "-j",
+        "--profile",
+        "--target",
+        "--target-dir",
+        "--targets",
+        "--manifest-path",
+        "--bin-dir",
+        "--pkg-fmt",
+        "--pkg-url",
+        "--rate-limit",
+        "--strategies",
+        "--disable-strategies",
+        "--maximum-resolution-timeout",
+        "--github-token",
+    }
+)
 _PACKAGE = re.compile(r"pgtestkit@(.+)")
 _SEPARATOR = re.compile(r"[;&|<>()\n]+")
 _SHELL_TOKEN = re.compile(
@@ -105,21 +152,32 @@ def _is_separator(token: str) -> bool:
     return _SEPARATOR.fullmatch(token) is not None
 
 
-def _shell_commands(run: str) -> list[list[str]]:
+class _ShellWord(NamedTuple):
+    """A shell word in its raw quoted form and its decoded form."""
+
+    raw: str
+    text: str
+
+
+def _shell_commands(run: str) -> list[list[_ShellWord]]:
     """Split a shell run body into executable token lists."""
     groups = groupby(_shell_tokens(run), _is_separator)
     return [
-        [shlex.split(token, comments=False)[0] for token in group]
+        [_ShellWord(token, shlex.split(token, comments=False)[0]) for token in group]
         for separator, group in groups
         if not separator
     ]
 
 
-def _after_options(words: list[str], wrapper: str, index: int) -> int:
+def _after_options(words: list[_ShellWord], wrapper: str, index: int) -> int:
     """Consume known wrapper options and reject ambiguous installer syntax."""
-    while index < len(words) and words[index].startswith("-"):
-        option = words[index]
+    while index < len(words) and words[index].text.startswith("-"):
+        option = words[index].text
         if option in _WRAPPER_VALUES.get(wrapper, set()):
+            # `env -S` consumes the next word as its own command string, not
+            # as a plain argument, so reject it rather than guess its parsing.
+            if option in {"-S", "--split-string"} or index + 1 >= len(words):
+                raise ValueError(f"unsupported {wrapper} option in pgtestkit install")
             index += 2
         elif option in _WRAPPER_FLAGS[wrapper]:
             index += 1
@@ -130,44 +188,93 @@ def _after_options(words: list[str], wrapper: str, index: int) -> int:
     return index
 
 
-def _executable(words: list[str]) -> list[str]:
+def _is_assignment(word: _ShellWord, allow_decoded: bool | None) -> bool:
+    """Apply the assignment rule of the current shell or wrapper position."""
+    if allow_decoded is None:
+        return False
+    candidate = word.text if allow_decoded else word.raw
+    return _ASSIGNMENT.match(candidate) is not None
+
+
+def _executable(words: list[_ShellWord]) -> list[str]:
     """Peel only recognized prefixes, never search arbitrary arguments for Cargo."""
     index = 0
+    allow_decoded: bool | None = False
+    # Bash recognizes `time` only at the start of a pipeline, before any
+    # assignment or other wrapper.
+    time_available = True
     while index < len(words):
         word = words[index]
-        if _ASSIGNMENT.match(word):
+        is_time = word.text == "time" and time_available
+        is_wrapper = word.text in _WRAPPER_FLAGS and (word.text != "time" or is_time)
+        if is_wrapper:
+            index = _after_options(words, word.text, index + 1)
+            allow_decoded = _WRAPPER_ASSIGNMENTS[word.text]
+            time_available = False
+        elif _is_assignment(word, allow_decoded):
             index += 1
-        elif word in _WRAPPER_FLAGS:
-            index = _after_options(words, word, index + 1)
+            time_available = False
         else:
             break
-    return words[index:]
+    return [word.text for word in words[index:]]
 
 
-def _cargo_install_kind(command: list[str]) -> str | None:
-    """Return the install subcommand only for an executable Cargo install."""
+def _cargo_install(command: list[str]) -> tuple[str, list[str]] | None:
+    """Return the install kind and arguments for an executable Cargo install."""
     if command[:1] != ["cargo"]:
         return None
     rest = command[1:]
     if rest and rest[0].startswith("+"):
         rest = rest[1:]
-    return rest[0] if rest[:1] in (["install"], ["binstall"]) else None
+    if not rest or rest[0] not in ("install", "binstall"):
+        return None
+    return rest[0], rest[1:]
 
 
-def _installed_packages(command: list[str]) -> Iterator[tuple[str, bool]]:
-    """Extract version arguments from an actual Cargo installation."""
-    versions = [m.group(1) for word in command if (m := _PACKAGE.fullmatch(word))]
-    if not versions:
+def _install_arguments(arguments: list[str]) -> tuple[list[str], str | None]:
+    """Return package arguments and any `--version` value."""
+    packages: list[str] = []
+    version: str | None = None
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == "--":
+            packages.extend(arguments[index + 1 :])
+            break
+        if argument.startswith("--version="):
+            version = argument.split("=", 1)[1]
+        elif argument == "--version":
+            if index + 1 < len(arguments):
+                version = arguments[index + 1]
+                index += 1
+        elif argument in _INSTALL_VALUE_OPTIONS:
+            index += 1
+        elif not argument.startswith("-"):
+            packages.append(argument)
+        index += 1
+    return packages, version
+
+
+def _installed_packages(command: list[str]) -> Iterator[tuple[str | None, bool]]:
+    """Extract pgtestkit package specifications from a Cargo installation."""
+    install = _cargo_install(_executable(command))
+    if install is None:
         return
-    kind = _cargo_install_kind(_executable(command))
-    if kind is None:
-        return
-    for version in versions:
-        yield version, kind == "binstall"
+    kind, arguments = install
+    packages, version = _install_arguments(arguments)
+    for package in packages:
+        if package == "pgtestkit":
+            yield version, kind == "binstall"
+        elif (match := _PACKAGE.fullmatch(package)) is not None:
+            yield match.group(1), kind == "binstall"
 
 
-def pgtestkit_installs(run: str) -> list[tuple[str, bool]]:
-    """Return `(version, uses_binstall)` for executable `pgtestkit` installs."""
+def pgtestkit_installs(run: str) -> list[tuple[str | None, bool]]:
+    """Return `(version, uses_binstall)` for executable `pgtestkit` installs.
+
+    A version is `None` when the install names the package without pinning a
+    version, which still counts as an installation for the exactly-once check.
+    """
     return [
         item
         for command in _shell_commands(run)

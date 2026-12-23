@@ -175,3 +175,50 @@ def test_only_cargo_commands_contribute_in_order(
     assert pgtestkit_installs(run) == expected, (
         f"wrong installation sequence in {run!r}"
     )
+
+
+@pytest.mark.parametrize(
+    ("run", "expected"),
+    [
+        ("cargo install pgtestkit --version 0.9.2", [("0.9.2", False)]),
+        ("cargo install pgtestkit --version=0.9.2", [("0.9.2", False)]),
+        ("cargo binstall --version 0.9.2 pgtestkit", [("0.9.2", True)]),
+        ("cargo install pgtestkit", [(None, False)]),
+        ("cargo install --path pgtestkit@0.9.2 cargo-nextest", []),
+        ("env -u pgtestkit@0.9.1 cargo binstall cargo-nextest", []),
+        ("sudo -u pgtestkit@0.9.1 cargo binstall cargo-nextest", []),
+        ("env -u pgtestkit@0.9.1 cargo binstall pgtestkit@0.9.1", [("0.9.1", True)]),
+    ],
+)
+def test_version_options_and_consumed_arguments_are_classified(
+    run: str, expected: list[tuple[str | None, bool]]
+) -> None:
+    """Count --version installs and ignore words consumed by other options."""
+    assert pgtestkit_installs(run) == expected, (
+        f"unexpected executable installations in {run!r}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("run", "expected"),
+    [
+        ('"CI=1" cargo binstall pgtestkit@0.9.1', []),
+        ('CI="1" cargo binstall pgtestkit@0.9.1', [("0.9.1", True)]),
+        ('env "CI=1" cargo binstall pgtestkit@0.9.1', [("0.9.1", True)]),
+        ("command CI=1 cargo binstall pgtestkit@0.9.1", []),
+        ("sudo CI=1 cargo binstall pgtestkit@0.9.1", []),
+        ("sudo env CI=1 cargo binstall pgtestkit@0.9.1", [("0.9.1", True)]),
+        ("CI=1 command cargo binstall pgtestkit@0.9.1", [("0.9.1", True)]),
+        ("command env CI=1 cargo binstall pgtestkit@0.9.1", [("0.9.1", True)]),
+        ('time "CI=1" cargo binstall pgtestkit@0.9.1', []),
+        ("time CI=1 cargo binstall pgtestkit@0.9.1", [("0.9.1", True)]),
+        ("CI=1 time cargo binstall pgtestkit@0.9.1", []),
+        ("command time cargo binstall pgtestkit@0.9.1", []),
+        ("time command CI=1 cargo binstall pgtestkit@0.9.1", []),
+    ],
+)
+def test_assignment_rules_follow_the_shell_and_wrapper(
+    run: str, expected: list[tuple[str | None, bool]]
+) -> None:
+    """Quoted and post-wrapper assignments do not become environment prefixes."""
+    assert pgtestkit_installs(run) == expected, f"wrong assignment handling for {run!r}"

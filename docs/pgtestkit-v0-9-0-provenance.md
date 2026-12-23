@@ -16,14 +16,17 @@ The published `pgtestkit` 0.9.0 crate has SHA-256
 crates.io metadata; its `src/` and `docs/` trees are byte-identical to the
 tagged checkout, and its `.cargo_vcs_info.json` names the same commit.
 
-## Release binary checksums
+## Release binary checksums (v0.9.0, historical)
 
-The harness and Makefile verify `pgtestkit` and `pg_worker` by SHA-256 against
-the binaries extracted from the five official `v0.9.0` release archives. Each
-archive digest below matched the `.sha256` asset published with the release
-before the binaries were hashed. The extracted binary digests are recorded in
-`test-util/src/postgres/pgtestkit-release-checksums.txt`, which the workflow
-contract tests tie to the locked `Cargo.lock` version.
+At the v0.9.0 adoption, the harness and Makefile verified `pgtestkit` and
+`pg_worker` by SHA-256 against the binaries extracted from the five official
+`v0.9.0` release archives. Each archive digest below matched the `.sha256`
+asset published with the release before the binaries were hashed. These v0.9.0
+digests are historical: the branch now pins v0.9.1, and the current binary
+digests in `test-util/src/postgres/pgtestkit-release-checksums.txt` are tied by
+the workflow contract tests to the locked `Cargo.lock` version. See
+[Update to v0.9.1](#update-to-v091) for the current release archives and
+checksums.
 
 | Target triple               | Release archive SHA-256                                            |
 | --------------------------- | ------------------------------------------------------------------ |

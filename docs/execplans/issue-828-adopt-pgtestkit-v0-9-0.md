@@ -1222,3 +1222,13 @@ tests, 633 SQLite, 606 wireframe-only, 3 rstest-bdd UI, 3 verification, 69 fuzz
 with 1 skipped, 8 concurrency plus 7 doctests, 29 member tests, and workspace
 doctests). The restored disabled-format contracts ran in the PostgreSQL test
 build.
+
+Revision 13, 2026-12-23. The formal review of `f25b4ff` reported four minor
+workflow-contract findings. Classify shell assignments before quote removal so
+`"CI=1"` is an executable name while `CI="1"` remains an assignment; apply
+per-wrapper assignment rules so `command CI=1` and `sudo CI=1` are rejected
+while `CI=1 command` and `command env CI=1` are accepted; count
+`cargo install pgtestkit --version …` and package arguments after Cargo and
+wrapper options; and ignore words consumed by `env -u` and `sudo -u`. Mark the
+v0.9.0 checksum verification in the provenance record as historical. The
+workflow contract suite now runs 383 tests.

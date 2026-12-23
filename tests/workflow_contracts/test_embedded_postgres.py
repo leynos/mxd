@@ -20,9 +20,8 @@ data directory, so the single-slot test group that serialized the 0.5.x runs
 is gone, and a contract keeps it gone.
 
 The binstalled `pgtestkit@<version>` release archive installs both the setup
-binary and the matching `pg_worker` helper. Its version is checked against
-`Cargo.lock` here, so the worker cannot drift from the linked library by
-convention.
+binary and matching `pg_worker`; its version is checked against `Cargo.lock`
+here, so the worker cannot drift from the linked library by convention.
 """
 
 from __future__ import annotations
@@ -44,6 +43,7 @@ PROFILE: typ.Final = "postgres"
 URL_VARIABLE: typ.Final = "POSTGRES_TEST_URL"
 CRATE: typ.Final = "pgtestkit"
 OLD_CRATE: typ.Final = "pg-embed-setup-unpriv"
+SOURCE_INSTALL: typ.Final = "cargo install pgtestkit --version 0.9.2"
 
 
 class PostgresTestStep(typ.NamedTuple):
@@ -271,7 +271,7 @@ def _assert_helper_install(
     archive contains both binaries at that version. A job installing
     `pgtestkit@0.9.10` fails for lock `0.9.1`.
     """
-    versions: list[tuple[str, bool]] = []
+    versions: list[tuple[str | None, bool]] = []
     for step in _steps(job):
         run = step.get("run")
         if isinstance(run, str):
@@ -286,6 +286,7 @@ def _assert_helper_install(
     ("run", "valid"),
     [
         ("cargo binstall pgtestkit@0.9.1", True),
+        (f"cargo binstall pgtestkit@0.9.1\n{SOURCE_INSTALL}", False),
         ("cargo binstall pgtestkit@0.9.1 # trailing comment", True),
         ("cargo binstall something-else", False),
         ("cargo binstall pgtestkit@0.9.10", False),
@@ -298,6 +299,7 @@ def _assert_helper_install(
     ],
     ids=[
         "locked",
+        "version-option-source-install",
         "trailing-comment",
         "missing",
         "prefix",
