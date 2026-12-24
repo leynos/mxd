@@ -40,6 +40,7 @@ if typ.TYPE_CHECKING:
 # queue forever.
 PINNED_PLACEMENTS: typ.Final[cabc.Mapping[tuple[str, str], tuple[str, ...]]] = {
     ("audit.yml", "audit"): ("ubuntu-latest",),
+    ("audit.yml", "report-failure"): ("ubuntu-latest",),
     ("ci.yml", "docs-tooling"): ("ubuntu-latest",),
     ("ci.yml", "build-test"): ("ubuntu-latest", "ubicloud-standard-2"),
     ("ci.yml", "build-test-result"): ("ubuntu-latest",),
@@ -53,9 +54,12 @@ PINNED_PLACEMENTS: typ.Final[cabc.Mapping[tuple[str, str], tuple[str, ...]]] = {
     ("coverage-main.yml", "coverage-baseline"): ("ubicloud-standard-2",),
     ("coverage-main.yml", "coverage-warmup"): ("ubicloud-standard-2",),
     ("fuzz.yml", "fuzz"): ("ubuntu-latest",),
+    ("fuzz.yml", "report-failure"): ("ubuntu-latest",),
     ("loom-check.yml", "check"): ("ubuntu-latest",),
     ("loom.yml", "models"): ("ubuntu-latest",),
+    ("loom.yml", "report-failure"): ("ubuntu-latest",),
     ("proofs.yml", "kani"): ("ubuntu-24.04",),
+    ("proofs.yml", "report-failure"): ("ubuntu-latest",),
     ("release.yml", "metadata"): ("ubuntu-latest",),
     ("release.yml", "release"): ("ubuntu-latest",),
     ("tlc-image.yml", "build-and-push"): ("ubuntu-latest",),
@@ -128,6 +132,7 @@ def is_external_call(calls: str) -> bool:
 # headroom left from a second UI step that has since been removed.
 PINNED_CEILINGS: typ.Final[cabc.Mapping[tuple[str, str], int]] = {
     ("audit.yml", "audit"): 20,
+    ("audit.yml", "report-failure"): 5,
     ("build-and-package.yml", "build"): 45,
     ("ci.yml", "docs-tooling"): 15,
     ("ci.yml", "build-test"): 100,
@@ -138,9 +143,12 @@ PINNED_CEILINGS: typ.Final[cabc.Mapping[tuple[str, str], int]] = {
     ("coverage-main.yml", "coverage-baseline"): 15,
     ("coverage-main.yml", "coverage-warmup"): 65,
     ("fuzz.yml", "fuzz"): 360,
+    ("fuzz.yml", "report-failure"): 5,
     ("loom-check.yml", "check"): 30,
     ("loom.yml", "models"): 30,
+    ("loom.yml", "report-failure"): 5,
     ("proofs.yml", "kani"): 30,
+    ("proofs.yml", "report-failure"): 5,
     ("release.yml", "metadata"): 30,
     ("release.yml", "release"): 30,
     ("tlc-image.yml", "build-and-push"): 120,
