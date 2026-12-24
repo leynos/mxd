@@ -1,0 +1,12 @@
+# SHA-256 digests of the pgtestkit binaries from the published v0.9.1 release
+# archives. Each line is: <target-triple> <pg_worker-sha256> <pgtestkit-sha256>.
+# The archive digests were checked against the release .sha256 assets before
+# extracting these binary hashes. Update this file with the dependency version
+# in Cargo.lock; tests/workflow_contracts/test_pgtestkit_release_checksums.py
+# enforces that match.
+version 0.9.1
+aarch64-apple-darwin 8af7e710155970e3e496daf8fa2488a6fb1171b7331a561193ff542951de9de2 91c04d7a80dcf6c21603fe51610b1b7ed43ced5160c68e73537038e636b94733
+aarch64-unknown-linux-gnu 1a386803bc26051252dd7026c7e373ab28e5f5f3768c58e8019d46e6f0ce0335 91a162c8363b004cd30264e80687f452bf661fe8ed7bed43dee36627284c3088
+x86_64-apple-darwin 4b0eab12ae7c4343bf4ef6fd280ee12e0777e43cebd5e852aec66c0ed4eb677a 3e2e5d6c297864f435976894645d1bab62f039d13c17c6d7352f09a68e5b0b16
+x86_64-pc-windows-msvc 455002a33277c80a2800b61b0f7d1263f1ee91d9185ea6876ad0cd5f6d7425ff 12ea09ee62874afbdefd8138fd2400bafce78412b547ccb8007aa8c4323bf454
+x86_64-unknown-linux-gnu e238e8cddbf7961fea5bdfe80780dd00f95d48ba4e45e99a043e6681afa8299e 3851cc566c6ec1dfa4c5a64aebcc8ca59620809315a6ed89553631bb69c325f0

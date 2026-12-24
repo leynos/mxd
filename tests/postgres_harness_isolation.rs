@@ -1,27 +1,27 @@
-//! Integration tests for the concurrency and time-zone behaviour of the
-//! embedded `PostgreSQL` harness.
+//! Integration tests for the concurrency, time-zone and template-key behaviour
+//! of the embedded `PostgreSQL` harness.
 //!
-//! Both cases guard properties that the serial nextest profile used to provide
-//! by accident, or that a change of `PostgreSQL` bundle could quietly break:
+//! The cases guard properties that the serial nextest profile used to provide
+//! by accident, or that a change of `PostgreSQL` bundle or migration set could
+//! quietly break:
 //!
 //! - two test databases alive at once must be separate databases, because the parallel profile runs
-//!   many fixtures concurrently; and
+//!   many fixtures concurrently;
 //! - the cluster must resolve `UTC`, because diesel's `PgConnection::establish` sends `SET TIME
 //!   ZONE 'UTC'` before it returns a connection, so a bundle with incomplete time-zone data fails
-//!   every database test at the first connection rather than in an assertion.
+//!   every database test at the first connection rather than in an assertion; and
+//! - the shared template database must be named from the embedded Diesel migration metadata, so a
+//!   change in the migration set forces template recreation instead of reusing a stale template;
+//!   and
+//! - a selected `pg_worker` whose contents do not match the pinned pgtestkit release is rejected
+//!   before a cluster starts, even when set directly through `PG_EMBEDDED_WORKER`.
 
 #[cfg(feature = "postgres")]
 use anyhow::{Context, Result};
 #[cfg(feature = "postgres")]
-use diesel::{
-    Connection,
-    RunQueryDsl,
-    pg::PgConnection,
-    sql_query,
-    sql_types::{Bool, Text},
-};
+use diesel::{Connection, RunQueryDsl, pg::PgConnection, sql_query, sql_types::Text};
 #[cfg(feature = "postgres")]
-use test_util::PostgresTestDb;
+use test_util::{PostgresTestDb, fixture_fs::write_executable, postgres::PostgresTestDbError};
 
 /// Reads a single text column from a one-row query.
 #[cfg(feature = "postgres")]
@@ -34,21 +34,6 @@ fn query_text(connection: &mut PgConnection, sql: &str) -> Result<String> {
 
     let row = sql_query(sql)
         .get_result::<TextValue>(connection)
-        .with_context(|| format!("running query {sql}"))?;
-    Ok(row.value)
-}
-
-/// Reads a single boolean column from a one-row query.
-#[cfg(feature = "postgres")]
-fn query_bool(connection: &mut PgConnection, sql: &str) -> Result<bool> {
-    #[derive(Debug, diesel::QueryableByName)]
-    struct BoolValue {
-        #[diesel(sql_type = Bool)]
-        value: bool,
-    }
-
-    let row = sql_query(sql)
-        .get_result::<BoolValue>(connection)
         .with_context(|| format!("running query {sql}"))?;
     Ok(row.value)
 }
@@ -79,12 +64,12 @@ fn concurrent_test_databases_are_isolated() -> Result<()> {
     sql_query("CREATE TABLE isolation_probe (id integer PRIMARY KEY)")
         .execute(&mut first_connection)
         .context("creating the probe table in the first database")?;
-    let probe_visible = query_bool(
+    let probe_visible = query_text(
         &mut second_connection,
-        "SELECT to_regclass('public.isolation_probe') IS NOT NULL AS value",
+        "SELECT (to_regclass('public.isolation_probe') IS NOT NULL)::text AS value",
     )?;
     anyhow::ensure!(
-        !probe_visible,
+        probe_visible == "false",
         "the probe table leaked into the second database"
     );
 
@@ -124,5 +109,151 @@ fn cluster_accepts_the_utc_time_zone() -> Result<()> {
         "the cluster resolved Etc/UTC as {etc_zone}"
     );
 
+    Ok(())
+}
+
+/// Check the real shared cluster contains the current migration key.
+/// Unit fixtures separately exercise changes to the migration set.
+#[cfg(feature = "postgres")]
+#[test]
+fn template_database_name_tracks_embedded_migrations() -> Result<()> {
+    let db = PostgresTestDb::new_from_template()?;
+    let mut connection = PgConnection::establish(db.url.as_ref())?;
+
+    let template_present = query_text(
+        &mut connection,
+        concat!(
+            "SELECT EXISTS(SELECT 1 FROM pg_database ",
+            "WHERE datname = 'template_00000000000007_8')::text AS value"
+        ),
+    )?;
+    anyhow::ensure!(
+        template_present == "true",
+        concat!(
+            "the shared cluster should hold the template database named from ",
+            "the latest embedded migration version and migration count"
+        )
+    );
+
+    Ok(())
+}
+
+/// Runs one cluster entry point and returns its result with the database
+/// dropped immediately on the (expected) error path.
+#[cfg(feature = "postgres")]
+fn start_with_operation(operation: &str) -> std::result::Result<(), PostgresTestDbError> {
+    match operation {
+        "new" => PostgresTestDb::new().map(|_| ()),
+        "new_async" => {
+            let runtime = tokio::runtime::Runtime::new().map_err(|error| {
+                PostgresTestDbError::EmbeddedBootstrapFailed(format!(
+                    "building test runtime: {error}"
+                ))
+            })?;
+            runtime.block_on(async { PostgresTestDb::new_async().await.map(|_| ()) })
+        }
+        "new_from_template" => PostgresTestDb::new_from_template().map(|_| ()),
+        other => Err(PostgresTestDbError::EmbeddedBootstrapFailed(format!(
+            "unknown worker rejection operation: {other}"
+        ))),
+    }
+}
+
+/// A mismatched explicit worker must be rejected before any cluster starts.
+///
+/// The test re-enters this binary once per cluster entry point with
+/// `PG_EMBEDDED_WORKER` pointing at a file whose contents do not match the
+/// pinned release digest. Using child processes keeps the test process
+/// environment untouched.
+#[cfg(feature = "postgres")]
+#[test]
+fn mismatched_worker_override_is_rejected() -> Result<()> {
+    const MISSING: &str = "MXD_TEST_MISSING_WORKER";
+    const OPERATION: &str = "MXD_TEST_MISMATCHED_WORKER_OPERATION";
+    if let Ok(operation) = std::env::var(OPERATION) {
+        let Err(error) = start_with_operation(&operation) else {
+            anyhow::bail!("a mismatched pg_worker must fail cluster startup for {operation}");
+        };
+        let message = error.to_string();
+        let expected = if std::env::var_os(MISSING).is_some() {
+            "cannot access pg_worker"
+        } else {
+            "does not match the pinned"
+        };
+        anyhow::ensure!(
+            message.contains("verifying pg_worker") && message.contains(expected),
+            "unexpected worker verification error for {operation}: {message}"
+        );
+        return Ok(());
+    }
+
+    let directory = tempfile::tempdir()?;
+    let worker = directory.path().join("pg_worker");
+    write_executable(&worker, b"mismatched worker")?;
+    let exe = std::env::current_exe()?;
+    for (operation, missing) in [
+        ("new", false),
+        ("new_async", false),
+        ("new_from_template", false),
+        ("new_from_template", true),
+    ] {
+        let mut child = std::process::Command::new(&exe);
+        let selected = if missing {
+            child.env(MISSING, "1");
+            directory.path().join("absent")
+        } else {
+            child.env_remove(MISSING);
+            worker.clone()
+        };
+        let output = test_util::subprocess::output_with_timeout(
+            child
+                .arg("--exact")
+                .arg("mismatched_worker_override_is_rejected")
+                .env(OPERATION, operation)
+                .env("PG_EMBEDDED_WORKER", selected),
+            std::time::Duration::from_secs(60),
+            "worker or backend rejection check",
+        )?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        anyhow::ensure!(
+            output.status.success() && stdout.contains("1 passed"),
+            "worker verification child failed for {operation}: status={} stdout={stdout} \
+             stderr={stderr}",
+            output.status
+        );
+    }
+    Ok(())
+}
+
+/// The explicit shared constructor must preserve ambient backend rejection.
+#[cfg(feature = "postgres")]
+#[test]
+fn shared_cluster_rejects_an_unsupported_backend() -> Result<()> {
+    const CHILD: &str = "MXD_TEST_BACKEND_REJECTION";
+    if std::env::var_os(CHILD).is_some() {
+        let Err(error) = PostgresTestDb::new_from_template() else {
+            anyhow::bail!("unsupported backend started a shared cluster");
+        };
+        anyhow::ensure!(
+            error.to_string().contains("unsupported PG_TEST_BACKEND"),
+            "unexpected backend failure: {error}"
+        );
+        return Ok(());
+    }
+    let output = test_util::subprocess::output_with_timeout(
+        std::process::Command::new(std::env::current_exe()?)
+            .args(["--exact", "shared_cluster_rejects_an_unsupported_backend"])
+            .env(CHILD, "1")
+            .env("PG_TEST_BACKEND", "sqlite"),
+        std::time::Duration::from_secs(60),
+        "worker or backend rejection check",
+    )?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    anyhow::ensure!(
+        output.status.success() && stdout.contains("1 passed"),
+        "backend rejection child failed: {stdout} {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     Ok(())
 }

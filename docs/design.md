@@ -965,7 +965,13 @@ file sources rather than changing the process environment. The optional `json5`
 and `yaml` features are forwarded through both the runtime crate and
 `cli-defs`, so build-time and runtime consumers resolve the same format
 support. The YAML tests cover YAML 1.2 string scalars and duplicate-key
-failures.
+failures. In a PostgreSQL test build, `pgtestkit` 0.9.1 enables only
+`ortho_config`'s `serde_json` and `toml` features, and `test-util` disables
+`pgtestkit`'s default `json5` feature, so Cargo unifies only TOML into the
+single `ortho_config` 0.12.0 dependency. JSON5 and YAML therefore remain
+disabled when mxd's own `json5` and `yaml` features are off, and the
+disabled-format contracts run in PostgreSQL test builds as well as other
+feature graphs. The mxd binary's non-test graph does not include `pgtestkit`.
 
 ## Database Support (SQLite and PostgreSQL via Diesel)
 
@@ -3107,34 +3113,73 @@ end-to-end protocol compliance with real clients.
 
 ### Embedded Postgres for Testing
 
-PostgreSQL tests use `pg-embed-setup-unpriv` 0.7.0 through the fixtures in
-`test-util/src/postgres/`. Fresh-start fixtures create independent clusters;
-each cluster has its own data directory, so the test leg runs at default
-parallelism. Template-based fixtures share a process-wide cluster handle and
-create isolated databases from a migrated template.
+PostgreSQL tests use `pgtestkit` 0.9.1 through the fixtures in
+`test-util/src/postgres/`. Every cluster lifecycle launches `pg_worker`.
+`cargo binstall pgtestkit@0.9.1` provisions both binaries from the same release
+archive, and both coverage workflows and `make warm-postgres` use that archive.
+A worker matching the locked release is required and checked. The setup binary's
+`--version` is compared with `Cargo.lock`, and both binaries' SHA-256 digests
+are compared with the pinned release archive checksums in
+`test-util/src/postgres/pgtestkit-release-checksums.txt` for the host target.
+`scripts/verify-pgtestkit-tools.sh` runs this check from
+`make check-pgtestkit-tools`, and the harness repeats the `pg_worker` digest
+check at lifecycle entry and on each direct attempt, covering raw Cargo
+invocations and explicit `PG_EMBEDDED_WORKER` selections. `pg_worker` has no
+version query (upstream
+[#522](https://github.com/leynos/pg-embed-setup-unpriv/issues/522)), so digest
+identity against the pinned release is the version check; a mismatched,
+source-built or unsupported-target worker is rejected. A workflow contract test
+keeps the manifest version aligned with `Cargo.lock`. Fresh-start fixtures
+create independent clusters; each cluster has its own data directory, so the
+test leg runs at default parallelism. Template-based fixtures use
+`pgtestkit::fixtures::shared_cluster_handle_with` to share one process-wide
+cluster handle and create isolated databases from a reset template. The
+template key is derived from the embedded Diesel migration metadata rather than
+the hidden `pgtestkit` test-support helper.
 
-Fresh cluster starts retry the 0.6.3 slot-claim race up to eight times, with
-backoff increasing in 25 ms steps. Template startup first uses the upstream
-shared-cluster initializer. If that initializer reports slot contention, the
-harness starts a separate shared cluster through the retry path, caches that
-fallback result, and registers its process-exit shutdown hook. Unrelated
-initialization errors remain failures.
+The harness owns worker selection and no-clobber publication in
+`test-util/src/postgres/worker_install.rs`. The process boundary captures
+source selection, cache root, privilege and configuration in `WorkerInputs`. A
+`WorkerPlan` provisions a missing copy at lifecycle entry, including raw Cargo
+runs. The retry policy receives a read-only check and delegates outcome
+reporting to `retry_telemetry.rs`. All starts receive an explicit verified
+worker path. Direct retries recheck it on each attempt. The shared fixture owns
+internal retries and exit-time shutdown. Its versioned worker must remain
+installed unchanged until process exit. Mid-run replacement and arbitrary
+concurrent filesystem mutation are unsupported.
 
-The implementation is split between
-[`embedded.rs`](../test-util/src/postgres/embedded.rs), which starts clusters
-and prepares fresh databases, and
-[`shared.rs`](../test-util/src/postgres/shared.rs), which owns shared template
-initialization and its fallback. Database names and teardown helpers live in
-[`common.rs`](../test-util/src/postgres/common.rs); the public fixture types
-and constructors live in [`mod.rs`](../test-util/src/postgres/mod.rs).
+Fresh cluster starts and template fallback retain the bounded slot-contention
+retry and cached fallback from #668. Upstream 0.7.0 moved `.claim-guard` across
+the dead-slot sweep and the creation and locking of the next slot, and
+`pgtestkit` 0.9.1 retains that ordering, so the 0.6.3 race appears fixed.
+Upstream issue
+[#516](https://github.com/leynos/pg-embed-setup-unpriv/issues/516) has not yet
+confirmed the fix with a cross-process concurrency test or given slot
+contention a typed error, so the harness keeps the retry and fallback linked to
+that issue as defence. Template startup calls the documented
+`pgtestkit::fixtures::shared_cluster_handle_with` singleton first and falls
+back to a retried `TestCluster::new_split_with` cluster when it reports slot
+contention; the fallback registers its process-exit shutdown hook and forgets
+its guard so the cluster lives for the process lifetime.
+
+[`mod.rs`](../test-util/src/postgres/mod.rs) exposes the public fixture types
+and constructors. [`embedded.rs`](../test-util/src/postgres/embedded.rs) starts
+clusters and prepares fresh databases.
+[`shared.rs`](../test-util/src/postgres/shared.rs) initializes the shared
+cluster, selects the cached fallback and registers its exit-time shutdown.
+Database names, URLs, the migration-template key and teardown helpers live in
+[`common.rs`](../test-util/src/postgres/common.rs).
 [`postgres_harness_isolation.rs`](../tests/postgres_harness_isolation.rs)
 checks separate live databases and time-zone handling.
 
 See the
 [developer guide's embedded PostgreSQL section](developers-guide.md#embedded-postgresql-in-tests)
-for test commands and instrumentation, and the
-[v0.6 migration guide](pg-embed-setup-unpriv-v0-6-0-migration-guide.md) for the
-bundle pin and migration evidence.
+for test commands and telemetry, the
+[pgtestkit users' guide](pgtestkit-users-guide.md) for the supported APIs, and
+the [v0.9.0 migration guide](pgtestkit-v0-9-0-migration-guide.md) for the
+upstream changes absorbed by the adoption, and the
+[v0.9.1 upgrade note](https://github.com/leynos/pg-embed-setup-unpriv/blob/v0.9.1/docs/v0-9-1-migration-guide.md)
+for the later changes shipped by this branch.
 
 For SQLite tests, it’s simpler: we can use `:memory:` or temp files and run
 migrations there. Many tests are written generic enough that they run under

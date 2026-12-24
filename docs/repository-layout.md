@@ -111,9 +111,12 @@ Documentation is organized by purpose and audience.
 - `v0-9-0-migration-guide.md`, `v0-10-0-migration-guide.md`,
   `v0-11-0-migration-guide.md`, and `v0-12-0-migration-guide.md` —
   Upstream-relative landing pages that forward to the imported copies.
-- `pg-embed-setup-unpriv-users-guide.md` — PostgreSQL test helper guide.
-- `pg-embed-setup-unpriv-v0-5-0-migration-guide.md` — Migration guide for
-  PostgreSQL helper v0.5.0.
+- `pgtestkit-users-guide.md` — Immutable upstream `pgtestkit` v0.9.0 users'
+  guide.
+- `pgtestkit-v0-9-0-migration-guide.md` — Immutable upstream v0.9.0 migration
+  guide.
+- `pgtestkit-v0-9-0-provenance.md` — Upstream source, checksums, and link
+  mappings for the pgtestkit v0.9.0 import.
 - `rstest-bdd-users-guide.md` — Behaviour-driven testing guide.
 - `rstest-bdd-v0-5-0-migration-guide.md` — Historical migration guide for
   rstest-bdd v0.5.0.
@@ -139,6 +142,11 @@ Documentation is organized by purpose and audience.
 - `release-notes-qa-sign-off.md` — QA sign-off checklist.
 - `mermaid-validation.md` — Mermaid diagram validation.
 - `codescene-cli.md` — CodeScene CLI notes.
+
+### Postmortems (`docs/postmortems/`)
+
+- `pgtestkit-v0-9-0-adoption.md` — Evidence-led assessment of the pgtestkit
+  0.9.0 adoption.
 
 ### Execution plans (`docs/execplans/`)
 

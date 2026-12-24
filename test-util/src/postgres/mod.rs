@@ -1,15 +1,17 @@
 //! Helpers for `PostgreSQL`-backed integration tests.
 //!
 //! Every database here is created in an embedded cluster started through
-//! `pg-embed-setup-unpriv`. There is deliberately no route to an external
+//! `pgtestkit`. There is deliberately no route to an external
 //! server: a test that could run against whatever a developer or runner
 //! happened to provide would pass or skip for reasons nobody decided.
 
 pub(crate) mod common;
 mod embedded;
 mod shared;
+pub mod subprocess;
 #[cfg(test)]
 mod test_errors;
+mod worker;
 
 use common::reset_postgres_db;
 pub use common::{DatabaseName, DatabaseNameError, DatabaseUrl, PostgresTestDbError};
@@ -82,9 +84,9 @@ impl PostgresTestDb {
     ///
     /// The template is created once per process in the shared cluster and
     /// holds a reset, empty `public` schema: no migrations are applied, and
-    /// the migrations hash only names the template as a cache key. Each later
-    /// database is cloned from it, which takes tens of milliseconds rather
-    /// than seconds.
+    /// the embedded migration metadata names the template as a cache key. Each
+    /// later database is cloned from it, which takes tens of milliseconds
+    /// rather than seconds.
     ///
     /// # Errors
     ///

@@ -1,8 +1,16 @@
 //! Shared URL, database-name, and cleanup helpers for embedded `PostgreSQL` tests.
+//!
+//! The migration-derived key identifies the shared template in `embedded.rs`.
+//! Database cleanup is independent of worker publication in `worker_install.rs`
+//! and startup measurements in `retry_telemetry.rs`.
 
 use std::{error::Error as StdError, ops::Deref};
 
-use pg_embedded_setup_unpriv::test_support::hash_directory;
+use diesel::{
+    migration::{Migration, MigrationSource},
+    pg::Pg,
+};
+use mxd::db::MIGRATIONS;
 use postgres::{Client, NoTls};
 use url::Url;
 use uuid::Uuid;
@@ -110,14 +118,38 @@ pub(super) fn generate_db_name(prefix: &str) -> Result<DatabaseName, DatabaseNam
     DatabaseName::new(name)
 }
 
-/// Generates a stable template name based on migration content hash.
-/// Template name changes when migrations change, forcing template recreation.
+/// Generates a stable template cache-key name from the embedded migrations.
+///
+/// The latest migration version and the migration count identify the embedded
+/// migration set without reading the working directory or depending on
+/// `pgtestkit`'s hidden test-support module. The name changes when a migration
+/// is added or removed, forcing template recreation; the template's contents
+/// come from the setup callback, and mxd resets it to an empty `public`
+/// schema without applying migrations.
+///
+/// # Errors
+///
+/// Returns an error if the embedded migration set is empty or cannot be read,
+/// or if the generated name is not a valid database identifier.
 pub(super) fn migration_template_name() -> Result<DatabaseName, Box<dyn StdError + Send + Sync>> {
-    let hash = hash_directory("migrations")?;
-    // Use first 8 chars of hash for a reasonably unique but readable name.
-    // The hash is always hexadecimal ASCII, so char boundary indexing is safe.
-    let prefix = hash.get(..8).unwrap_or(&hash);
-    DatabaseName::new(format!("template_{prefix}")).map_err(|e| Box::new(e) as _)
+    let migrations =
+        <diesel_migrations::EmbeddedMigrations as MigrationSource<Pg>>::migrations(&MIGRATIONS)?;
+    template_name_for(
+        migrations
+            .iter()
+            .map(|migration| migration.name().version().to_string()),
+    )
+}
+
+/// Derive the cache key from the maximum version and the full set size.
+fn template_name_for(
+    versions: impl ExactSizeIterator<Item = String>,
+) -> Result<DatabaseName, Box<dyn StdError + Send + Sync>> {
+    let count = versions.len();
+    let latest = versions
+        .max()
+        .ok_or("embedded PostgreSQL migrations are empty")?;
+    DatabaseName::new(format!("template_{latest}_{count}")).map_err(|e| Box::new(e) as _)
 }
 
 pub(crate) fn reset_postgres_db(url: &DatabaseUrl) -> Result<(), Box<dyn StdError + Send + Sync>> {
@@ -174,4 +206,33 @@ fn redacted_database_url(url: &DatabaseUrl) -> String {
         return "<invalid database URL>".to_owned();
     }
     parsed_url.to_string()
+}
+
+#[cfg(test)]
+mod template_tests {
+    //! Exercise the template formula independently of the current migrations.
+
+    #[rstest::rstest]
+    #[case(&["003", "001"], "template_003_2")]
+    #[case(&["003", "002", "001"], "template_003_3")]
+    #[case(&["004", "001"], "template_004_2")]
+    fn key_tracks_latest_and_count(#[case] versions: &[&str], #[case] expected: &str) {
+        let name = super::template_name_for(versions.iter().map(ToString::to_string))
+            .expect("non-empty migration versions should form a valid name");
+        assert_eq!(
+            name.as_ref(),
+            expected,
+            "wrong template key for {versions:?}"
+        );
+    }
+
+    #[test]
+    fn empty_migrations_have_no_key() {
+        let error = super::template_name_for(std::iter::empty()).expect_err("empty set must fail");
+        assert_eq!(
+            error.to_string(),
+            "embedded PostgreSQL migrations are empty",
+            "wrong empty-set diagnostic"
+        );
+    }
 }
