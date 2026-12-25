@@ -50,7 +50,7 @@ jobs:
       # tools/kani/snapshot.toml names the reviewed snapshot, whose release
       # attestation the installer verifies.
       - name: Install Kani
-        uses: leynos/shared-actions/.github/actions/install-prover-tools@831023f415c857e92987183505719ad8bf618b42
+        uses: leynos/shared-actions/.github/actions/install-prover-tools@124e252701c3fe8be910f79924f465a2e4cf401b
         with:
           tools: kani
           prover-tools-sha: 0576ff63a35f702c727a9db9598b4bddb9926434
@@ -76,7 +76,7 @@ jobs:
       group: report-failure-proofs
       cancel-in-progress: false
     steps:
-      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@705e71b7d83d14971184cd0184cc3e3eccf904b6
+      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@124e252701c3fe8be910f79924f465a2e4cf401b
         with:
           lane: proofs
           needs: ${{ toJSON(needs) }}
