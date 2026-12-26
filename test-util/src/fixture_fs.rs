@@ -11,14 +11,14 @@
 //! Use the helpers for fixture staging in tests, for the validator's
 //! configuration read, and for `postgres::worker` verification of the selected
 //! worker binary. The validator read takes an operator-supplied path
-//! (`MXD_VALIDATOR_CONFIG`). `read_to_string`, `read_bytes` and `metadata`
+//! (`MXD_VALIDATOR_CONFIG`). The readers and `metadata`
 //! follow symbolic links the way the standard library does, so an
 //! operator-selected file may be a link to a file outside its directory. Do
 //! not use the helpers in the server's own production code paths; those take
 //! explicit capability handles instead.
 
 use std::{
-    io,
+    io::{self, Read},
     path::{Path, PathBuf},
 };
 
@@ -224,6 +224,49 @@ fn resolve_final(path: &Path) -> io::Result<(Dir, PathBuf)> {
 pub(crate) fn read_bytes(path: &Path) -> io::Result<Vec<u8>> {
     let (dir, name) = resolve_final(path)?;
     dir.read(&name)
+}
+
+/// Read a UTF-8 configuration file, admitting at most `limit` source bytes.
+///
+/// The extra byte distinguishes an exact fit from an oversized file. As for
+/// [`read_to_string`], the final component may be a symbolic link.
+///
+/// # Errors
+///
+/// Propagates file errors and rejects excess bytes before UTF-8 decoding.
+///
+/// # Examples
+///
+/// ```
+/// use test_util::fixture_fs::{read_to_string_bounded, write_file};
+/// let dir = tempfile::tempdir()?;
+/// let path = dir.path().join("config");
+/// write_file(&path, b"abc")?;
+/// assert!(
+///     read_to_string_bounded(&path, 2).is_err(),
+///     "three bytes exceed two"
+/// );
+/// # Ok::<(), std::io::Error>(())
+/// ```
+pub fn read_to_string_bounded(path: &Path, limit: u64) -> io::Result<String> {
+    let (dir, name) = resolve_final(path)?;
+    read_bounded(dir.open(name)?, limit)
+}
+
+fn read_bounded(reader: impl Read, limit: u64) -> io::Result<String> {
+    let probe = limit.checked_add(1).ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, "no room for a lookahead byte")
+    })?;
+    let mut input = reader.take(probe);
+    let mut bytes = Vec::new();
+    input.read_to_end(&mut bytes)?;
+    if input.limit() == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::FileTooLarge,
+            format!("file exceeds {limit} bytes"),
+        ));
+    }
+    String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
 /// Query metadata for `path`, following symbolic links.
