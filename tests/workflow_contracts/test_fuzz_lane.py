@@ -238,6 +238,10 @@ def test_both_stages_are_pinned_to_the_same_digest(dockerfile: str) -> None:
     """A moving tag let the lane drift unnoticed; both stages must be pinned."""
     from_lines = DIGEST_FROM.findall(dockerfile)
     assert len(from_lines) == 2, f"expected two digest-pinned FROM lines: {from_lines}"
+    for line in from_lines:
+        assert line.split()[1].startswith("mirror.gcr.io/aflplusplus/aflplusplus@"), (
+            line
+        )
     digests = set(re.findall(r"sha256:[0-9a-f]{64}", dockerfile))
     assert len(digests) == 1, f"stages pin different digests: {digests}"
 
