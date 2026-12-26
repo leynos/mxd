@@ -19,6 +19,51 @@ use wait_timeout::ChildExt;
 const OUTPUT_LIMIT: u64 = 1024 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
 
+/// Machine-readable outcome for callers that apply their own fallback policy.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum CaptureFailure {
+    /// The child exceeded its deadline and cleanup succeeded.
+    #[error("deadline expired after {0:?}")]
+    Deadline(Duration),
+    /// Either stream exceeded its individual byte allowance.
+    #[error("diagnostic output exceeded one MiB per stream")]
+    OutputLimit,
+    /// The process group or child could not be cleaned up.
+    #[error("cleanup failed: {0:#}")]
+    Cleanup(anyhow::Error),
+    /// The operating system rejected a file or process operation.
+    #[error(transparent)]
+    Io(std::io::Error),
+    /// A platform-specific operation failed.
+    #[error("subprocess capture failed")]
+    Other(#[source] anyhow::Error),
+}
+
+/// Capture a child with the same limits as [`output_with_timeout`].
+///
+/// # Errors
+/// Returns a typed failure without exposing the captured diagnostics.
+///
+/// # Examples
+/// ```no_run
+/// use std::{process::Command, time::Duration};
+/// let output = test_util::subprocess::probe_output(
+///     Command::new("hx").arg("--version"),
+///     Duration::from_millis(500),
+/// )?;
+/// # Ok::<(), test_util::subprocess::CaptureFailure>(())
+/// ```
+pub fn probe_output(command: &mut Command, timeout: Duration) -> Result<Output, CaptureFailure> {
+    capture(command, timeout).map_err(|error| match error.downcast::<CaptureFailure>() {
+        Ok(failure) => failure,
+        Err(other) => match other.downcast::<std::io::Error>() {
+            Ok(io) => CaptureFailure::Io(io),
+            Err(unknown) => CaptureFailure::Other(unknown),
+        },
+    })
+}
+
 /// Run a diagnostic child, preserving its exit status and captured output.
 ///
 /// Output is spooled to temporary files so inherited pipes cannot delay return.
@@ -104,7 +149,9 @@ fn finish_capture(
         );
         match terminate(child, reaped) {
             Ok(()) => error.context(diagnostics),
-            Err(cleanup) => error.context(format!("{diagnostics}\ncleanup failed: {cleanup:#}")),
+            Err(cleanup) => error
+                .context(diagnostics)
+                .context(CaptureFailure::Cleanup(cleanup)),
         }
     })
 }
@@ -126,11 +173,11 @@ fn wait_for_output(
     loop {
         anyhow::ensure!(
             stdout.metadata()?.len() <= OUTPUT_LIMIT && stderr.metadata()?.len() <= OUTPUT_LIMIT,
-            "diagnostic output exceeded one MiB per stream"
+            CaptureFailure::OutputLimit
         );
         let remaining = timeout
             .checked_sub(started.elapsed())
-            .ok_or_else(|| anyhow::anyhow!("deadline expired after {timeout:?}"))?;
+            .ok_or(CaptureFailure::Deadline(timeout))?;
         if observe_exit(child, remaining.min(POLL_INTERVAL), reaped)? {
             return Ok(());
         }
@@ -216,7 +263,7 @@ fn read_capture(file: &mut cap_std::fs::File) -> anyhow::Result<Vec<u8>> {
     file.take(OUTPUT_LIMIT + 1).read_to_end(&mut bytes)?;
     anyhow::ensure!(
         bytes.len() as u64 <= OUTPUT_LIMIT,
-        "diagnostic output exceeded one MiB"
+        CaptureFailure::OutputLimit
     );
     Ok(bytes)
 }

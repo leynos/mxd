@@ -12,11 +12,10 @@ pub mod postgres;
 
 mod bdd_helpers;
 pub mod fixture_fs;
-#[cfg(feature = "postgres")]
-pub use postgres::subprocess;
 mod fixtures;
 mod protocol;
 mod server;
+pub mod subprocess;
 mod wireframe_bdd_world;
 
 pub use bdd_helpers::{SetupFn, TestDb, build_test_db, build_test_db_async};

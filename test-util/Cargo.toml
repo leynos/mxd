@@ -25,7 +25,7 @@ wait-timeout = "0.2.1"
 postgres = { version = "0.19", optional = true }
 uuid = { version = "1", features = ["v7"], optional = true }
 url = { version = "2", optional = true }
-thiserror = { version = "2.0.0", optional = true }
+thiserror = "2.0.0"
 eyre = { version = "0.6", optional = true }
 
 [dev-dependencies]
@@ -46,7 +46,6 @@ postgres = [
     "dep:url",
     "dep:pgtestkit",
     "dep:sha2",
-    "dep:thiserror",
     "dep:eyre",
     "dep:metrics",
 ]
