@@ -14,8 +14,8 @@ use tokio::{
 use super::{
     HEADER_LEN,
     IO_TIMEOUT,
-    MAX_FRAME_DATA,
     MAX_PAYLOAD_SIZE,
+    admission,
     errors::TransactionError,
     params::validate_payload,
 };
@@ -214,17 +214,12 @@ impl Transaction {
 pub(super) async fn read_frame<R: AsyncRead + Unpin>(
     rdr: &mut R,
     timeout_dur: Duration,
-    max_total: usize,
+    admit: impl FnOnce(&FrameHeader) -> Result<(), admission::Refusal>,
 ) -> Result<(FrameHeader, Vec<u8>), TransactionError> {
     let mut hdr_buf = [0u8; HEADER_LEN];
     read_timeout_exact(rdr, &mut hdr_buf, timeout_dur).await?;
     let hdr = FrameHeader::from_bytes(&hdr_buf);
-    if hdr.total_size as usize > max_total {
-        return Err(TransactionError::PayloadTooLarge);
-    }
-    if hdr.data_size as usize > MAX_FRAME_DATA {
-        return Err(TransactionError::PayloadTooLarge);
-    }
+    admit(&hdr)?;
     let mut data = vec![0u8; hdr.data_size as usize];
     read_timeout_exact(rdr, &mut data, timeout_dur).await?;
     Ok((hdr, data))

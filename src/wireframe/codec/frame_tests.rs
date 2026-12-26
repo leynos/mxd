@@ -97,8 +97,10 @@ fn decoder_emits_first_then_continuation_payloads_for_fragmented_request() {
     );
     assert_eq!(second_env.correlation_id(), Some(44));
 }
-fn tracker_with_pending_series() -> (super::InboundSeriesTracker, FrameHeader, FrameHeader) {
-    let first_header = FrameHeader {
+
+#[test]
+fn decoder_clears_active_state_on_zero_progress_fragment() {
+    let mut header = FrameHeader {
         flags: 0,
         is_reply: 0,
         ty: 107,
@@ -107,50 +109,29 @@ fn tracker_with_pending_series() -> (super::InboundSeriesTracker, FrameHeader, F
         total_size: 4,
         data_size: 2,
     };
-    let mut tracker = super::InboundSeriesTracker::new();
-    if let Err(err) = tracker.start(&first_header, &[0u8; 2]) {
-        panic!("first fragment starts a tracked series: {err}");
-    }
-
-    let zero_header = FrameHeader {
-        flags: 0,
-        is_reply: 0,
-        ty: 107,
-        id: 55,
-        error: 0,
-        total_size: 4,
-        data_size: 0,
-    };
-
-    (tracker, first_header, zero_header)
-}
-
-#[test]
-fn decoder_rejects_zero_byte_continuation_fragment() {
-    let (mut tracker, _, zero_header) = tracker_with_pending_series();
-    let err = tracker
-        .continue_series(&zero_header, &[])
-        .expect_err("zero-byte continuation must be rejected");
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    let mut decoder = super::HotlineFrameDecoder::new();
+    let mut raw = [0; HEADER_LEN];
+    header.write_bytes(&mut raw);
+    let mut input = BytesMut::from(raw.as_slice());
+    input.extend_from_slice(b"ok");
     assert!(
-        err.to_string().contains("no progress"),
-        "unexpected error message: {err}"
+        decoder.decode(&mut input).expect("start series").is_some(),
+        "first frame should start a series"
     );
-}
-
-#[test]
-fn continue_series_clears_active_state_on_zero_progress_fragment() {
-    let (mut tracker, _, zero_header) = tracker_with_pending_series();
-    let err = tracker
-        .continue_series(&zero_header, b"")
-        .expect_err("zero-progress continuation must be rejected");
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
-    assert!(
-        err.to_string().contains("no progress"),
-        "unexpected error message: {err}"
+    header.data_size = 0;
+    header.write_bytes(&mut raw);
+    input.extend_from_slice(&raw);
+    let err = decoder
+        .decode(&mut input)
+        .expect_err("reject stalled continuation");
+    assert_eq!(
+        err.kind(),
+        std::io::ErrorKind::InvalidData,
+        "unexpected refusal: {err}"
     );
+    assert_eq!(&input[..], &raw, "refused frame should remain unread");
     assert!(
-        !tracker.has_active_series(),
-        "zero-progress continuation must clear the active series"
+        !decoder.series.has_active_series(),
+        "refusal must clear the active series"
     );
 }

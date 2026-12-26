@@ -195,59 +195,31 @@ impl From<HotlineTransaction> for Transaction {
     }
 }
 
-/// Validate a frame header against protocol constraints.
-///
-/// # Errors
-///
-/// Returns a descriptive error string if validation fails.
-const fn validate_header(hdr: &FrameHeader) -> Result<(), &'static str> {
-    if hdr.flags != 0 {
-        return Err("invalid flags: must be 0 for v1.8.5");
-    }
-    if hdr.total_size as usize > MAX_PAYLOAD_SIZE {
-        return Err("total size exceeds maximum (1 MiB)");
-    }
-    if hdr.data_size as usize > MAX_FRAME_DATA {
-        return Err("data size exceeds maximum (32 KiB)");
-    }
-    if hdr.data_size > hdr.total_size {
-        return Err("data size exceeds total size");
-    }
-    // Empty data with non-zero total is invalid (except for single empty frame)
-    if hdr.data_size == 0 && hdr.total_size > 0 {
-        return Err("data size is zero but total size is non-zero");
-    }
-    Ok(())
+fn validate_header(header: &FrameHeader) -> Result<(), &'static str> {
+    crate::transaction::admission::first(header, MAX_PAYLOAD_SIZE).map_err(refusal_message)
 }
 
-/// Validate that a continuation fragment has consistent header fields.
-///
-/// # Errors
-///
-/// Returns a descriptive error string if header fields mutated between fragments.
-const fn validate_fragment_consistency(
-    first: &FrameHeader,
-    next: &FrameHeader,
-) -> Result<(), &'static str> {
-    if next.flags != first.flags {
-        return Err("header mismatch: 'flags' changed between fragments");
+const fn refusal_message(error: crate::transaction::admission::Refusal) -> &'static str {
+    use crate::transaction::admission::Refusal;
+    match error {
+        Refusal::Flags => "invalid flags: must be 0 for v1.8.5",
+        Refusal::Total => "total size exceeds maximum (1 MiB)",
+        Refusal::Frame => "data size exceeds maximum (32 KiB)",
+        Refusal::Overshoot => "data size exceeds total size",
+        Refusal::Stalled => "data size is zero but total size is non-zero",
+        Refusal::Identity(message) => message,
+        Refusal::Remaining => "fragment exceeds remaining payload size",
     }
-    if next.is_reply != first.is_reply {
-        return Err("header mismatch: 'is_reply' changed between fragments");
+}
+
+const fn continuation_message(error: crate::transaction::admission::Refusal) -> &'static str {
+    use crate::transaction::admission::Refusal;
+    match error {
+        Refusal::Stalled => "continuation fragment has zero data size",
+        Refusal::Frame => "continuation data size exceeds maximum (32 KiB)",
+        Refusal::Remaining => "continuation data size exceeds remaining bytes",
+        other => refusal_message(other),
     }
-    if next.ty != first.ty {
-        return Err("header mismatch: 'type' changed between fragments");
-    }
-    if next.id != first.id {
-        return Err("header mismatch: 'id' changed between fragments");
-    }
-    if next.error != first.error {
-        return Err("header mismatch: 'error' changed between fragments");
-    }
-    if next.total_size != first.total_size {
-        return Err("header mismatch: 'total_size' changed between fragments");
-    }
-    Ok(())
 }
 
 /// Call `f(offset, len)` for each payload fragment range.
@@ -290,28 +262,13 @@ impl<'de> BorrowDecode<'de, ()> for HotlineTransaction {
             decoder.reader().read(&mut hdr_buf)?;
             let next_header = FrameHeader::from_bytes(&hdr_buf);
 
-            // Validate continuation header
-            validate_fragment_consistency(&first_header, &next_header)
-                .map_err(|msg| DecodeError::OtherString(msg.to_owned()))?;
-
-            // Validate data size for continuation
-            if next_header.data_size == 0 {
-                return Err(DecodeError::OtherString(
-                    "continuation fragment has zero data size".to_owned(),
-                ));
-            }
-            if next_header.data_size as usize > MAX_FRAME_DATA {
-                return Err(DecodeError::OtherString(
-                    "continuation data size exceeds maximum (32 KiB)".to_owned(),
-                ));
-            }
-
             let remaining = first_header.total_size - accumulated;
-            if next_header.data_size > remaining {
-                return Err(DecodeError::OtherString(
-                    "continuation data size exceeds remaining bytes".to_owned(),
-                ));
-            }
+            crate::transaction::admission::continuation(
+                &first_header,
+                &next_header,
+                remaining as usize,
+            )
+            .map_err(|error| DecodeError::OtherString(continuation_message(error).to_owned()))?;
 
             // Read continuation data directly into payload
             let chunk_size = next_header.data_size as usize;
