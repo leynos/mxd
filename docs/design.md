@@ -1771,7 +1771,11 @@ signals:
   drain only while the task set is non-empty. A new connection or shutdown can
   interrupt the drain without losing a task result. On shutdown the listener
   signals live clients through a watch channel and awaits the remaining tasks.
-  Both paths report task failures.
+  Both paths report task failures. The same task set limits concurrent legacy
+  clients to 256, with no separate permit counter. At capacity the listener
+  waits for a completion before polling accept. Persistent accept errors,
+  including descriptor exhaustion, incur a one-second delay inside the
+  cancellable operation, bounding retries and log volume.
 
 - We also supply an example `.service` with `TimeoutStopSec` if needed (to give
   time for graceful shutdown). But since our accept loop breaks and we
