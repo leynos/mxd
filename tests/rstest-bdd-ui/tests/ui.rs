@@ -50,26 +50,50 @@ fn prepared(expected: &str, lookup: impl Fn(&str) -> Option<OsString>) -> bool {
 }
 
 #[test]
-fn scenario_selection_and_harness_compile_contracts_are_stable() {
-    let lookup = |key: &str| env::var_os(key);
+fn scenario_selection_and_harness_compile_contracts_are_stable() -> io::Result<()> {
+    check_and_publish_warmup_receipt(|key| env::var_os(key))
+}
+
+fn check_and_publish_warmup_receipt(
+    lookup: impl Fn(&str) -> Option<OsString> + Copy,
+) -> io::Result<()> {
     let expected = fingerprint(env!("MXD_UI_BUILD"), lookup);
     let warming = lookup("MXD_UI_WARMUP").as_deref() == Some("1".as_ref())
         && lookup("CARGO_NET_OFFLINE").as_deref() == Some("true".as_ref())
         && lookup("MXD_UI_RUN").is_some_and(|run| !run.is_empty())
         && lookup("NEXTEST").is_none_or(|_| lookup("NEXTEST_ENV").is_some());
-    assert!(
-        warming || prepared(&expected, lookup),
-        "UI dependencies are unprepared or stale. Run make test-rstest-bdd-ui"
-    );
+    if !warming && !prepared(&expected, lookup) {
+        return Err(io::Error::other(
+            "UI dependencies are unprepared or stale. Run make test-rstest-bdd-ui",
+        ));
+    }
+    check_compile_contracts();
+    if warming {
+        publish_readiness(io::stdout().lock(), &expected)?;
+    }
+    Ok(())
+}
+
+fn check_compile_contracts() {
     let cases = trybuild::TestCases::new();
     cases.pass("tests/ui/pass_named_harness.rs");
     cases.pass("tests/ui/pass_mutable_world_async_steps.rs");
     cases.compile_fail("tests/ui/fail_missing_scenario.rs");
-    // TestCases runs its queued checks on drop. Never publish before that.
-    drop(cases);
-    if warming {
-        writeln!(io::stdout().lock(), "\nMXD_UI_READY={expected}").expect("publish UI readiness");
-    }
+    // TestCases runs its queued checks on drop, before publication.
+}
+
+fn publish_readiness(mut output: impl Write, expected: &str) -> io::Result<()> {
+    writeln!(output, "\nMXD_UI_READY={expected}")
+}
+
+#[test]
+fn readiness_is_published_on_a_separate_line() {
+    let mut output = b"test ... ".to_vec();
+    publish_readiness(&mut output, "0123456789abcdef").expect("write receipt to memory");
+    assert_eq!(
+        output, b"test ... \nMXD_UI_READY=0123456789abcdef\n",
+        "the launcher must be able to read an isolated receipt"
+    );
 }
 
 #[test]
@@ -126,10 +150,21 @@ fn any_build_input_change_invalidates_readiness() {
     use std::collections::BTreeMap;
 
     let build = env!("MXD_UI_BUILD");
-    let (run_key, optional) = BUILD_KEYS.split_first().expect("run identifier");
+    // Independent inventory so a missing production key fails the test.
+    let optional = [
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_TARGET_DIR",
+        "CARGO_BUILD_TARGET",
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "CARGO_BUILD_RUSTFLAGS",
+        "RUSTUP_TOOLCHAIN",
+        "CARGO_PROFILE_DEV_CODEGEN_BACKEND",
+        "CARGO_PROFILE_TEST_CODEGEN_BACKEND",
+    ];
     for mask in 0..(1_usize << optional.len()) {
         let mut inputs = BTreeMap::from([
-            (*run_key, OsString::from(format!("run-{mask}"))),
+            ("MXD_UI_RUN", OsString::from(format!("run-{mask}"))),
             ("CARGO_NET_OFFLINE", OsString::from("true")),
         ]);
         for (index, key) in optional.iter().enumerate() {
@@ -141,15 +176,30 @@ fn any_build_input_change_invalidates_readiness() {
         inputs.insert("NESTED_BUILDS_PREPARED", OsString::from(&receipt));
         let lookup = |key: &str| inputs.get(key).cloned();
         assert!(prepared(&receipt, lookup), "valid inputs for mask {mask}");
-        for changed in BUILD_KEYS {
-            let mut mutated = inputs.clone();
-            mutated.insert(changed, OsString::from("other"));
-            let stale = |key: &str| mutated.get(key).cloned();
-            assert!(
-                !prepared(&fingerprint(build, stale), stale),
-                "accepted a stale receipt for {changed} at mask {mask}"
-            );
+        for key in optional {
+            check_input_transitions(key, mask, lookup);
         }
+        check_input_transitions("MXD_UI_RUN", mask, lookup);
+    }
+}
+
+fn check_input_transitions(changed: &str, mask: usize, lookup: impl Fn(&str) -> Option<OsString>) {
+    for value in [None, Some(""), Some("débogage"), Some("other")] {
+        let replacement = value.map(OsString::from);
+        if replacement == lookup(changed) {
+            continue;
+        }
+        let stale = |key: &str| {
+            if key == changed {
+                replacement.clone()
+            } else {
+                lookup(key)
+            }
+        };
+        assert!(
+            !prepared(&fingerprint(env!("MXD_UI_BUILD"), stale), stale),
+            "accepted a stale receipt for {changed} set to {value:?} at mask {mask}"
+        );
     }
 }
 

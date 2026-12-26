@@ -417,6 +417,13 @@ existing tools and test fixtures.
 
 ## Decision log
 
+- Separate compile checks from receipt publication so a failed fixture cannot
+  publish readiness. Check the line boundary with a writer and exercise
+  removal, insertion and replacement against an independent inventory,
+  including empty and Unicode values. Preserve the documented, ignored manifest
+  argument for compatibility. Annotating every unchanged caller would exceed
+  the file limit without changing behaviour.
+
 - The hosted assessment requested a direct target handoff. Use Cargo's
   inherited `CARGO_BUILD_TARGET` for direct runs. A subprocess checks the
   selected triple at preparation. Show the selected server filename and
