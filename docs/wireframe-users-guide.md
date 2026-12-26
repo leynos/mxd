@@ -59,40 +59,21 @@ fn build_app() -> wireframe::Result<WireframeApp> {
         Box::pin(ping(env))
     });
 
-    WireframeApp::new()?
-        .route(1, handler)?
-        .wrap(wireframe::middleware::from_fn(|req, next| async move {
-            let mut response = next.call(req).await?;
-            response.frame_mut().extend_from_slice(b" pong");
-            Ok(response)
-        }))
+    WireframeApp::new()?.route(1, handler)
 }
 ```
 
-The snippet below wires the builder into a Tokio runtime, decodes inbound
-payloads, and emits a serialized response. It showcases the typical `main`
-function for a microservice that listens on localhost and responds to a `Ping`
-message with a `Pong` payload.[^2][^10][^15]
+The following server logs the correlation identifier and leaves the payload
+unchanged. For typed replies, see
+[Working with requests and middleware](#working-with-requests-and-middleware).[^2][^10][^15]
 
 ```rust,no_run
 use std::{net::SocketAddr, sync::Arc};
 
 use wireframe::{
     app::{Envelope, Handler, WireframeApp},
-    middleware,
-    message::Message,
     server::{ServerError, WireframeServer},
 };
-
-#[derive(bincode::Encode, bincode::BorrowDecode, Debug)]
-struct Ping {
-    body: String,
-}
-
-#[derive(bincode::Encode, bincode::BorrowDecode, Debug, PartialEq)]
-struct Pong {
-    body: String,
-}
 
 async fn ping(env: &Envelope) {
     log::info!("received correlation id: {:?}", env.clone().into_parts().correlation_id());
@@ -101,24 +82,7 @@ async fn ping(env: &Envelope) {
 fn build_app() -> wireframe::Result<WireframeApp> {
     let handler: Handler<Envelope> = Arc::new(|env: &Envelope| Box::pin(ping(env)));
 
-    WireframeApp::new()?
-        .route(1, handler)?
-        .wrap(middleware::from_fn(|req, next| async move {
-            let ping = Ping::from_bytes(req.frame()).map(|(msg, _)| msg).ok();
-            let mut response = next.call(req).await?;
-
-            if let Some(ping) = ping {
-                let payload = Pong {
-                    body: format!("pong {}", ping.body),
-                }
-                .to_bytes()
-                .expect("encode Pong message");
-                response.frame_mut().clear();
-                response.frame_mut().extend_from_slice(&payload);
-            }
-
-            Ok(response)
-        }))
+    WireframeApp::new()?.route(1, handler)
 }
 
 fn app_factory() -> WireframeApp {
@@ -1372,14 +1336,18 @@ identifiers, or wrap the remainder of the pipeline using `Transform`. The
 `Next` continuation calls the inner service, returning a `ServiceResponse`
 containing the frame that will be serialized back to the client.[^11]
 
-The `middleware::from_fn` helper adapts async functions into middleware
-components, enabling payload decoding, invocation of the inner service, and
-response editing before the response is serialized. `HandlerService` rebuilds a
-packet from the request bytes, invokes the registered handler, and by default
-returns the original payload; replies are crafted in middleware (or custom
-packet types with interior mutability). Decode typed payloads via the `Message`
-helpers, then write the encoded response into
-`ServiceResponse::frame_mut()`[^10][^12].
+In Wireframe 0.3.0, `WireframeApp::wrap` requires a
+`Transform<HandlerService<E>, Output = HandlerService<E>>` that is
+`Send + Sync + 'static`. The transform returned by `middleware::from_fn`
+produces a `FnService`, so passing it directly to `wrap` fails the output type
+check. Use it only where the caller accepts that service type.
+
+For application middleware, implement `Transform` directly. Add `async-trait`
+as a direct dependency for the asynchronous trait methods. Preserve the route
+identifier and use `HandlerService::from_service` to return the required type,
+as in [MXD's transaction middleware](../src/wireframe/routes/mod.rs). The
+following example registers with `app.wrap(Reply)` and changes a decoded ping
+into a pong carrying the same value.[^10][^12]
 
 ```rust
 use std::convert::Infallible;
@@ -1387,7 +1355,7 @@ use std::convert::Infallible;
 use wireframe::{
     app::Envelope,
     message::Message,
-    middleware::{from_fn, HandlerService, Next, ServiceRequest, ServiceResponse},
+    middleware::{HandlerService, Service, ServiceRequest, ServiceResponse, Transform},
 };
 
 #[derive(bincode::Encode, bincode::BorrowDecode)]
@@ -1396,25 +1364,33 @@ struct Ping(u8);
 #[derive(bincode::Encode, bincode::BorrowDecode)]
 struct Pong(u8);
 
-async fn decode_and_respond(
-    mut req: ServiceRequest,
-    next: Next<'_, HandlerService<Envelope>>,
-) -> Result<ServiceResponse, Infallible> {
-    let ping = Ping::from_bytes(req.frame()).map(|(msg, _)| msg).ok();
-    let mut response = next.call(req).await?;
+struct Reply;
+struct ReplyService(HandlerService<Envelope>);
 
-    if let Some(Ping(value)) = ping {
-        let bytes = Pong(value + 1)
-            .to_bytes()
-            .expect("encode Pong");
-        response.frame_mut().clear();
-        response.frame_mut().extend_from_slice(&bytes);
+#[async_trait::async_trait]
+impl Transform<HandlerService<Envelope>> for Reply {
+    type Output = HandlerService<Envelope>;
+
+    async fn transform(&self, inner: Self::Output) -> Self::Output {
+        HandlerService::from_service(inner.id(), ReplyService(inner))
     }
-
-    Ok(response)
 }
 
-let middleware = from_fn(decode_and_respond);
+#[async_trait::async_trait]
+impl Service for ReplyService {
+    type Error = Infallible;
+
+    async fn call(&self, req: ServiceRequest) -> Result<ServiceResponse, Self::Error> {
+        let ping = Ping::from_bytes(req.frame()).map(|(msg, _)| msg).ok();
+        let mut response = self.0.call(req).await?;
+        if let Some(Ping(value)) = ping {
+            let bytes = Pong(value).to_bytes().expect("encode Pong");
+            response.frame_mut().clear();
+            response.frame_mut().extend_from_slice(&bytes);
+        }
+        Ok(response)
+    }
+}
 ```
 
 Advanced integrations can adopt the `wireframe::extractor` module, which defines
@@ -2537,13 +2513,7 @@ Phase out older message versions without breaking clients:
 - Remove adapters once the sunset window ends.
 
 ```rust
-use std::sync::Arc;
-use wireframe::{
-    app::{Envelope, Handler, WireframeApp},
-    middleware,
-    message::Message,
-    Result,
-};
+use wireframe::message::Message;
 
 #[derive(bincode::Encode, bincode::BorrowDecode)]
 struct MsgV1 {
@@ -2566,33 +2536,16 @@ impl From<MsgV1> for MsgV2 {
     }
 }
 
-async fn handle_v2(_env: &Envelope) {}
-
-fn build_app() -> Result<WireframeApp> {
-    let handler: Handler<Envelope> = Arc::new(|env: &Envelope| Box::pin(handle_v2(env)));
-
-    WireframeApp::new()?
-        .route(42, handler)?
-        .wrap(middleware::from_fn(|mut req, next| async move {
-            if let Ok((legacy, _)) = MsgV1::from_bytes(req.frame()) {
-                let upgraded = MsgV2::from(legacy);
-                let bytes = upgraded.to_bytes().expect("encode MsgV2");
-                req.frame_mut().clear();
-                req.frame_mut().extend_from_slice(&bytes);
-            }
-
-            let mut response = next.call(req).await?;
-            if let Ok((legacy, _)) = MsgV1::from_bytes(response.frame()) {
-                let upgraded = MsgV2::from(legacy);
-                let bytes = upgraded.to_bytes().expect("encode MsgV2");
-                response.frame_mut().clear();
-                response.frame_mut().extend_from_slice(&bytes);
-            }
-
-            Ok(response)
-        }))
+fn upgrade(frame: &mut Vec<u8>) {
+    if let Ok((legacy, _)) = MsgV1::from_bytes(frame) {
+        *frame = MsgV2::from(legacy).to_bytes().expect("encode MsgV2");
+    }
 }
 ```
+
+In the [middleware service](#working-with-requests-and-middleware), call
+`upgrade` on the request buffer before forwarding it and on the response buffer
+before returning it. Select the legacy path by negotiated version.
 
 ## Metrics and observability
 
