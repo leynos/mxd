@@ -4,6 +4,9 @@
 //! targeting, and `SynHX` PTY setup so end-to-end validator tests can stay
 //! focused on protocol flows rather than process orchestration.
 
+#[path = "transcript_preview.rs"]
+mod preview;
+
 use std::{
     path::{Path, PathBuf},
     time::Duration,
@@ -146,7 +149,9 @@ pub fn expect_output_with_timeout(
         AnyError::msg(format_expect_error(
             context,
             &error,
-            pending_output(session),
+            pending_output(session)
+                .as_ref()
+                .map(expectrl::Captures::as_bytes),
         ))
     });
     session.set_expect_timeout(Some(DEFAULT_EXPECT_TIMEOUT));
@@ -168,7 +173,13 @@ pub fn expect_no_match(
     session.set_expect_timeout(Some(Duration::from_millis(250)));
     let result = session.expect(Regex(pattern)).map(|_| ());
     session.set_expect_timeout(Some(DEFAULT_EXPECT_TIMEOUT));
-    interpret_no_match_result(result, context, pending_output(session))
+    interpret_no_match_result(
+        result,
+        context,
+        pending_output(session)
+            .as_ref()
+            .map(expectrl::Captures::as_bytes),
+    )
 }
 
 /// Close a `SynHX` session, reporting cleanup failures as skipped diagnostics.
@@ -185,32 +196,28 @@ pub fn close_hx(session: &mut Session) {
 #[must_use]
 pub const fn connect_expect_timeout() -> Duration { CONNECT_EXPECT_TIMEOUT }
 
-fn pending_output(session: &mut Session) -> Option<String> {
+// A successful check consumes the matched bytes. Keep the read on both
+// negative expectation outcomes so the next step sees the same PTY state.
+fn pending_output(session: &mut Session) -> Option<expectrl::Captures> {
     session
         .check(Regex("(?s).+"))
         .ok()
         .filter(|captures| !captures.is_empty())
-        .map(|captures| String::from_utf8_lossy(captures.as_bytes()).into_owned())
 }
 
 fn format_expect_error(
     context: &str,
     error: &expectrl::Error,
-    transcript: Option<String>,
+    transcript: Option<&[u8]>,
 ) -> String {
-    let Some(pending_transcript) = transcript.filter(|output| !output.trim().is_empty()) else {
-        return format!("{context}: {error}");
-    };
-    format!(
-        "{context}: {error}; pending output: {}",
-        pending_transcript.escape_default()
-    )
+    let suffix = transcript.map(preview::preview).unwrap_or_default();
+    format!("{context}: {error}{suffix}")
 }
 
 fn interpret_no_match_result(
     result: Result<(), expectrl::Error>,
     context: &str,
-    transcript: Option<String>,
+    transcript: Option<&[u8]>,
 ) -> Result<(), AnyError> {
     match result {
         Ok(()) => Err(AnyError::msg(context.to_owned())),
@@ -265,15 +272,12 @@ mod tests {
 
     #[test]
     fn format_expect_error_omits_empty_transcript() {
-        let message = format_expect_error(
-            "context",
-            &expectrl::Error::ExpectTimeout,
-            Some(" \n\t".to_owned()),
-        );
+        let message =
+            format_expect_error("context", &expectrl::Error::ExpectTimeout, Some(b" \n\t"));
 
         assert_eq!(
-            message,
-            "context: Reached a timeout for expect type of command"
+            message, "context: Reached a timeout for expect type of command",
+            "blank output should add no diagnostic suffix"
         );
     }
 
@@ -282,7 +286,7 @@ mod tests {
         let message = format_expect_error(
             "context",
             &expectrl::Error::ExpectTimeout,
-            Some("connected to host\nHX".to_owned()),
+            Some(b"connected to host\nHX"),
         );
 
         assert_eq!(
@@ -290,19 +294,31 @@ mod tests {
             concat!(
                 "context: Reached a timeout for expect type of command; pending output: ",
                 "connected to host\\nHX"
-            )
+            ),
+            "short output should remain fully escaped"
         );
     }
 
     #[test]
-    fn no_match_timeout_is_treated_as_success() {
-        let result = interpret_no_match_result(
-            Err(expectrl::Error::ExpectTimeout),
-            "context",
-            Some("HX".to_owned()),
-        );
+    fn oversized_output_preserves_primary_error() {
+        let input = vec![b'x'; 4096];
+        let primary = format_expect_error("login", &expectrl::Error::Eof, None);
+        let message = interpret_no_match_result(Err(expectrl::Error::Eof), "login", Some(&input))
+            .expect_err("EOF is a failure even with oversized output")
+            .to_string();
+        let suffix = message
+            .strip_prefix(&primary)
+            .expect("context and EOF must be retained");
+        assert_eq!(suffix.len(), 1024, "ASCII prefix should fill the budget");
+        assert!(suffix.ends_with("..."), "truncation must be visible");
+    }
 
-        assert!(result.is_ok());
+    #[test]
+    fn no_match_timeout_is_treated_as_success() {
+        let result =
+            interpret_no_match_result(Err(expectrl::Error::ExpectTimeout), "context", Some(b"HX"));
+
+        assert!(result.is_ok(), "an expected timeout should succeed");
     }
 
     #[test]
@@ -310,14 +326,15 @@ mod tests {
         let error = interpret_no_match_result(
             Err(expectrl::Error::Eof),
             "context",
-            Some("pending output".to_owned()),
+            Some(b"pending output"),
         )
         .expect_err("EOF must fail the no-match assertion");
 
         assert_eq!(
             error.to_string(),
             "context: EOF was reached; the read may successed later; pending output: pending \
-             output"
+             output",
+            "EOF must retain context and the pending transcript"
         );
     }
 }

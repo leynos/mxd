@@ -751,6 +751,15 @@ re-exports the public surface of each module.
   environment variable), opening the PTY client with `spawn_hx()`, and
   exporting PTY expect/send helpers used directly by tests.
 
+The validator limits the pending transcript in an expectation diagnostic to
+1024 UTF-8 bytes, including the separator, label and any `...` marker. The
+context and primary error are separate. The preview retains complete escaped
+characters from the start of the capture. Invalid UTF-8 uses the standard
+replacement character. Blank captures add no suffix. This bounds the rendered
+contribution only. The `expectrl` check can buffer and copy the full match and
+consumes it, including after an expected negative timeout. Keeping that read
+preserves the input seen by the next expectation.
+
 ### Key public types
 
 ```rust
