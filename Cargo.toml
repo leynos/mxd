@@ -140,6 +140,7 @@ test-support = []
 workspace = true
 
 [dev-dependencies]
+wireframe = { version = "0.3.0", features = ["testkit"] }
 test-util = { path = "test-util", default-features = false }
 rstest = { workspace = true }
 rstest-bdd = { workspace = true }

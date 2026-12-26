@@ -28,6 +28,8 @@
 )]
 
 mod budgets;
+#[cfg(test)]
+mod testkit;
 
 use std::{
     io::{self, Write},
