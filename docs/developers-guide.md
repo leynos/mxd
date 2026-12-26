@@ -106,6 +106,12 @@ and are reported as skipped rather than failing the audit before the root check
 runs. This keeps the root workspace, auxiliary crates, and standalone lockfiles
 under the same advisory check used by CI.
 
+The target runs `scripts/audit_lockfiles.py` with system Python 3 and the
+configured Cargo command. This repository-only helper excludes `target`,
+`node_modules` and `.venv` at every depth. It counts results in memory and
+fails on traversal errors, a failed audit or an empty set of audited manifests.
+The workflow contracts exercise `make audit` with a local stand-in for Cargo.
+
 ### Makefile PATH handling via `TOOL_PATH_PREFIX`
 
 `TOOL_PATH_PREFIX` is built from the resolved Cargo binary directory, the
