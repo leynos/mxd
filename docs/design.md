@@ -1766,15 +1766,12 @@ signals:
   it. The advantage is zero-downtime restarts (with `systemctl reload` + socket
   activation, one can start a new instance and then stop the old).
 
-- On shutdown (SIGTERM), our `shutdown_signal()` async helper will break the
-  accept loop and close gracefully(
-  [4](https://github.com/leynos/mxd/blob/88d1cfb3097b2d96f2b7c9d1382f6b374d7eb90c/src/main.rs#L239-L248)
-  )(
-  [4](https://github.com/leynos/mxd/blob/88d1cfb3097b2d96f2b7c9d1382f6b374d7eb90c/src/main.rs#L260-L268)).
-  We notify systemd we’re stopping (so it doesn’t think we crashed). The code
-  ensures all connection tasks are informed of shutdown via a broadcast channel
-  (`shutdown_tx`) and waits for them to finish or timeout(
-  [4](https://github.com/leynos/mxd/blob/88d1cfb3097b2d96f2b7c9d1382f6b374d7eb90c/src/main.rs#L264-L272)).
+- The legacy listener drains completed client tasks while waiting for new
+  connections, even when no further clients arrive. The accept loop polls the
+  drain only while the task set is non-empty. A new connection or shutdown can
+  interrupt the drain without losing a task result. On shutdown the listener
+  signals live clients through a watch channel and awaits the remaining tasks.
+  Both paths report task failures.
 
 - We also supply an example `.service` with `TimeoutStopSec` if needed (to give
   time for graceful shutdown). But since our accept loop breaks and we
