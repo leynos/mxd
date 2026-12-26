@@ -5132,6 +5132,7 @@ dependencies = [
  "mxd",
  "nix 0.31.3",
  "rstest 0.27.0",
+ "scopeguard",
  "serde",
  "tempfile",
  "test-util",
