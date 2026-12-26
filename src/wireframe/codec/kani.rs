@@ -68,3 +68,25 @@ fn kani_fragment_ranges_cover_payload() {
         kani::assert(count > 0, "non-zero payload yields fragments");
     }
 }
+
+/// Identity spans the whole transaction. Only the fragment length may vary.
+#[kani::proof]
+fn kani_fragment_consistency_matches_identity() {
+    let first = any_frame_header();
+    let next = any_frame_header();
+    let identity = |header: &crate::transaction::FrameHeader| {
+        (
+            header.flags,
+            header.is_reply,
+            header.ty,
+            header.id,
+            header.error,
+            header.total_size,
+        )
+    };
+    kani::assert(
+        super::validate_fragment_consistency(&first, &next).is_ok()
+            == (identity(&first) == identity(&next)),
+        "continuations preserve transaction identity independently of data size",
+    );
+}
