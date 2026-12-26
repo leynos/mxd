@@ -808,7 +808,7 @@ Two const methods control how the wireframe layer handles request payloads:
 
 These methods replace the prior ad-hoc `!allows_payload()` checks in
 `src/commands/mod.rs`, `src/wireframe/compat_layer.rs`, and
-`src/transaction/params.rs`.
+`src/transaction/params/mod.rs`.
 
 ## Presence Runtime
 

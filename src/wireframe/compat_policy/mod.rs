@@ -14,7 +14,7 @@ use crate::{
         Transaction,
         TransactionError,
         decode_params,
-        encode_params,
+        encode_buffered_params,
         read_u16,
         read_u32,
     },
@@ -140,7 +140,7 @@ impl ClientCompatibility {
             return Ok(false);
         }
 
-        reply.payload = encode_params(&params)?;
+        reply.payload = encode_buffered_params(&params)?;
         let payload_len =
             u32::try_from(reply.payload.len()).map_err(|_| TransactionError::PayloadTooLarge)?;
         reply.header.total_size = payload_len;

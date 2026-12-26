@@ -12,7 +12,7 @@ use crate::{
     field_id::FieldId,
     header_util::reply_header,
     server::outbound::OutboundConnectionId,
-    transaction::{FrameHeader, Transaction, TransactionError, encode_params},
+    transaction::{FrameHeader, Transaction, TransactionError, encode_buffered_params},
     transaction_type::TransactionType,
 };
 
@@ -178,7 +178,7 @@ pub fn build_user_name_list_reply(
                 .map(|payload| (FieldId::UserNameWithInfo, payload))
         })
         .collect::<Result<_, _>>()?;
-    let payload = encode_params(&params)?;
+    let payload = encode_buffered_params(&params)?;
     Ok(Transaction {
         header: reply_header(header, 0, payload.len()),
         payload,
@@ -193,7 +193,7 @@ pub fn build_user_name_list_reply(
 pub fn build_notify_change_user(
     snapshot: &PresenceSnapshot,
 ) -> Result<Transaction, TransactionError> {
-    let payload = encode_params(&snapshot.notify_change_fields())?;
+    let payload = encode_buffered_params(&snapshot.notify_change_fields())?;
     Ok(server_notification(
         TransactionType::NotifyChangeUser,
         payload,
@@ -207,7 +207,7 @@ pub fn build_notify_change_user(
 /// Returns an encoding error if the payload would exceed protocol limits.
 pub fn build_notify_delete_user(user_id: i32) -> Result<Transaction, TransactionError> {
     #[expect(clippy::big_endian_bytes, reason = "network protocol uses big-endian")]
-    let payload = encode_params(&[(FieldId::UserId, user_id.to_be_bytes())])?;
+    let payload = encode_buffered_params(&[(FieldId::UserId, user_id.to_be_bytes())])?;
     Ok(server_notification(
         TransactionType::NotifyDeleteUser,
         payload,
@@ -224,7 +224,7 @@ pub fn build_client_info_text_reply(
     display_name: &str,
     info_text: &str,
 ) -> Result<Transaction, TransactionError> {
-    let payload = encode_params(&[
+    let payload = encode_buffered_params(&[
         (FieldId::Name, display_name.as_bytes()),
         (FieldId::Data, info_text.as_bytes()),
     ])?;
