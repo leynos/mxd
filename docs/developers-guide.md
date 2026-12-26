@@ -620,14 +620,32 @@ the `ui` test once, serially, with no wall-clock cap: on a host whose shared
 compile pool is saturated, the wait for a compile slot can outlast any fixed
 allowance, which cancels a whole run with no test executed when the build runs
 as a nextest setup script with `terminate-after`. The CI job ceiling bounds it
-instead, and a failing warm-up fails with its own error.
-`make test-rstest-bdd-ui` depends on the target and sets
-`NESTED_BUILDS_PREPARED`. A direct or coverage `cargo nextest run` of the
-package runs the `warm-rstest-bdd-ui` setup script, which delegates to the same
-target with `NESTED_WARMUP_INHERIT=1` (so the warm-up builds under exactly the
-caller's `RUSTFLAGS`) and carries no `terminate-after`. Such a run still pays
-for the delegated warm-up inside the run-wide `global-timeout`; that is the
-remaining limit, and `make test-rstest-bdd-ui` is not exposed to it.
+instead, and a failing warm-up fails with its own error. The warm-up reports a
+fingerprint only after trybuild finishes. Make keeps the output in a temporary
+log for this invocation. The timed test checks `NESTED_BUILDS_PREPARED` against
+the run identifier, executable path (which includes Cargo's profile and build
+hash), target settings, toolchain, backend and compiler flags. A bare
+`cargo test` of the UI suite lacks this evidence. Run `make test-rstest-bdd-ui`
+instead. Standalone preparation warms the cache without authorizing future runs.
+
+For direct nextest, run `make fetch` first, then
+`CARGO_NET_OFFLINE=true cargo nextest run --offline --locked -p rstest-bdd-ui-tests`.
+The package's setup script, `scripts/ui-setup.sh`, checks Make's live log or
+runs the same preparation with `GATE_RUSTFLAGS=` to inherit the caller's flags,
+including coverage instrumentation. It writes the fingerprint, run identifier
+and offline setting to `NEXTEST_ENV` for matching tests. The direct setup
+counts towards the run-wide timeout. An incomplete cache fails its offline
+fetch. Repeat `make fetch` outside the test run before trying again.
+
+For a release build, use `make test-rstest-bdd-ui MXD_UI_RELEASE=1`. Direct
+nextest callers must also set `MXD_UI_RELEASE=1` when passing `--release`. The
+nextest profile controls test budgets separately from Cargo's build profile.
+Mismatched executables fail the readiness check.
+
+For an isolated build under `target/`, use a fresh directory containing a
+`target` subdirectory and a sibling `tests/rstest-bdd-ui` link to the original
+fixture package. Set `CARGO_TARGET_DIR` to that absolute subdirectory. This
+preserves the four parent hops in the unchanged feature paths.
 
 `tests/workflow_contracts/test_rstest_bdd_ui_gate.py` pins those three parts
 together. It runs the Make target for real, with `CARGO=<stub>` standing in for
@@ -1294,27 +1312,26 @@ list.
 
 ## Fetching dependencies before tests
 
-Several tests start their own `cargo`: trybuild, the embedded-server fallback in
-`test-util`, and the validator harness. Cargo resolves dependencies, and may
-update the crates.io index, while it holds the package-cache lock in
-`$CARGO_HOME`. On a host where several repositories share one `$CARGO_HOME`, a
-nested `cargo` that resolves cold can wait on that lock for many minutes.
+The shared Cargo cache must contain the locked dependencies before testing.
+`make fetch` runs `cargo fetch --locked`. The Make test suites, Loom checks,
+models and validator builds depend on that fetch. Failure stops consumers even
+under parallel Make. Subsequent Cargo commands use `--offline --locked` and pass
+`CARGO_NET_OFFLINE=true` to their children. CI also sets offline mode on the
+coverage and cache preparation actions after fetching. Tool installation and
+loopback tests remain separate. Callers control network access for their own
+outer Cargo commands.
 
-The fix is to fetch once, before any test starts, so that no nested `cargo` has
-anything left to resolve:
+`TestServer` requires a prebuilt `mxd-wireframe-server`. An explicit path takes
+precedence. Only an omitted path consults `CARGO_BIN_EXE_mxd-wireframe-server`.
+The manifest parameter remains for compatibility. Missing or invalid files fail
+before database setup. Rebuild with `make validator-sqlite-server` or
+`make validator-postgres-server` and pass the resulting executable to the
+harness. The validator also accepts `MXD_VALIDATOR_SERVER_BINARY`.
 
-- `make test` depends on the `fetch` target, which runs
-  `cargo fetch --locked`. A failed fetch stops the run.
-- The `ci.yml` jobs that run tests, and `coverage-main.yml`, run the same
-  `cargo fetch --locked` as an unconditional step before their first test,
-  validator or coverage step. The Loom and fuzz workflows run
-  `make test-concurrency` and `make test-fuzz-harness`, which wait for the
-  `fetch` target through an order-only prerequisite, and the Loom runner, which
-  does not start a nested `cargo` of its own and does not fetch.
-
-Do not make the fetch conditional on the matrix leg, and do not add `|| true`
-to it. The estate lint rule `nested-cargo-offline-tests` reads a fetch as proof
-only when it is unconditional and its failure stops the run.
+Concordat checks fetch ordering, offline commands, nextest setup and nested
+builders. The declaration in `.concordat-nested-builds.toml` covers the UI
+compiler diagnostics. Process tests check the inherited environment and the
+failure paths that static inspection cannot establish.
 
 ## The Rust build standard
 

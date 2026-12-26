@@ -1,6 +1,6 @@
 # Prepare nested builds and enforce offline Cargo tests
 
-Status: APPROVED
+Status: IMPLEMENTED (approved, delivery pending)
 
 Implementation requires explicit owner approval of this plan. Only the plan and
 read-only baseline assessment are in scope before approval.
@@ -409,7 +409,11 @@ existing tools and test fixtures.
   `make check-loom` and four Loom models passed afterwards. Removing each
   offline control independently failed its own assertion. The pinned coverage
   environment helper passed offline mode to a child process.
-- [ ] EP-M3. Verify warm-up reuse and complete acceptance.
+- [x] EP-M3. Verify warm-up reuse. Two direct setup controls failed before
+  the change. All 403 workflow contracts passed afterwards. The bare UI test
+  failed with preparation guidance. Both traced runs passed four tests.
+- [x] Full code gates passed, including both validators. Track final review
+  and delivery in the pull request.
 
 ## Decision log
 
@@ -434,8 +438,23 @@ existing tools and test fixtures.
 
 ## Outcomes & retrospective
 
-The baseline audit is complete. Implementation, regression runs, and final
-acceptance are in progress.
+The first two milestones passed local and hosted checks at `b28f985` and
+`7bf036a`. The EP-M3 experiment at the latter revision with the UI changes used
+a fresh target and the shared Cargo cache. The first attempt exposed the
+fixtures' four parent hops. Repeating with a fresh `target/ui-audit.*/target`
+and a sibling link from `tests/rstest-bdd-ui` to the fixture package preserved
+the original features and diagnostic.
+
+Tracing `execve` with `strace -f -s 256 -e trace=execve` separated the warm-up
+from the timed process without injecting text into compiler diagnostics. The
+Make warm-up compiled dependencies including `rstest-bdd`. The direct nextest
+setup reused them. The executable matched within each run and differed between
+runs. Both timed passes invoked the compiler wrapper only for the generated
+package and `trybuild002`. The cold-build, offline, CI wiring and nextest rules
+are compliant. The test-build rule is indeterminate only for the three original
+shell children, rechecked as sleep, output-limit and file-mode tests. Concordat
+recognizes trybuild at file scope, so a function-specific entry was rejected as
+stale.
 
 ## Artefacts and notes
 

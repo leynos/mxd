@@ -8,12 +8,110 @@
 //! `fixture_scenarios` module in this test crate, which `cargo test` compiles in
 //! test mode.
 
+use std::{
+    env,
+    ffi::OsString,
+    hash::{DefaultHasher, Hash, Hasher},
+    io::{self, Write},
+    path::Path,
+};
+
+/// Cargo places the target, profile and feature-specific executable hash in
+/// the binary path. Also bind the inputs trybuild can read at run time.
+fn fingerprint(executable: &Path, lookup: impl Fn(&str) -> Option<OsString>) -> String {
+    let mut state = DefaultHasher::new();
+    executable.hash(&mut state);
+    for key in [
+        "MXD_UI_RUN",
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_TARGET_DIR",
+        "CARGO_BUILD_TARGET",
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "CARGO_BUILD_RUSTFLAGS",
+        "RUSTUP_TOOLCHAIN",
+        "CARGO_PROFILE_DEV_CODEGEN_BACKEND",
+        "CARGO_PROFILE_TEST_CODEGEN_BACKEND",
+    ] {
+        lookup(key).hash(&mut state);
+    }
+    format!("{:016x}", state.finish())
+}
+
+/// Only the launcher may authorize a warm-up. Nextest scopes its handoff
+/// to the current session, while Make owns the plain Cargo invocation.
+fn prepared(expected: &str, lookup: impl Fn(&str) -> Option<OsString>) -> bool {
+    lookup("MXD_UI_RUN").is_some_and(|run| !run.is_empty())
+        && lookup("CARGO_NET_OFFLINE").as_deref() == Some("true".as_ref())
+        && lookup("NESTED_BUILDS_PREPARED").as_deref() == Some(expected.as_ref())
+        && lookup("NEXTEST_RUN_ID") == lookup("MXD_UI_SESSION")
+}
+
 #[test]
 fn scenario_selection_and_harness_compile_contracts_are_stable() {
+    let lookup = |key: &str| env::var_os(key);
+    let executable = env::current_exe().expect("resolve the UI test executable");
+    let expected = fingerprint(&executable, lookup);
+    let warming = lookup("MXD_UI_WARMUP").as_deref() == Some("1".as_ref())
+        && lookup("CARGO_NET_OFFLINE").as_deref() == Some("true".as_ref())
+        && lookup("MXD_UI_RUN").is_some_and(|run| !run.is_empty())
+        && lookup("NEXTEST").is_none_or(|_| lookup("NEXTEST_ENV").is_some());
+    assert!(
+        warming || prepared(&expected, lookup),
+        "UI dependencies are unprepared or stale. Run make test-rstest-bdd-ui"
+    );
     let cases = trybuild::TestCases::new();
     cases.pass("tests/ui/pass_named_harness.rs");
     cases.pass("tests/ui/pass_mutable_world_async_steps.rs");
     cases.compile_fail("tests/ui/fail_missing_scenario.rs");
+    // TestCases runs its queued checks on drop. Never publish before that.
+    drop(cases);
+    if warming {
+        writeln!(io::stdout().lock(), "\nMXD_UI_READY={expected}").expect("publish UI readiness");
+    }
+}
+
+#[test]
+fn readiness_matches_only_the_prepared_build() {
+    let exe = Path::new("target/debug/deps/ui-123");
+    let inputs = |key: &str| match key {
+        "MXD_UI_RUN" | "NEXTEST_RUN_ID" | "MXD_UI_SESSION" => Some(OsString::from("run")),
+        "CARGO_NET_OFFLINE" => Some(OsString::from("true")),
+        _ => None,
+    };
+    let receipt = fingerprint(exe, inputs);
+    let lookup = |key: &str| match key {
+        "NESTED_BUILDS_PREPARED" => Some(OsString::from(&receipt)),
+        _ => inputs(key),
+    };
+    assert!(
+        prepared(&receipt, lookup),
+        "matching run should consume its receipt"
+    );
+    for changed in [
+        "MXD_UI_RUN",
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_TARGET",
+        "RUSTFLAGS",
+        "NEXTEST_RUN_ID",
+    ] {
+        let stale = |key: &str| {
+            if key == changed {
+                Some(OsString::from("changed"))
+            } else {
+                lookup(key)
+            }
+        };
+        assert!(
+            !prepared(&fingerprint(exe, stale), stale),
+            "reject changed {changed}"
+        );
+    }
+    let different = fingerprint(Path::new("target/release/deps/ui-456"), lookup);
+    assert!(
+        !prepared(&different, lookup),
+        "reject a different test executable"
+    );
 }
 
 #[cfg(test)]

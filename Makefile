@@ -354,8 +354,15 @@ test-wireframe-only: fetch ## Run tests with legacy networking disabled
 # left untouched, so an unset `RUSTFLAGS` stays unset and `.cargo/config.toml`
 # applies). A failing warm-up fails with its own error.
 
+# Allocate evidence only once fetch succeeds. Standalone preparation writes
+# to stdout so nextest can capture it in its own temporary file.
+UI_RUN ?= standalone
+UI_RELEASE = $(if $(filter 1,$(MXD_UI_RELEASE)),--release)
+override UI_LOG = $(eval override UI_LOG := $(shell mktemp /tmp/mxd-ui.XXXXXXXX))$(or $(UI_LOG),$(error cannot create UI log))
+override UI_OUTPUT = $(if $(filter all test test-rstest-bdd-ui,$(or $(MAKECMDGOALS),all)),$(UI_LOG))
 prepare-rstest-bdd-ui: | fetch ## Warm the nested trybuild build the rstest-bdd UI test starts
-	CARGO_NET_OFFLINE=true $(GATE_RUSTFLAGS) $(CARGO) test --offline --locked -p rstest-bdd-ui-tests --test ui -- --test-threads=1
+	@trap 'if [ $$? -ne 0 ] && [ -n "$(UI_OUTPUT)" ]; then cat "$(UI_OUTPUT)" >&2; rm -f "$(UI_OUTPUT)"; fi' EXIT && \
+	CARGO_NET_OFFLINE=true MXD_UI_WARMUP=1 MXD_UI_RUN="$(or $(UI_OUTPUT),$(UI_RUN))" $(GATE_RUSTFLAGS) $(CARGO) test --offline --locked $(UI_RELEASE) -p rstest-bdd-ui-tests --test ui -- --test-threads=1 --nocapture $(if $(UI_OUTPUT),>"$(UI_OUTPUT)")
 
 prepare-nested-builds: prepare-rstest-bdd-ui ## Warm every nested build the tests start
 
@@ -363,7 +370,9 @@ test-rstest-bdd-ui: fetch prepare-nested-builds ## Run compile-time rstest-bdd s
 	# The `rstest-bdd-ui` profile raises the run-wide timeout, which an
 	# override cannot do. See "Compile-time scenario contracts" in the
 	# developers' guide.
-	CARGO_NET_OFFLINE=true NESTED_BUILDS_PREPARED=1 NEXTEST_PROFILE=rstest-bdd-ui $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) --offline --locked -p rstest-bdd-ui-tests
+	@trap 'rm -f "$(UI_LOG)"' EXIT; \
+	ready=$$(sh scripts/ui-setup.sh receipt "$(UI_LOG)") || exit 1; \
+	CARGO_NET_OFFLINE=true MXD_UI_RUN="$(UI_LOG)" NESTED_BUILDS_PREPARED="$$ready" NEXTEST_PROFILE=rstest-bdd-ui $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) --offline --locked $(UI_RELEASE) -p rstest-bdd-ui-tests
 
 test-verification: fetch ## Run verification crate tests
 	CARGO_NET_OFFLINE=true $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) --offline --locked -p mxd-verification
