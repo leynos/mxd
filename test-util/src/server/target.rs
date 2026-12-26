@@ -1,65 +1,58 @@
-//! What a [`TestServer`](super::TestServer) launches: a manifest, and the
-//! prebuilt server binary to run when the caller names one.
-//!
-//! Naming the binary is an argument, not a process-wide environment variable.
-//! An in-process `set_var` would force every test that starts a server to
-//! queue behind one lock, and Rust 2024 makes the call `unsafe` besides. A
-//! target that names no binary falls back to what the process environment
-//! already holds (a read), then to `cargo run`.
+//! Resolve one prebuilt server before allocating database resources.
 
-use std::path::{Path, PathBuf};
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
-use super::{binary::resolve_server_binary, env::ManifestPath};
+use anyhow::Context;
 
-/// The manifest to build from and, optionally, a prebuilt server binary.
-#[derive(Debug, Clone)]
-pub(super) struct ServerTarget {
-    manifest_path: ManifestPath,
-    binary: Option<PathBuf>,
+use crate::AnyError;
+
+#[cfg(feature = "postgres")]
+const BUILD: &str = "make validator-postgres-server";
+#[cfg(not(feature = "postgres"))]
+const BUILD: &str = "make validator-sqlite-server";
+
+/// Identify the selected file without exposing private directory names.
+pub(super) fn guidance(path: Option<&Path>) -> String {
+    let name = path
+        .and_then(Path::file_name)
+        .map_or_else(|| "server".into(), |name| name.to_string_lossy());
+    format!(
+        "cannot launch {name}. Run `{BUILD}` and pass the resulting executable explicitly or omit \
+         the path and set {}",
+        super::env::SERVER_BINARY_ENV
+    )
 }
+
+/// An absolute path prevents a bare executable name from triggering PATH lookup.
+#[derive(Debug)]
+pub(super) struct ServerTarget(PathBuf);
 
 impl ServerTarget {
-    /// A target that runs `binary` when it names one, and otherwise resolves a
-    /// binary from the process environment.
-    pub(super) fn new(manifest_path: ManifestPath, binary: Option<&Path>) -> Self {
-        Self {
-            manifest_path,
-            binary: binary.map(Path::to_path_buf),
-        }
+    /// Resolve the environment only when the caller supplied no explicit path.
+    pub(super) fn new(
+        binary: Option<&Path>,
+        lookup: impl FnOnce() -> Option<OsString>,
+    ) -> Result<Self, AnyError> {
+        let path = binary
+            .map(Path::to_path_buf)
+            .or_else(|| lookup().map(PathBuf::from))
+            .with_context(|| guidance(None))?;
+        Self::from_path(&path).with_context(|| guidance(Some(&path)))
     }
 
-    /// The manifest `cargo run` builds from when no binary is available.
-    pub(super) const fn manifest_path(&self) -> &ManifestPath { &self.manifest_path }
-
-    /// The prebuilt binary to run: the one named, if it is a file, else the
-    /// one the process environment names.
-    ///
-    /// Either binary is returned as an absolute path, because `Command::new`
-    /// searches `PATH` for a bare name such as `server-test` even when a file
-    /// of that name sits in the working directory. A path that cannot be made
-    /// absolute is not launched: the harness falls back instead of guessing.
-    pub(super) fn binary(&self) -> Option<PathBuf> {
-        self.binary
-            .as_deref()
-            .filter(|path| is_binary_file(path))
-            .and_then(launchable_path)
-            .or_else(|| resolve_server_binary().and_then(|path| launchable_path(&path)))
+    fn from_path(path: &Path) -> Result<Self, AnyError> {
+        let absolute = std::path::absolute(path)?;
+        let metadata =
+            crate::fixture_fs::metadata(&absolute).context("cannot inspect prebuilt server")?;
+        anyhow::ensure!(metadata.is_file(), "prebuilt server is not a regular file");
+        Ok(Self(absolute))
     }
+
+    pub(super) fn binary(&self) -> &Path { &self.0 }
 }
-
-fn is_binary_file(path: &Path) -> bool {
-    let is_file = path.is_file();
-    if !is_file {
-        tracing::warn!(binary = %path.display(), "named server binary is not a regular file");
-    }
-    is_file
-}
-
-/// The path to hand to `Command::new` so the OS runs this file and does not
-/// search `PATH` for its name, or `None` when it cannot be made absolute.
-///
-/// A symbolic link stays a link: `std::path::absolute` does not resolve it.
-fn launchable_path(path: &Path) -> Option<PathBuf> { std::path::absolute(path).ok() }
 
 #[cfg(test)]
 mod tests {
@@ -73,11 +66,11 @@ mod tests {
     use rstest::rstest;
     use tempfile::TempDir;
 
-    use super::{ServerTarget, launchable_path};
-    use crate::server::{DbUrl, ManifestPath, build_server_command};
+    use super::ServerTarget;
+    use crate::server::{DbUrl, build_server_command};
 
     fn target(binary: Option<&Path>) -> ServerTarget {
-        ServerTarget::new(ManifestPath::from("./Cargo.toml"), binary)
+        ServerTarget::new(binary, || None).expect("fixture server exists")
     }
 
     fn launch_command(target: &ServerTarget) -> std::process::Command {
@@ -93,40 +86,25 @@ mod tests {
 
         let command = launch_command(&target(Some(&binary)));
 
-        assert_eq!(command.get_program(), binary.as_os_str());
+        assert_eq!(
+            command.get_program(),
+            binary.as_os_str(),
+            "launch the named file"
+        );
         let arguments: Vec<_> = command.get_args().collect();
         assert_eq!(
             arguments,
-            ["--bind", "127.0.0.1:4321", "--database", "test.db"]
+            ["--bind", "127.0.0.1:4321", "--database", "test.db"],
+            "pass the bind and database arguments"
         );
     }
 
     #[rstest]
-    fn a_named_path_that_is_not_a_file_falls_back() {
-        let dir = TempDir::new().expect("temporary directory");
-        let missing = dir.path().join("no-such-server");
-
-        let program_is_missing_path =
-            launch_command(&target(Some(&missing))).get_program() == missing.as_os_str();
-
-        assert!(
-            !program_is_missing_path,
-            "a missing binary must not be launched"
-        );
-        assert_ne!(target(Some(&missing)).binary(), Some(missing));
-    }
-
-    #[rstest]
-    #[case::bare_name("server-test")]
-    #[case::dot_slash("./server-test")]
-    fn a_relative_name_is_launched_by_absolute_path(#[case] name: &str) {
-        let launchable = launchable_path(Path::new(name)).expect("the working directory exists");
-
-        assert!(
-            launchable.is_absolute(),
-            "{launchable:?} must not be searched on PATH"
-        );
-        assert!(launchable.ends_with("server-test"));
+    fn environment_supplies_an_omitted_binary() {
+        let exe = std::env::current_exe().expect("test executable");
+        let target = ServerTarget::new(None, || Some(exe.clone().into_os_string()))
+            .expect("environment binary");
+        assert_eq!(target.binary(), exe, "use the environment file");
     }
 
     #[rstest]
@@ -143,12 +121,11 @@ mod tests {
             "{binary:?} should be relative to the working directory"
         );
 
-        let found = target(Some(binary)).binary();
+        let selected = target(Some(binary));
+        let found = selected.binary();
 
         assert!(
-            found
-                .as_deref()
-                .is_some_and(|path| path.is_absolute() && path.ends_with("relative-server")),
+            found.is_absolute() && found.ends_with("relative-server"),
             "{found:?} should be the file, by absolute path"
         );
     }
@@ -166,8 +143,102 @@ mod tests {
             .strip_prefix(working_directory)
             .expect("the temporary directory is inside the working directory");
 
-        let found = target(Some(relative)).binary();
+        let selected = target(Some(relative));
 
-        assert_eq!(found.as_deref(), Some(link.as_path()));
+        assert_eq!(selected.binary(), link, "preserve the symbolic link");
+    }
+}
+
+#[cfg(all(test, unix, not(feature = "postgres")))]
+mod startup {
+    //! Exercise the public launch path with child-only environment changes.
+
+    use std::{path::Path, process::Command};
+
+    use crate::{AnyError, TestServer, fixture_fs, server::env::SERVER_BINARY_ENV};
+
+    fn check_rejection(path: &Path) -> Result<(), AnyError> {
+        let should_configure = path == Path::new("unlaunchable");
+        if should_configure {
+            for name in ["unlaunchable", "./unlaunchable"] {
+                let selected = super::ServerTarget::new(Some(Path::new(name)), || None)?;
+                anyhow::ensure!(
+                    selected.binary().is_absolute(),
+                    "avoid PATH search for {name}"
+                );
+            }
+        }
+        let mut configured = false;
+        let result = TestServer::start_with_binary_and_setup(
+            "./Cargo.toml",
+            (path != Path::new("absent")).then_some(path),
+            |_| {
+                configured = true;
+                Ok(())
+            },
+        );
+        let error = result
+            .err()
+            .ok_or_else(|| anyhow::anyhow!("unexpected launch"))?;
+        anyhow::ensure!(
+            configured == should_configure,
+            "unexpected setup for {}",
+            path.display()
+        );
+        anyhow::ensure!(
+            error.to_string().contains("make validator-sqlite-server"),
+            "{}: {error:#}",
+            path.display()
+        );
+        let diagnostic = error.to_string();
+        anyhow::ensure!(
+            diagnostic.contains(SERVER_BINARY_ENV) && diagnostic.contains("pass"),
+            "missing recovery instructions: {diagnostic}"
+        );
+        if path == Path::new("missing") {
+            anyhow::ensure!(
+                diagnostic.contains("missing"),
+                "identify the explicit file: {diagnostic}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn prebuilt_only() -> Result<(), AnyError> {
+        if let Some(case) = std::env::var_os("MXD_LAUNCH_CASE") {
+            return check_rejection(Path::new(&case));
+        }
+        let dir = tempfile::tempdir()?;
+        let sentinel = dir.path().join("sentinel");
+        fixture_fs::write_executable(&sentinel, b"#!/bin/sh\necho invoked > invoked\nexit 1\n")?;
+        fixture_fs::write_file(&dir.path().join("unlaunchable"), b"")?;
+        for case in ["absent", "missing", ".", "unlaunchable"] {
+            let mut child = Command::new(std::env::current_exe()?);
+            child
+                .current_dir(dir.path())
+                .args([
+                    "--exact",
+                    "server::target::startup::prebuilt_only",
+                    "--nocapture",
+                ])
+                .env("MXD_LAUNCH_CASE", case)
+                .env("CARGO", &sentinel)
+                .env_remove(SERVER_BINARY_ENV);
+            if case != "absent" {
+                child.env(SERVER_BINARY_ENV, &sentinel);
+            }
+            let output = child.output()?;
+            anyhow::ensure!(
+                !dir.path().join("invoked").try_exists()?,
+                "fallback ran for {case}"
+            );
+            anyhow::ensure!(
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+                "probe failed for {case}: {output:?}"
+            );
+        }
+        Ok(())
     }
 }

@@ -240,7 +240,12 @@ project:
   - `make test` runs `cargo fetch --locked` first, then the PostgreSQL, SQLite,
     wireframe-only, rstest-bdd UI, verification, fuzz-harness, concurrency,
     workspace-member (`cli-defs` and `test-util`), and documentation test
-    suites. Each suite except the documentation suite runs
+    suites. Post-fetch test commands use `--offline --locked` and export
+    `CARGO_NET_OFFLINE=true` to descendants. Run `make test-rstest-bdd-ui` for
+    the UI fixtures. Direct nextest needs `make fetch` first and runs setup
+    offline. Bare UI tests fail without current preparation evidence. Pass a
+    prebuilt server to `TestServer` or supply its Cargo binary environment.
+    Each suite except the documentation suite runs
     `cargo nextest run` when `cargo nextest` is installed and `cargo test`
     otherwise. The gate appends `-D warnings` and the build standard to any
     inherited `RUSTFLAGS`: the `-Zthreads=8` rustc frontend flag and, on Linux,

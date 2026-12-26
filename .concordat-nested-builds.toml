@@ -1,0 +1,4 @@
+[[builder]]
+path = "tests/rstest-bdd-ui/tests/ui.rs"
+subject = "compiler-diagnostics"
+covered_by = "nextest-setup"

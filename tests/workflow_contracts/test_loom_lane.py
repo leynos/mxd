@@ -76,7 +76,8 @@ def split_environment(tokens: list[str]) -> tuple[dict[str, str], list[str]]:
 @pytest.fixture(scope="module")
 def model_command() -> tuple[dict[str, str], list[str], list[str]]:
     """The test-loom recipe: its environment, runner argv and Cargo argv."""
-    (line,) = dry_run("test-loom")
+    fetch, line = dry_run("test-loom")
+    assert fetch == ["cargo", "fetch", "--locked"], fetch
     environment, command = split_environment(line)
     assert "--" in command, (
         f"test-loom must run cargo under {RUNNER}, after its `--`: {command}"

@@ -8,12 +8,199 @@
 //! `fixture_scenarios` module in this test crate, which `cargo test` compiles in
 //! test mode.
 
+use std::{
+    env,
+    ffi::OsString,
+    hash::{DefaultHasher, Hash, Hasher},
+    io::{self, Write},
+};
+
+const BUILD_KEYS: [&str; 10] = [
+    "MXD_UI_RUN",
+    "CARGO_TARGET_DIR",
+    "CARGO_BUILD_TARGET_DIR",
+    "CARGO_BUILD_TARGET",
+    "RUSTFLAGS",
+    "CARGO_ENCODED_RUSTFLAGS",
+    "CARGO_BUILD_RUSTFLAGS",
+    "RUSTUP_TOOLCHAIN",
+    "CARGO_PROFILE_DEV_CODEGEN_BACKEND",
+    "CARGO_PROFILE_TEST_CODEGEN_BACKEND",
+];
+
+/// Trybuild discovers its target via Cargo metadata in the fixture workspace.
+/// An outer coverage runner's private --target-dir never reaches that command.
+fn fingerprint(build: &str, lookup: impl Fn(&str) -> Option<OsString>) -> String {
+    let mut state = DefaultHasher::new();
+    env!("CARGO_MANIFEST_DIR").hash(&mut state);
+    build.hash(&mut state);
+    for key in BUILD_KEYS {
+        lookup(key).hash(&mut state);
+    }
+    format!("{:016x}", state.finish())
+}
+
+/// Only the launcher may authorize a warm-up. Nextest scopes its handoff
+/// to the current session, while Make owns the plain Cargo invocation.
+fn prepared(expected: &str, lookup: impl Fn(&str) -> Option<OsString>) -> bool {
+    lookup("MXD_UI_RUN").is_some_and(|run| !run.is_empty())
+        && lookup("CARGO_NET_OFFLINE").as_deref() == Some("true".as_ref())
+        && lookup("NESTED_BUILDS_PREPARED").as_deref() == Some(expected.as_ref())
+        && lookup("NEXTEST_RUN_ID") == lookup("MXD_UI_SESSION")
+}
+
 #[test]
-fn scenario_selection_and_harness_compile_contracts_are_stable() {
+fn scenario_selection_and_harness_compile_contracts_are_stable() -> io::Result<()> {
+    check_and_publish_warmup_receipt(|key| env::var_os(key))
+}
+
+fn check_and_publish_warmup_receipt(
+    lookup: impl Fn(&str) -> Option<OsString> + Copy,
+) -> io::Result<()> {
+    let expected = fingerprint(env!("MXD_UI_BUILD"), lookup);
+    let warming = lookup("MXD_UI_WARMUP").as_deref() == Some("1".as_ref())
+        && lookup("CARGO_NET_OFFLINE").as_deref() == Some("true".as_ref())
+        && lookup("MXD_UI_RUN").is_some_and(|run| !run.is_empty())
+        && lookup("NEXTEST").is_none_or(|_| lookup("NEXTEST_ENV").is_some());
+    if !warming && !prepared(&expected, lookup) {
+        return Err(io::Error::other(
+            "UI dependencies are unprepared or stale. Run make test-rstest-bdd-ui",
+        ));
+    }
+    check_compile_contracts();
+    if warming {
+        publish_readiness(io::stdout().lock(), &expected)?;
+    }
+    Ok(())
+}
+
+fn check_compile_contracts() {
     let cases = trybuild::TestCases::new();
     cases.pass("tests/ui/pass_named_harness.rs");
     cases.pass("tests/ui/pass_mutable_world_async_steps.rs");
     cases.compile_fail("tests/ui/fail_missing_scenario.rs");
+    // TestCases runs its queued checks on drop, before publication.
+}
+
+fn publish_readiness(mut output: impl Write, expected: &str) -> io::Result<()> {
+    writeln!(output, "\nMXD_UI_READY={expected}")
+}
+
+#[test]
+fn readiness_is_published_on_a_separate_line() {
+    let mut output = b"test ... ".to_vec();
+    publish_readiness(&mut output, "0123456789abcdef").expect("write receipt to memory");
+    assert_eq!(
+        output, b"test ... \nMXD_UI_READY=0123456789abcdef\n",
+        "the launcher must be able to read an isolated receipt"
+    );
+}
+
+#[test]
+fn readiness_matches_only_the_prepared_build() {
+    let build = "host:debug:feature";
+    let inputs = |key: &str| match key {
+        "MXD_UI_RUN" | "NEXTEST_RUN_ID" | "MXD_UI_SESSION" => Some(OsString::from("run")),
+        "CARGO_NET_OFFLINE" => Some(OsString::from("true")),
+        _ => None,
+    };
+    let receipt = fingerprint(build, inputs);
+    let lookup = |key: &str| match key {
+        "NESTED_BUILDS_PREPARED" => Some(OsString::from(&receipt)),
+        _ => inputs(key),
+    };
+    assert!(
+        prepared(&receipt, lookup),
+        "matching run should consume its receipt"
+    );
+    for changed in [
+        "MXD_UI_RUN",
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_TARGET",
+        "RUSTFLAGS",
+        "NEXTEST_RUN_ID",
+        "MXD_UI_SESSION",
+        "CARGO_NET_OFFLINE",
+        "NESTED_BUILDS_PREPARED",
+    ] {
+        let stale = |key: &str| {
+            if key == changed {
+                Some(OsString::from("changed"))
+            } else {
+                lookup(key)
+            }
+        };
+        assert!(
+            !prepared(&fingerprint(build, stale), stale),
+            "reject changed {changed}"
+        );
+    }
+    for other in ["other:debug:feature", "host:release:feature", "host:debug:"] {
+        assert!(
+            !prepared(&fingerprint(other, lookup), lookup),
+            "reject a different target, profile or feature set {other}"
+        );
+    }
+}
+
+/// Generate every presence pattern for the optional build inputs. Vary one
+/// input at a time, keeping the old receipt and its run identifier intact.
+#[test]
+fn any_build_input_change_invalidates_readiness() {
+    use std::collections::BTreeMap;
+
+    let build = env!("MXD_UI_BUILD");
+    // Independent inventory so a missing production key fails the test.
+    let optional = [
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_TARGET_DIR",
+        "CARGO_BUILD_TARGET",
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "CARGO_BUILD_RUSTFLAGS",
+        "RUSTUP_TOOLCHAIN",
+        "CARGO_PROFILE_DEV_CODEGEN_BACKEND",
+        "CARGO_PROFILE_TEST_CODEGEN_BACKEND",
+    ];
+    for mask in 0..(1_usize << optional.len()) {
+        let mut inputs = BTreeMap::from([
+            ("MXD_UI_RUN", OsString::from(format!("run-{mask}"))),
+            ("CARGO_NET_OFFLINE", OsString::from("true")),
+        ]);
+        for (index, key) in optional.iter().enumerate() {
+            if mask & (1 << index) != 0 {
+                inputs.insert(*key, OsString::from(format!("{key}-{mask}")));
+            }
+        }
+        let receipt = fingerprint(build, |key| inputs.get(key).cloned());
+        inputs.insert("NESTED_BUILDS_PREPARED", OsString::from(&receipt));
+        let lookup = |key: &str| inputs.get(key).cloned();
+        assert!(prepared(&receipt, lookup), "valid inputs for mask {mask}");
+        for key in optional {
+            check_input_transitions(key, mask, lookup);
+        }
+        check_input_transitions("MXD_UI_RUN", mask, lookup);
+    }
+}
+
+fn check_input_transitions(changed: &str, mask: usize, lookup: impl Fn(&str) -> Option<OsString>) {
+    for value in [None, Some(""), Some("débogage"), Some("other")] {
+        let replacement = value.map(OsString::from);
+        if replacement == lookup(changed) {
+            continue;
+        }
+        let stale = |key: &str| {
+            if key == changed {
+                replacement.clone()
+            } else {
+                lookup(key)
+            }
+        };
+        assert!(
+            !prepared(&fingerprint(env!("MXD_UI_BUILD"), stale), stale),
+            "accepted a stale receipt for {changed} set to {value:?} at mask {mask}"
+        );
+    }
 }
 
 #[cfg(test)]
