@@ -199,3 +199,12 @@ fn postgres_guids_are_non_empty_and_unique() -> TestResult<()> {
         assert_pg_guids_and_created_at(&mut conn, "news_categories", 2, "category").await
     })
 }
+
+#[test]
+fn postgres_generated_news_upgrades() -> TestResult<()> {
+    with_postgres_test_db(|url| async move {
+        let mut conn = DbConnection::establish(&url).await?;
+        setup_postgres_legacy_schema(&mut conn).await?;
+        super::properties::exercise_upgrades(&mut conn, &url).await
+    })
+}

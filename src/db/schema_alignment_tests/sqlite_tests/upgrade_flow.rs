@@ -33,3 +33,10 @@ async fn sqlite_upgrade_backfills_legacy_news_rows() -> TestResult<()> {
     assert_upgrade_backfills_readonly(&mut conn).await?;
     assert_sqlite_aligned_schema(&mut conn).await
 }
+
+#[tokio::test]
+async fn sqlite_generated_news_upgrades() -> TestResult<()> {
+    let mut conn = DbConnection::establish(":memory:").await?;
+    setup_sqlite_legacy_schema(&mut conn).await?;
+    super::super::properties::exercise_upgrades(&mut conn, "").await
+}
