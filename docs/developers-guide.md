@@ -760,6 +760,14 @@ contribution only. The `expectrl` check can buffer and copy the full match and
 consumes it, including after an expected negative timeout. Keeping that read
 preserves the input seen by the next expectation.
 
+The two expectation helpers require a harness session with a ten-second
+baseline. They cannot nest. `expectrl` 0.9 exposes a setter without a getter or
+scoped override. One synchronous `scopeguard` therefore restores that known
+baseline on return or unwinding, including early errors. It cannot run on
+process abort. Positive matches use the requested timeout and negative checks
+use 250 milliseconds. A custom initial session timeout cannot be recovered by
+these helpers.
+
 ### Key public types
 
 ```rust
