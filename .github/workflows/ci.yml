@@ -153,7 +153,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           if ! cargo nextest --version >/dev/null 2>&1; then
-            cargo binstall --locked --no-confirm cargo-nextest
+            set -o pipefail
+            cargo binstall --locked --no-confirm cargo-nextest 2>&1 |
+              bash scripts/report-tool-install.sh cargo-nextest
           fi
       # Every `cargo binstall` step sets GITHUB_TOKEN: an anonymous GitHub API
       # request is rate limited by runner address, and a 403 sends binstall to a
@@ -167,7 +169,10 @@ jobs:
         if: matrix.name == 'postgres' && github.actor != 'dependabot[bot]'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: cargo binstall --no-confirm cargo-audit
+        run: |
+          set -o pipefail
+          cargo binstall --no-confirm cargo-audit 2>&1 |
+            bash scripts/report-tool-install.sh cargo-audit
       - name: Audit dependencies
         if: matrix.name == 'postgres' && github.actor != 'dependabot[bot]'
         run: make audit
@@ -408,7 +413,10 @@ jobs:
       - name: Install pgtestkit
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: cargo binstall --no-confirm --install-path "$PGTESTKIT_BIN" pgtestkit@0.9.1
+        run: |
+          set -o pipefail
+          cargo binstall --no-confirm --install-path "$PGTESTKIT_BIN" pgtestkit@0.9.1 2>&1 |
+            bash scripts/report-tool-install.sh pgtestkit
       # pgtestkit caches a cluster bootstrap failure for the rest of a test
       # process, so a download failing mid-suite would fail every later test in
       # that process. Downloading first leaves no download inside the suite.
