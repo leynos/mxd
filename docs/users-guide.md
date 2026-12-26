@@ -71,6 +71,12 @@ For `create-user`, require the command to exit successfully and print
 - The listener prints `mxd listening on …` once the Tokio accept loop is
   running. Use `Ctrl-C` (and `SIGTERM` on Unix) for an orderly shutdown.
 
+The legacy listener runs at most 256 client handlers. Further connections wait
+in the operating system backlog, which can fill. Each accept error delays retry
+and reporting by one second. Shutdown interrupts the delay. Idle clients have
+five-second handshake and frame I/O timeouts. These are per-operation limits,
+not an overall login deadline.
+
 ## Launching the Wireframe server
 
 - Build the sqlite variant with `make APP=mxd-wireframe-server sqlite` or the
