@@ -17,14 +17,16 @@ experimental = ["setup-scripts"]
 # This script only covers a direct `cargo nextest run` (the coverage run, a
 # filtered local run): it delegates to that target, with no `terminate-after`,
 # unless `make test-rstest-bdd-ui` has already done the work (it sets
-# `NESTED_BUILDS_PREPARED`). `NESTED_WARMUP_INHERIT=1` makes the warm-up build
+# `NESTED_BUILDS_PREPARED`). `GATE_RUSTFLAGS=` makes the warm-up build
 # under exactly the caller's `RUSTFLAGS`, so the timed run reuses its
 # artefacts. A run that reaches nextest without the Make target still pays for
 # the delegated warm-up inside the run-wide `global-timeout`; that remaining
 # limit is the price of keeping direct runs working. A failing warm-up fails the
 # script, and nextest then reports that failure rather than running the suite.
+# Run `make fetch` before direct nextest. Setup repeats the locked fetch
+# offline so an incomplete cache fails before any fixture starts.
 [scripts.setup.warm-rstest-bdd-ui]
-command = ["sh", "-c", "[ -n \"$NESTED_BUILDS_PREPARED\" ] || exec make prepare-rstest-bdd-ui NESTED_WARMUP_INHERIT=1"]
+command = ["sh", "-c", "[ -n \"$NESTED_BUILDS_PREPARED\" ] || CARGO_NET_OFFLINE=true exec make prepare-rstest-bdd-ui GATE_RUSTFLAGS="]
 
 [[profile.default.scripts]]
 filter = "package(rstest-bdd-ui-tests)"

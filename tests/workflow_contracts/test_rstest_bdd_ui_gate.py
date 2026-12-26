@@ -51,6 +51,7 @@ PACKAGE = "rstest-bdd-ui-tests"
 # caller puts it.
 CARGO_STUB = """#!/bin/sh
 if [ "$1" = "nextest" ] && [ "$2" = "--version" ]; then
+    [ "${RUNNER-nextest}" = nextest ] || exit 1
     echo "cargo-nextest stub"
     exit 0
 fi
@@ -60,6 +61,12 @@ fi
         printf 'argument=%s\\n' "$argument"
     done
 } > "$RECORDED"
+if [ -n "${EVENTS-}" ]; then
+    sh -c 'echo "$CARGO_NET_OFFLINE $*"' child "$@" >> "$EVENTS"
+    case "$1 ${FAIL-}" in
+        "fetch fetch"|"test warm") exit 7;;
+    esac
+fi
 exit 0
 """
 
@@ -332,3 +339,40 @@ def test_the_default_route_terminates_a_test_that_overruns() -> None:
     default = _nextest_config()["profile"]["default"]["slow-timeout"]
     assert _terminate_after(default) == 1, default
     assert _kill_point(default) == 60, default
+
+
+@pytest.mark.parametrize("runner", ["nextest", "cargo"])
+@pytest.mark.parametrize("failure", ["fetch", "warm", ""])
+def test_offline_order(tmp_path: pathlib.Path, runner: str, failure: str) -> None:
+    """Observe fetch, preparation and consumption from a grandchild of Make."""
+    cargo = tmp_path / "cargo"
+    cargo.write_text(CARGO_STUB, encoding="utf-8")
+    cargo.chmod(0o755)
+    events = tmp_path / "events"
+    result = subprocess.run(
+        ["make", "-j2", f"CARGO={cargo}", TARGET],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        timeout=120,
+        env={
+            **os.environ,
+            "CARGO_NET_OFFLINE": "false",
+            "RUNNER": runner,
+            "FAIL": failure,
+            "EVENTS": str(events),
+            "RECORDED": str(tmp_path / "recorded"),
+        },
+    )
+    assert (result.returncode != 0) == bool(failure), result.stderr
+    fetch, *runs = events.read_text().splitlines()
+    assert fetch == "false fetch --locked", fetch
+    assert len(runs) == {"fetch": 0, "warm": 1, "": 2}[failure], runs
+    for index, run in enumerate(runs):
+        offline, command, *args = run.partition(" -- ")[0].split()
+        assert command == ("nextest" if index and runner == "nextest" else "test"), (
+            runner,
+            failure,
+            run,
+        )
+        assert "--offline" in args and "--locked" in args, args
+        assert offline == "true", run

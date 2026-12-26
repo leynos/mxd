@@ -404,10 +404,24 @@ existing tools and test fixtures.
   suites, both validators, lint, the full test gate and 395 workflow contracts
   passed. The five Concordat reports match the baseline exactly. Staging the
   deleted resolver removed its stale entry from the spelling scan.
-- [ ] EP-M2. Enforce offline Cargo execution after fetching.
+- [x] EP-M2. Enforce offline Cargo execution after fetching. Four controls
+  failed before the change. All 401 workflow contracts, 18 runner tests,
+  `make check-loom` and four Loom models passed afterwards. Removing each
+  offline control independently failed its own assertion. The pinned coverage
+  environment helper passed offline mode to a child process.
 - [ ] EP-M3. Verify warm-up reuse and complete acceptance.
 
 ## Decision log
+
+- EP-M2. Name the root package explicitly and attach fetch to each suite.
+  Pass an empty `GATE_RUSTFLAGS` only from nextest setup. This preserves the
+  inherited flags and lets Concordat compare the Make passes. The locked
+  PostgreSQL tool version lookup uses a single awk rule pair so the reader can
+  follow the tool check. Cold-build, offline, CI wiring and nextest now report
+  compliant. Only the baseline test-build findings remain. The Loom and fuzz
+  workflows already delegate their test steps to Make. The pinned shared action
+  at `f84a7def5646` preserves the step environment. Its main-only cache runs
+  still require hosted verification.
 
 - 2026-12-26. Resolve the file before database setup and preserve spawn errors.
   Keep `rstest` available for PostgreSQL fixture exports and unit tests. The

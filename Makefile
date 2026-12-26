@@ -112,7 +112,8 @@ PG_WARM_DIR ?= $(CURDIR)/.pg-embedded/warm
 PG_PASSWORD ?= mxd-embedded-test
 # The locked pgtestkit version, read from Cargo.lock without invoking Cargo so
 # the tool check works in the fake-host contract tests too.
-PGTESTKIT_VERSION := $(shell awk '$$0 == "name = \"pgtestkit\"" { found = 1; next } found && /^version = / { gsub(/"/, "", $$3); print $$3; exit }' Cargo.lock)
+# Use the octal double quote so the Make reader can follow the quoted argument.
+PGTESTKIT_VERSION := $(shell awk -F '\042' '/^name = \042pgtestkit\042$$/ { version_line = NR + 1 } NR == version_line { print $$2 }' Cargo.lock)
 # SHA-256 digests of the official pgtestkit release binaries, shared with the
 # runtime worker check in test-util. Contract tests override this path with a
 # manifest matching their fake binaries.
@@ -314,9 +315,8 @@ tlc-handshake: ## Run TLC on handshake spec
 fetch: ## Download the locked dependencies once, so nested cargo runs offline
 	$(CARGO) fetch --locked
 
-# The suites run only after the fetch has succeeded, even under `make -j`.
-test-postgres test-sqlite test-wireframe-only test-rstest-bdd-ui test-verification test-fuzz-harness test-concurrency test-members test-doc: | fetch
-
+# Keep the initial fetch online-capable. Only its consumers and their
+# descendants inherit offline mode, including Cargo launched by test tools.
 test: fetch test-postgres test-sqlite test-wireframe-only test-rstest-bdd-ui test-verification test-fuzz-harness test-concurrency test-members test-doc ## Run database, wireframe-only, rstest-bdd UI, verification, fuzz-harness, concurrency-kernel, workspace-member, and doc suites
 
 # Note: RSTEST_TIMEOUT is intentionally omitted for postgres tests because
@@ -326,9 +326,9 @@ test: fetch test-postgres test-sqlite test-wireframe-only test-rstest-bdd-ui tes
 # start. It does not serialize the run: pgtestkit gives each cluster its own
 # data directory, so the tests run at the default parallelism.
 # See "Embedded PostgreSQL in tests" in the developers' guide.
-test-postgres: check-pgtestkit-tools ## Run tests with the postgres backend
-	NEXTEST_PROFILE=postgres PG_PASSWORD="$(PG_PASSWORD)" $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) $(TEST_POSTGRES_FEATURES)
-	$(GATE_RUSTFLAGS) $(CARGO) test --offline --locked -p test-util --lib --no-default-features --features postgres postgres::
+test-postgres: fetch check-pgtestkit-tools ## Run tests with the postgres backend
+	CARGO_NET_OFFLINE=true NEXTEST_PROFILE=postgres PG_PASSWORD="$(PG_PASSWORD)" $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) --offline --locked -p mxd $(TEST_POSTGRES_FEATURES)
+	CARGO_NET_OFFLINE=true $(GATE_RUSTFLAGS) $(CARGO) test --offline --locked -p test-util --lib --no-default-features --features postgres postgres::
 
 check-pgtestkit-tools: ## Verify the pgtestkit version and both release checksums
 	@./scripts/verify-pgtestkit-tools.sh "$(PGTESTKIT_VERSION)" "$(PGTESTKIT_RELEASE_CHECKSUMS)"
@@ -339,58 +339,54 @@ warm-postgres: ## Download the embedded PostgreSQL binaries into PG_BINARY_CACHE
 	./scripts/verify-pgtestkit-cache.sh --repair "$${PG_BINARY_CACHE_DIR:?set PG_BINARY_CACHE_DIR}" "$(PG_WARM_DIR)/install"
 	./scripts/verify-pgtestkit-cache.sh "$${PG_BINARY_CACHE_DIR:?set PG_BINARY_CACHE_DIR}" "$(PG_WARM_DIR)/install"
 
-test-sqlite: ## Run tests with the sqlite backend
-	RSTEST_TIMEOUT=$(RSTEST_TIMEOUT) $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) $(TEST_SQLITE_FEATURES)
+test-sqlite: fetch ## Run tests with the sqlite backend
+	CARGO_NET_OFFLINE=true RSTEST_TIMEOUT=$(RSTEST_TIMEOUT) $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) --offline --locked -p mxd $(TEST_SQLITE_FEATURES)
 
-test-wireframe-only: ## Run tests with legacy networking disabled
-	RSTEST_TIMEOUT=$(RSTEST_TIMEOUT) $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) $(WIREFRAME_ONLY_FEATURES)
+test-wireframe-only: fetch ## Run tests with legacy networking disabled
+	CARGO_NET_OFFLINE=true RSTEST_TIMEOUT=$(RSTEST_TIMEOUT) $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) --offline --locked -p mxd $(WIREFRAME_ONLY_FEATURES)
 
 # Pay for the nested build the trybuild test starts, with no wall-clock cap, so
 # the timed test finds the fixture dependency tree built (see
 # `.config/nextest.toml`). `make test-rstest-bdd-ui` adds the gate's flags to
 # any inherited `RUSTFLAGS`; the nextest setup script that delegates here for a
-# direct or coverage run passes `NESTED_WARMUP_INHERIT=1`, so the warm-up builds
+# direct or coverage run passes `GATE_RUSTFLAGS=`, so the warm-up builds
 # under exactly the flags the caller's nextest run will use (the environment is
 # left untouched, so an unset `RUSTFLAGS` stays unset and `.cargo/config.toml`
 # applies). A failing warm-up fails with its own error.
-WARMUP_ENV = $(if $(NESTED_WARMUP_INHERIT),,$(GATE_RUSTFLAGS) )
 
 prepare-rstest-bdd-ui: | fetch ## Warm the nested trybuild build the rstest-bdd UI test starts
-	$(WARMUP_ENV)$(CARGO) test --offline --locked -p rstest-bdd-ui-tests --test ui -- --test-threads=1
+	CARGO_NET_OFFLINE=true $(GATE_RUSTFLAGS) $(CARGO) test --offline --locked -p rstest-bdd-ui-tests --test ui -- --test-threads=1
 
 prepare-nested-builds: prepare-rstest-bdd-ui ## Warm every nested build the tests start
 
-# The gate always warms under its own flags, whatever the caller's environment
-# says: only the delegated setup script may inherit the caller's.
-test-rstest-bdd-ui: override NESTED_WARMUP_INHERIT :=
-test-rstest-bdd-ui: prepare-nested-builds ## Run compile-time rstest-bdd scenario tests
+test-rstest-bdd-ui: fetch prepare-nested-builds ## Run compile-time rstest-bdd scenario tests
 	# The `rstest-bdd-ui` profile raises the run-wide timeout, which an
 	# override cannot do. See "Compile-time scenario contracts" in the
 	# developers' guide.
-	NESTED_BUILDS_PREPARED=1 NEXTEST_PROFILE=rstest-bdd-ui $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) -p rstest-bdd-ui-tests
+	CARGO_NET_OFFLINE=true NESTED_BUILDS_PREPARED=1 NEXTEST_PROFILE=rstest-bdd-ui $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) --offline --locked -p rstest-bdd-ui-tests
 
-test-verification: ## Run verification crate tests
-	$(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) -p mxd-verification
+test-verification: fetch ## Run verification crate tests
+	CARGO_NET_OFFLINE=true $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) --offline --locked -p mxd-verification
 
 # The root package's runs above select `mxd` alone, and every other member has
 # a target of its own (`-p` below, `test-validator-*`) except these two, whose
 # tests nothing ran before.
-test-members: ## Run the cli-defs and test-util crate tests
-	$(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) -p cli-defs -p test-util
+test-members: fetch ## Run the cli-defs and test-util crate tests
+	CARGO_NET_OFFLINE=true $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) --offline --locked -p cli-defs -p test-util
 
-test-fuzz-harness: ## Run the AFL harness's case-handling tests, which need no AFL runtime
-	$(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) -p fuzz
+test-fuzz-harness: fetch ## Run the AFL harness's case-handling tests, which need no AFL runtime
+	CARGO_NET_OFFLINE=true $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) --offline --locked -p fuzz
 
-test-concurrency: ## Run the shared-state kernels' ordinary tests and doctests
-	$(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) -p mxd-concurrency
-	$(GATE_RUSTFLAGS) $(CARGO) test --doc -p mxd-concurrency
+test-concurrency: fetch ## Run the shared-state kernels' ordinary tests and doctests
+	CARGO_NET_OFFLINE=true $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) --offline --locked -p mxd-concurrency
+	CARGO_NET_OFFLINE=true $(GATE_RUSTFLAGS) $(CARGO) test --offline --locked --doc -p mxd-concurrency
 
-check-loom: ## Lint and compile the Loom models without running them
-	RUSTFLAGS="--cfg loom -D warnings" $(CARGO) clippy -p mxd-concurrency --all-targets -- -D warnings
-	RUSTFLAGS="--cfg loom -D warnings" $(CARGO) test -p mxd-concurrency --release $(LOOM_TARGETS) --no-run
+check-loom: fetch ## Lint and compile the Loom models without running them
+	CARGO_NET_OFFLINE=true RUSTFLAGS="--cfg loom -D warnings" $(CARGO) clippy --offline --locked -p mxd-concurrency --all-targets -- -D warnings
+	CARGO_NET_OFFLINE=true RUSTFLAGS="--cfg loom -D warnings" $(CARGO) test --offline --locked -p mxd-concurrency --release $(LOOM_TARGETS) --no-run
 
-test-loom: ## Run the Loom models and require every expected model to pass
-	LOOM_MAX_PREEMPTIONS=$(LOOM_MAX_PREEMPTIONS) RUSTFLAGS="--cfg loom -D warnings" $(UV_ENV) $(UV) run --script scripts/run_loom_models.py --expected $(LOOM_EXPECTED) -- $(CARGO) test -p mxd-concurrency --release $(LOOM_TARGETS)
+test-loom: fetch ## Run the Loom models and require every expected model to pass
+	CARGO_NET_OFFLINE=true LOOM_MAX_PREEMPTIONS=$(LOOM_MAX_PREEMPTIONS) RUSTFLAGS="--cfg loom -D warnings" $(UV_ENV) $(UV) run --script scripts/run_loom_models.py --expected $(LOOM_EXPECTED) -- $(CARGO) test --offline --locked -p mxd-concurrency --release $(LOOM_TARGETS)
 
 # Serial: 9 tests in 8 s in CI (jobs API, run 48707954828), so xdist's worker
 # start-up would cost more than it saves.
@@ -426,22 +422,22 @@ kani: ## Run the Kani proof harnesses on the installed Kani snapshot
 
 # nextest does not execute doctests; run them separately with the
 # default (sqlite) backend, mirroring the template's split.
-test-doc: ## Run documentation tests
-	$(GATE_RUSTFLAGS) $(CARGO) test --doc --workspace $(TEST_SQLITE_FEATURES)
+test-doc: fetch ## Run documentation tests
+	CARGO_NET_OFFLINE=true $(GATE_RUSTFLAGS) $(CARGO) test --offline --locked --doc --workspace $(TEST_SQLITE_FEATURES)
 
-validator-sqlite-server: ## Build the sqlite wireframe server binary for validator runs
-	$(MAKE) APP=mxd-wireframe-server sqlite
+validator-sqlite-server: fetch ## Build the sqlite wireframe server binary for validator runs
+	CARGO_NET_OFFLINE=true $(CARGO) build --offline --locked $(BUILD_JOBS) --bin mxd-wireframe-server $(SQLITE_FEATURES)
 
-validator-postgres-server: ## Build the postgres wireframe server binary for validator runs
-	$(MAKE) APP=mxd-wireframe-server postgres
+validator-postgres-server: fetch ## Build the postgres wireframe server binary for validator runs
+	CARGO_NET_OFFLINE=true $(CARGO) build --offline --locked $(BUILD_JOBS) --bin mxd-wireframe-server $(POSTGRES_FEATURES) --target-dir $(POSTGRES_TARGET_DIR)
 
 test-validator-sqlite: validator-sqlite-server ## Run the hx validator against the sqlite wireframe server
 	MXD_VALIDATOR_SERVER_BINARY=$(CURDIR)/target/debug/mxd-wireframe-server \
-		RUSTFLAGS="-D warnings" $(CARGO) test -p validator --features sqlite
+		CARGO_NET_OFFLINE=true RUSTFLAGS="-D warnings" $(CARGO) test --offline --locked -p validator --features sqlite
 
 test-validator-postgres: validator-postgres-server ## Run the hx validator against the postgres wireframe server
 	MXD_VALIDATOR_SERVER_BINARY=$(CURDIR)/$(POSTGRES_TARGET_DIR)/debug/mxd-wireframe-server \
-		RUSTFLAGS="-D warnings" $(CARGO) test -p validator --no-default-features --features postgres
+		CARGO_NET_OFFLINE=true RUSTFLAGS="-D warnings" $(CARGO) test --offline --locked -p validator --no-default-features --features postgres
 
 sqlite: target/debug/$(APP) ## Build debug sqlite binary
 
