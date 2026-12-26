@@ -5,6 +5,7 @@ use std::{
     process::Child,
 };
 
+use anyhow::Context;
 use tracing::{debug, info, warn};
 
 use super::{DbUrl, ServerTarget, build_server_command, wait_for_server};
@@ -64,7 +65,9 @@ fn spawn_server(
         attempt,
         "launching server"
     );
-    let child = build_server_command(target, addr, db_url).spawn()?;
+    let child = build_server_command(target, addr, db_url)
+        .spawn()
+        .context(super::target::BUILD_GUIDANCE)?;
     debug!("spawned server process, waiting for readiness");
     Ok(child)
 }

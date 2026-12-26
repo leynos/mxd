@@ -1,6 +1,6 @@
 # Prepare nested builds and enforce offline Cargo tests
 
-Status: DRAFT
+Status: APPROVED
 
 Implementation requires explicit owner approval of this plan. Only the plan and
 read-only baseline assessment are in scope before approval.
@@ -82,6 +82,9 @@ and guidance separately.
 [setup]: https://github.com/leynos/rstest-bdd/blob/cc8c34c92/.config/nextest.toml
 
 ## Surprises & discoveries
+
+The first EP-M1 lint pass rejected standard filesystem metadata. Reuse
+`fixture_fs::metadata` across backends to preserve link handling and errors.
 
 On 2026-12-26 the enrolled checkout (`.concordat`) produced the following
 results with Concordat `1c4b7b9cd511bd168d8682b816fc35842410a088`. The commands
@@ -394,12 +397,21 @@ existing tools and test fixtures.
 
 - [x] 2026-12-26 00:56 UTC. Audited mxd and both reference repositories.
 - [x] 2026-12-26 00:59 UTC. Recorded the five Concordat baseline verdicts.
-- [ ] Obtain explicit plan approval.
-- [ ] EP-M1. Require prebuilt server binaries.
+- [x] 2026-12-26. Owner explicitly approved implementation.
+- [x] EP-M1 baseline passed 29 member tests. The new subprocess control
+  failed with `fallback ran for absent` before the harness change.
+- [x] EP-M1. Require prebuilt server binaries. Member tests, both database
+  suites, both validators, lint, the full test gate and 395 workflow contracts
+  passed. The five Concordat reports match the baseline exactly. Staging the
+  deleted resolver removed its stale entry from the spelling scan.
 - [ ] EP-M2. Enforce offline Cargo execution after fetching.
 - [ ] EP-M3. Verify warm-up reuse and complete acceptance.
 
 ## Decision log
+
+- 2026-12-26. Resolve the file before database setup and preserve spawn errors.
+  Keep `rstest` available for PostgreSQL fixture exports and unit tests. The
+  SQLite baseline warned about the unused normal dependency.
 
 - 2026-12-26. Prefer the enrolled Concordat rules and their standard builder
   declaration. Limit local checks to behaviour the static audit cannot prove.
@@ -409,7 +421,7 @@ existing tools and test fixtures.
 ## Outcomes & retrospective
 
 The baseline audit is complete. Implementation, regression runs, and final
-acceptance remain pending approval.
+acceptance are in progress.
 
 ## Artefacts and notes
 
@@ -420,4 +432,4 @@ plan during execution. Do not commit transient logs.
 ## Revision note
 
 The initial draft incorporates the Concordat preference and the observed limits
-of its rules. All implementation milestones remain pending approval.
+of its rules. The owner approved all three milestones on 2026-12-26.
