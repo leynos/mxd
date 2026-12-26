@@ -8,6 +8,7 @@
 
 use std::time::Duration;
 
+pub(crate) mod admission;
 pub mod errors;
 pub mod frame;
 #[cfg(kani)]

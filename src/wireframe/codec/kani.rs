@@ -85,7 +85,7 @@ fn kani_fragment_consistency_matches_identity() {
         )
     };
     kani::assert(
-        super::validate_fragment_consistency(&first, &next).is_ok()
+        crate::transaction::admission::validate_fragment_consistency(&first, &next).is_ok()
             == (identity(&first) == identity(&next)),
         "continuations preserve transaction identity independently of data size",
     );

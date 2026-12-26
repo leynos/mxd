@@ -5,6 +5,8 @@
 //! interface that yields payload fragments without buffering the full message,
 //! enabling large file transfers to be processed safely.
 
+#[cfg(test)]
+mod admission_tests;
 #[cfg(kani)]
 mod kani;
 mod streaming;
@@ -17,28 +19,17 @@ pub use self::streaming::{StreamingTransaction, TransactionFragment, Transaction
 use self::streaming::{
     StreamingTransactionInit,
     build_streaming_transaction,
-    validate_continuation_frame,
     validate_first_frame,
 };
 use super::{
-    FrameHeader,
     IO_TIMEOUT,
     MAX_PAYLOAD_SIZE,
     Transaction,
+    admission,
     errors::TransactionError,
     frame::read_frame,
     params::validate_payload,
 };
-
-/// Check whether a continuation frame header matches the first frame header.
-pub(crate) const fn headers_match(first: &FrameHeader, next: &FrameHeader) -> bool {
-    next.ty == first.ty
-        && next.id == first.id
-        && next.error == first.error
-        && next.total_size == first.total_size
-        && next.flags == first.flags
-        && next.is_reply == first.is_reply
-}
 
 /// Buffered reader for Hotline transactions.
 ///
@@ -50,32 +41,6 @@ pub struct TransactionReader<R> {
     reader: R,
     timeout: Duration,
     max_payload: usize,
-}
-
-/// Validate the first frame header of a transaction.
-///
-/// Checks invariants that must hold for the opening frame:
-/// - `flags` must be zero (reserved for future use)
-/// - `total_size` must not exceed `max_payload`
-/// - `data_size` must not exceed `total_size`
-/// - `data_size` must be non-zero if `total_size` is non-zero
-pub(crate) const fn validate_first_header(
-    header: &FrameHeader,
-    max_payload: usize,
-) -> Result<(), TransactionError> {
-    if header.flags != 0 {
-        return Err(TransactionError::InvalidFlags);
-    }
-    if header.total_size as usize > max_payload {
-        return Err(TransactionError::PayloadTooLarge);
-    }
-    if header.data_size > header.total_size {
-        return Err(TransactionError::SizeMismatch);
-    }
-    if header.data_size == 0 && header.total_size > 0 {
-        return Err(TransactionError::SizeMismatch);
-    }
-    Ok(())
 }
 
 impl<R> TransactionReader<R>
@@ -123,15 +88,13 @@ where
     /// Returns an error if the stream does not contain a valid transaction.
     #[must_use = "handle the result"]
     pub async fn read_transaction(&mut self) -> Result<Transaction, TransactionError> {
-        let (mut header, mut payload) =
-            read_frame(&mut self.reader, self.timeout, self.max_payload).await?;
-        validate_first_header(&header, self.max_payload)?;
-
-        let mut remaining = header.total_size - header.data_size;
+        let (mut header, mut payload, mut remaining) =
+            validate_first_frame(&mut self.reader, self.timeout, self.max_payload).await?;
         while remaining > 0 {
-            let (next_hdr, chunk) =
-                read_frame(&mut self.reader, self.timeout, self.max_payload).await?;
-            validate_continuation_frame(&header, &next_hdr, remaining)?;
+            let (next_hdr, chunk) = read_frame(&mut self.reader, self.timeout, |next| {
+                admission::continuation(&header, next, remaining as usize)
+            })
+            .await?;
             payload.extend_from_slice(&chunk);
             remaining -= next_hdr.data_size;
         }
@@ -158,7 +121,6 @@ where
                 first_chunk,
                 remaining,
                 timeout: self.timeout,
-                max_total: self.max_payload,
             },
         ))
     }
@@ -172,9 +134,9 @@ mod tests {
     use tokio::io::BufReader;
 
     use super::*;
-    use crate::wireframe::test_helpers::{
-        fragmented_transaction_bytes,
-        mismatched_continuation_bytes,
+    use crate::{
+        transaction::FrameHeader,
+        wireframe::test_helpers::{fragmented_transaction_bytes, mismatched_continuation_bytes},
     };
 
     #[tokio::test]

@@ -94,7 +94,8 @@ The transaction framing harnesses use the following inclusive byte bounds.
 - In `src/transaction/reader/kani.rs`, `KANI_MAX_TOTAL` is 64. First-header
   total and data sizes range up to 65, including the first size over the limit.
   The continuation check allows up to 64 remaining bytes and a next data size
-  up to 65.
+  up to 65. Both reader proofs compare shared admission against independent
+  predicates. These bounds do not exercise the 32 KiB frame ceiling.
 - In `src/wireframe/codec/kani.rs`, header validation explores total sizes
   through 1,048,577 and data sizes through 32,769. Each range includes one byte
   beyond the corresponding production limit.
