@@ -417,6 +417,15 @@ existing tools and test fixtures.
 
 ## Decision log
 
+- The hosted assessment requested a direct target handoff. Use Cargo's
+  inherited `CARGO_BUILD_TARGET` for direct runs. A subprocess checks the
+  selected triple at preparation. Show the selected server filename and
+  recovery steps without logging the directory. Exercise all 512 presence
+  patterns of nine optional fingerprint inputs and mutate each of the ten keys,
+  keeping the run and receipt checks. This bounded property needs no new
+  dependency. Repeat both traces on the published candidate and record the
+  evidence in the PR to avoid changing the measured revision.
+
 - Hosted SQLite coverage on `027ad13` rejected a valid warm-up. The outer
   coverage command passed `--target-dir target/llvm-cov-target` while trybuild
   used `target/tests/trybuild` via Cargo metadata. Bind readiness to the nested

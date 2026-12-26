@@ -10,11 +10,21 @@ use anyhow::Context;
 use crate::AnyError;
 
 #[cfg(feature = "postgres")]
-pub(super) const BUILD_GUIDANCE: &str =
-    "prepare the prebuilt server with `make validator-postgres-server`";
+const BUILD: &str = "make validator-postgres-server";
 #[cfg(not(feature = "postgres"))]
-pub(super) const BUILD_GUIDANCE: &str =
-    "prepare the prebuilt server with `make validator-sqlite-server`";
+const BUILD: &str = "make validator-sqlite-server";
+
+/// Identify the selected file without exposing private directory names.
+pub(super) fn guidance(path: Option<&Path>) -> String {
+    let name = path
+        .and_then(Path::file_name)
+        .map_or_else(|| "server".into(), |name| name.to_string_lossy());
+    format!(
+        "cannot launch {name}. Run `{BUILD}` and pass the resulting executable explicitly or omit \
+         the path and set {}",
+        super::env::SERVER_BINARY_ENV
+    )
+}
 
 /// An absolute path prevents a bare executable name from triggering PATH lookup.
 #[derive(Debug)]
@@ -29,7 +39,11 @@ impl ServerTarget {
         let path = binary
             .map(Path::to_path_buf)
             .or_else(|| lookup().map(PathBuf::from))
-            .context("no prebuilt mxd-wireframe-server supplied")?;
+            .with_context(|| guidance(None))?;
+        Self::from_path(&path).with_context(|| guidance(Some(&path)))
+    }
+
+    fn from_path(path: &Path) -> Result<Self, AnyError> {
         let absolute = std::path::absolute(path)?;
         let metadata =
             crate::fixture_fs::metadata(&absolute).context("cannot inspect prebuilt server")?;
@@ -176,6 +190,17 @@ mod startup {
             "{}: {error:#}",
             path.display()
         );
+        let diagnostic = error.to_string();
+        anyhow::ensure!(
+            diagnostic.contains(SERVER_BINARY_ENV) && diagnostic.contains("pass"),
+            "missing recovery instructions: {diagnostic}"
+        );
+        if path == Path::new("missing") {
+            anyhow::ensure!(
+                diagnostic.contains("missing"),
+                "identify the explicit file: {diagnostic}"
+            );
+        }
         Ok(())
     }
 

@@ -67,7 +67,7 @@ fn spawn_server(
     );
     let child = build_server_command(target, addr, db_url)
         .spawn()
-        .context(super::target::BUILD_GUIDANCE)?;
+        .with_context(|| super::target::guidance(Some(target.binary())))?;
     debug!("spawned server process, waiting for readiness");
     Ok(child)
 }

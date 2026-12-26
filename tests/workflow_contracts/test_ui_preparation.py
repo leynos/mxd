@@ -73,6 +73,7 @@ def test_direct_setup(tmp_path: pathlib.Path, failure: str) -> None:
             "EVENTS": str(events),
             "RECORDED": str(tmp_path / "recorded"),
             "RUSTFLAGS": "--cfg probe",
+            "CARGO_BUILD_TARGET": "aarch64-unknown-linux-gnu",
             "MXD_UI_RELEASE": "1",
             "CARGO_NET_OFFLINE": "false",
             "NESTED_BUILDS_PREPARED": "1",

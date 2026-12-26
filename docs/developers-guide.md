@@ -640,6 +640,16 @@ and offline setting to `NEXTEST_ENV` for matching tests. The direct setup
 counts towards the run-wide timeout. An incomplete cache fails its offline
 fetch. Repeat `make fetch` outside the test run before trying again.
 
+For a runnable non-host target, set `CARGO_BUILD_TARGET` on direct nextest
+instead of passing a runner-only `--target`. This passes the target to both
+setup and consumption. For example, on a host configured to execute the target,
+run the following after fetching.
+
+```sh
+CARGO_BUILD_TARGET=aarch64-unknown-linux-gnu CARGO_NET_OFFLINE=true \
+  cargo nextest run --offline --locked -p rstest-bdd-ui-tests
+```
+
 For a release build, use `make test-rstest-bdd-ui MXD_UI_RELEASE=1`. Direct
 nextest callers must also set `MXD_UI_RELEASE=1` when passing `--release`. The
 nextest profile controls test budgets separately from Cargo's build profile.

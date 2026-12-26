@@ -65,6 +65,7 @@ if [ "${MXD_UI_WARMUP-}" = 1 ]; then
     echo MXD_UI_READY=0123456789abcdef
     if [ "${NEXTEST_RUN_ID-}" = probe ]; then
         [ "$RUSTFLAGS" = "--cfg probe" ] || exit 8
+        [ "$CARGO_BUILD_TARGET" = "aarch64-unknown-linux-gnu" ] || exit 9
     fi
 fi
 if [ -n "${EVENTS-}" ]; then

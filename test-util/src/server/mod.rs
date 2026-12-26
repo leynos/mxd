@@ -15,7 +15,6 @@ mod launch;
 mod readiness;
 mod target;
 
-use anyhow::Context;
 pub use env::{DbUrl, ManifestPath};
 use launch::launch_server_process;
 #[cfg(unix)]
@@ -150,8 +149,7 @@ impl TestServer {
     where
         F: FnOnce(&DbUrl) -> Result<(), AnyError>,
     {
-        let target = ServerTarget::new(binary, || std::env::var_os(env::SERVER_BINARY_ENV))
-            .context(target::BUILD_GUIDANCE)?;
+        let target = ServerTarget::new(binary, || std::env::var_os(env::SERVER_BINARY_ENV))?;
         Self::start_target(&target, setup)
     }
 

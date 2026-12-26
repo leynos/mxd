@@ -15,24 +15,26 @@ use std::{
     io::{self, Write},
 };
 
+const BUILD_KEYS: [&str; 10] = [
+    "MXD_UI_RUN",
+    "CARGO_TARGET_DIR",
+    "CARGO_BUILD_TARGET_DIR",
+    "CARGO_BUILD_TARGET",
+    "RUSTFLAGS",
+    "CARGO_ENCODED_RUSTFLAGS",
+    "CARGO_BUILD_RUSTFLAGS",
+    "RUSTUP_TOOLCHAIN",
+    "CARGO_PROFILE_DEV_CODEGEN_BACKEND",
+    "CARGO_PROFILE_TEST_CODEGEN_BACKEND",
+];
+
 /// Trybuild discovers its target via Cargo metadata in the fixture workspace.
 /// An outer coverage runner's private --target-dir never reaches that command.
 fn fingerprint(build: &str, lookup: impl Fn(&str) -> Option<OsString>) -> String {
     let mut state = DefaultHasher::new();
     env!("CARGO_MANIFEST_DIR").hash(&mut state);
     build.hash(&mut state);
-    for key in [
-        "MXD_UI_RUN",
-        "CARGO_TARGET_DIR",
-        "CARGO_BUILD_TARGET_DIR",
-        "CARGO_BUILD_TARGET",
-        "RUSTFLAGS",
-        "CARGO_ENCODED_RUSTFLAGS",
-        "CARGO_BUILD_RUSTFLAGS",
-        "RUSTUP_TOOLCHAIN",
-        "CARGO_PROFILE_DEV_CODEGEN_BACKEND",
-        "CARGO_PROFILE_TEST_CODEGEN_BACKEND",
-    ] {
+    for key in BUILD_KEYS {
         lookup(key).hash(&mut state);
     }
     format!("{:016x}", state.finish())
@@ -93,6 +95,9 @@ fn readiness_matches_only_the_prepared_build() {
         "CARGO_BUILD_TARGET",
         "RUSTFLAGS",
         "NEXTEST_RUN_ID",
+        "MXD_UI_SESSION",
+        "CARGO_NET_OFFLINE",
+        "NESTED_BUILDS_PREPARED",
     ] {
         let stale = |key: &str| {
             if key == changed {
@@ -111,6 +116,40 @@ fn readiness_matches_only_the_prepared_build() {
             !prepared(&fingerprint(other, lookup), lookup),
             "reject a different target, profile or feature set {other}"
         );
+    }
+}
+
+/// Generate every presence pattern for the optional build inputs. Vary one
+/// input at a time, keeping the old receipt and its run identifier intact.
+#[test]
+fn any_build_input_change_invalidates_readiness() {
+    use std::collections::BTreeMap;
+
+    let build = env!("MXD_UI_BUILD");
+    let (run_key, optional) = BUILD_KEYS.split_first().expect("run identifier");
+    for mask in 0..(1_usize << optional.len()) {
+        let mut inputs = BTreeMap::from([
+            (*run_key, OsString::from(format!("run-{mask}"))),
+            ("CARGO_NET_OFFLINE", OsString::from("true")),
+        ]);
+        for (index, key) in optional.iter().enumerate() {
+            if mask & (1 << index) != 0 {
+                inputs.insert(*key, OsString::from(format!("{key}-{mask}")));
+            }
+        }
+        let receipt = fingerprint(build, |key| inputs.get(key).cloned());
+        inputs.insert("NESTED_BUILDS_PREPARED", OsString::from(&receipt));
+        let lookup = |key: &str| inputs.get(key).cloned();
+        assert!(prepared(&receipt, lookup), "valid inputs for mask {mask}");
+        for changed in BUILD_KEYS {
+            let mut mutated = inputs.clone();
+            mutated.insert(changed, OsString::from("other"));
+            let stale = |key: &str| mutated.get(key).cloned();
+            assert!(
+                !prepared(&fingerprint(build, stale), stale),
+                "accepted a stale receipt for {changed} at mask {mask}"
+            );
+        }
     }
 }
 
