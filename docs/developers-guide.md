@@ -623,10 +623,13 @@ as a nextest setup script with `terminate-after`. The CI job ceiling bounds it
 instead, and a failing warm-up fails with its own error. The warm-up reports a
 fingerprint only after trybuild finishes. Make keeps the output in a temporary
 log for this invocation. The timed test checks `NESTED_BUILDS_PREPARED` against
-the run identifier, executable path (which includes Cargo's profile and build
-hash), target settings, toolchain, backend and compiler flags. A bare
-`cargo test` of the UI suite lacks this evidence. Run `make test-rstest-bdd-ui`
-instead. Standalone preparation warms the cache without authorizing future runs.
+the run identifier, package directory, target settings, toolchain, backend and
+compiler flags. The UI package build script supplies Cargo's target triple,
+profile and sorted features. Trybuild discovers its own target directory via
+Cargo metadata. Coverage can therefore relocate the outer executable without
+changing the nested build. A bare `cargo test` of the UI suite lacks this
+evidence. Run `make test-rstest-bdd-ui` instead. Standalone preparation warms
+the cache without authorizing future runs.
 
 For direct nextest, run `make fetch` first, then
 `CARGO_NET_OFFLINE=true cargo nextest run --offline --locked -p rstest-bdd-ui-tests`.
@@ -640,7 +643,7 @@ fetch. Repeat `make fetch` outside the test run before trying again.
 For a release build, use `make test-rstest-bdd-ui MXD_UI_RELEASE=1`. Direct
 nextest callers must also set `MXD_UI_RELEASE=1` when passing `--release`. The
 nextest profile controls test budgets separately from Cargo's build profile.
-Mismatched executables fail the readiness check.
+Mismatched profiles fail the readiness check.
 
 For an isolated build under `target/`, use a fresh directory containing a
 `target` subdirectory and a sibling `tests/rstest-bdd-ui` link to the original

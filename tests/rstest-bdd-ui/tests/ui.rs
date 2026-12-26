@@ -13,14 +13,14 @@ use std::{
     ffi::OsString,
     hash::{DefaultHasher, Hash, Hasher},
     io::{self, Write},
-    path::Path,
 };
 
-/// Cargo places the target, profile and feature-specific executable hash in
-/// the binary path. Also bind the inputs trybuild can read at run time.
-fn fingerprint(executable: &Path, lookup: impl Fn(&str) -> Option<OsString>) -> String {
+/// Trybuild discovers its target via Cargo metadata in the fixture workspace.
+/// An outer coverage runner's private --target-dir never reaches that command.
+fn fingerprint(build: &str, lookup: impl Fn(&str) -> Option<OsString>) -> String {
     let mut state = DefaultHasher::new();
-    executable.hash(&mut state);
+    env!("CARGO_MANIFEST_DIR").hash(&mut state);
+    build.hash(&mut state);
     for key in [
         "MXD_UI_RUN",
         "CARGO_TARGET_DIR",
@@ -50,8 +50,7 @@ fn prepared(expected: &str, lookup: impl Fn(&str) -> Option<OsString>) -> bool {
 #[test]
 fn scenario_selection_and_harness_compile_contracts_are_stable() {
     let lookup = |key: &str| env::var_os(key);
-    let executable = env::current_exe().expect("resolve the UI test executable");
-    let expected = fingerprint(&executable, lookup);
+    let expected = fingerprint(env!("MXD_UI_BUILD"), lookup);
     let warming = lookup("MXD_UI_WARMUP").as_deref() == Some("1".as_ref())
         && lookup("CARGO_NET_OFFLINE").as_deref() == Some("true".as_ref())
         && lookup("MXD_UI_RUN").is_some_and(|run| !run.is_empty())
@@ -73,13 +72,13 @@ fn scenario_selection_and_harness_compile_contracts_are_stable() {
 
 #[test]
 fn readiness_matches_only_the_prepared_build() {
-    let exe = Path::new("target/debug/deps/ui-123");
+    let build = "host:debug:feature";
     let inputs = |key: &str| match key {
         "MXD_UI_RUN" | "NEXTEST_RUN_ID" | "MXD_UI_SESSION" => Some(OsString::from("run")),
         "CARGO_NET_OFFLINE" => Some(OsString::from("true")),
         _ => None,
     };
-    let receipt = fingerprint(exe, inputs);
+    let receipt = fingerprint(build, inputs);
     let lookup = |key: &str| match key {
         "NESTED_BUILDS_PREPARED" => Some(OsString::from(&receipt)),
         _ => inputs(key),
@@ -103,15 +102,16 @@ fn readiness_matches_only_the_prepared_build() {
             }
         };
         assert!(
-            !prepared(&fingerprint(exe, stale), stale),
+            !prepared(&fingerprint(build, stale), stale),
             "reject changed {changed}"
         );
     }
-    let different = fingerprint(Path::new("target/release/deps/ui-456"), lookup);
-    assert!(
-        !prepared(&different, lookup),
-        "reject a different test executable"
-    );
+    for other in ["other:debug:feature", "host:release:feature", "host:debug:"] {
+        assert!(
+            !prepared(&fingerprint(other, lookup), lookup),
+            "reject a different target, profile or feature set {other}"
+        );
+    }
 }
 
 #[cfg(test)]

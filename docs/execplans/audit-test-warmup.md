@@ -417,6 +417,13 @@ existing tools and test fixtures.
 
 ## Decision log
 
+- Hosted SQLite coverage on `027ad13` rejected a valid warm-up. The outer
+  coverage command passed `--target-dir target/llvm-cov-target` while trybuild
+  used `target/tests/trybuild` via Cargo metadata. Bind readiness to the nested
+  build inputs, including the target triple, profile and features from the UI
+  package build script. This uses the fourteenth code file. Preserve the
+  environment checks and unchanged fixtures.
+
 - EP-M2. Name the root package explicitly and attach fetch to each suite.
   Pass an empty `GATE_RUSTFLAGS` only from nextest setup. This preserves the
   inherited flags and lets Concordat compare the Make passes. The locked
