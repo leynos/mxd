@@ -1,7 +1,7 @@
 # Pinned by digest: the manifest list that `stable` and `latest` pointed at on
 # 2026-09-02. A moving tag let this lane drift unnoticed; bump the digest on
 # purpose, with a run of this workflow.
-FROM aflplusplus/aflplusplus@sha256:07ae19760b62d785e71d42a56a267b6e1c7ca1effea6ed3694d0a469bebe5c3c AS builder
+FROM mirror.gcr.io/aflplusplus/aflplusplus@sha256:07ae19760b62d785e71d42a56a267b6e1c7ca1effea6ed3694d0a469bebe5c3c AS builder
 
 # The corpus generator links the sqlite backend, whose `-lsqlite3` the AFL++
 # image does not provide. The repository's Cargo configuration names the `mold`
@@ -25,7 +25,7 @@ ENV CXX=afl-clang-fast++
 RUN cargo afl config --build
 RUN cargo afl build --manifest-path fuzz/Cargo.toml
 
-FROM aflplusplus/aflplusplus@sha256:07ae19760b62d785e71d42a56a267b6e1c7ca1effea6ed3694d0a469bebe5c3c
+FROM mirror.gcr.io/aflplusplus/aflplusplus@sha256:07ae19760b62d785e71d42a56a267b6e1c7ca1effea6ed3694d0a469bebe5c3c
 # The fuzz crate shares the repository's target directory.
 COPY --from=builder /mxd/target/debug/fuzz /usr/local/bin/fuzz
 # The seeds `make corpus` generated, so a run needs no corpus mount.

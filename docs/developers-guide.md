@@ -1949,7 +1949,10 @@ end, so the parts below are each held by a test.
   corpus. The root `.dockerignore` admits only the UI manifest and its
   `tests/ui.rs` target from the root test tree. Changes to these files, the
   workspace manifest or the ignore rules trigger the bounded pull request run.
-- **Base image.** Both stages start from the AFL++ image pinned by digest. A
+- **Base image.** Both stages pull the digest-pinned AFL++ image from
+  Google’s public Docker Hub cache at `mirror.gcr.io`. This avoids direct
+  anonymous pulls from Docker Hub. Cache retention is not guaranteed. Verify
+  that the mirror serves the manifest and runner platform on every update. A
   moving tag let the lane drift unnoticed. Bump the digest on purpose, with a
   run of the workflow.
 - **Build dependencies.** The image provides cargo but neither `libsqlite3`
