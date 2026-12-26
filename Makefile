@@ -68,7 +68,7 @@ TYPOS_CONFIG_BUILDER = $(UV_ENV) $(UV) tool run --python 3.14 --from \
 # The tree the gate reads. Overridden only by the gate's own test, which runs
 # this very target against a fixture holding a prohibited phrase.
 SPELLING_ROOT ?= .
-WORKFLOW_CONTRACT_SRCS := $(wildcard tests/workflow_contracts/*.py)
+WORKFLOW_CONTRACT_SRCS := scripts/audit_lockfiles.py $(wildcard tests/workflow_contracts/*.py)
 TLC_RUNNER ?= ./scripts/run-tlc.sh
 TLC_IMAGE ?= ghcr.io/leynos/mxd/mxd-tlc:latest
 RSTEST_TIMEOUT ?= 20
@@ -279,32 +279,7 @@ nixie: ## Validate Mermaid diagrams
 audit: rust-audit ## Audit dependencies for known vulnerabilities
 
 rust-audit: ## Audit every Rust manifest for known vulnerabilities
-	audited_file=$$(mktemp); \
-	skipped_file=$$(mktemp); \
-	trap 'rm -f "$$audited_file" "$$skipped_file"' EXIT; \
-	find . \
-		\( -path '*/target/*' -o -path '*/node_modules/*' -o -path '*/.venv/*' \) -prune -o \
-		-name Cargo.toml -exec sh -c 'set -e; audited_file=$$1; skipped_file=$$2; shift; shift; for manifest do \
-			manifest_dir=$$(dirname "$$manifest"); \
-			if [ ! -f "$$manifest_dir/Cargo.lock" ]; then \
-				printf "Skipping Rust manifest without adjacent lockfile %s\n" "$$manifest"; \
-				printf . >> "$$skipped_file"; \
-				continue; \
-			fi; \
-			printf "Auditing Rust manifest %s\n" "$$manifest"; \
-			if (cd "$$manifest_dir" && $(CARGO) audit); then \
-				printf . >> "$$audited_file"; \
-			else \
-				rc=$$?; \
-				printf "VULNERABILITY FAILURE: cargo audit failed for %s (exit %d)\n" "$$manifest" $$rc; \
-				exit $$rc; \
-			fi; \
-		done' sh "$$audited_file" "$$skipped_file" {} +; \
-	printf "Audit summary: $$(wc -c < $$audited_file) manifest(s) audited, $$(wc -c < $$skipped_file) manifest(s) skipped (no adjacent Cargo.lock)\n"; \
-	if [ ! -s "$$audited_file" ]; then \
-		printf "No lockfile-backed Rust manifests were audited\n"; \
-		exit 1; \
-	fi
+	python3 scripts/audit_lockfiles.py $(CARGO)
 
 tlc: tlc-handshake ## Run all TLA+ model checks
 
