@@ -16,7 +16,7 @@ use crate::{
     field_id::FieldId,
     header_util::reply_header,
     privileges::Privileges,
-    transaction::{FrameHeader, Transaction, encode_params},
+    transaction::{FrameHeader, Transaction, encode_buffered_params},
     users::verify_password,
 };
 
@@ -50,7 +50,7 @@ pub(crate) async fn handle_login(
             // persistence exists.
             let privileges = Privileges::default_user() | Privileges::NO_AGREEMENT;
             session.apply_login(u.id, &u.username, privileges);
-            let params = encode_params(&[(
+            let params = encode_buffered_params(&[(
                 FieldId::Version,
                 &crate::protocol::CLIENT_VERSION.to_be_bytes(),
             )])?;

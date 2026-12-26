@@ -164,3 +164,30 @@ fn user_name_list_reply_contains_repeated_field_300_entries() {
     assert_eq!(reply.header.is_reply, 1);
     assert_eq!(reply.header.id, 44);
 }
+
+#[test]
+fn roster_rejects_an_oversized_aggregate() {
+    let header = FrameHeader {
+        flags: 0,
+        is_reply: 0,
+        ty: TransactionType::GetUserNameList.into(),
+        id: 44,
+        error: 0,
+        total_size: 0,
+        data_size: 0,
+    };
+    let entry = snapshot(1, 1, &"x".repeat(65520));
+    let mut entries = vec![entry.clone(); 16];
+    assert!(
+        build_user_name_list_reply(&header, &entries).is_ok(),
+        "sixteen packed records fit"
+    );
+    entries.push(entry);
+    assert!(
+        matches!(
+            build_user_name_list_reply(&header, &entries),
+            Err(TransactionError::PayloadTooLarge)
+        ),
+        "seventeen valid records must exceed the buffered reply limit"
+    );
+}

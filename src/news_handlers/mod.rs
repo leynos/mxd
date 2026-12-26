@@ -30,7 +30,7 @@ use crate::{
     header_util::reply_header,
     models::Article,
     privileges::Privileges,
-    transaction::{FrameHeader, Transaction, encode_params},
+    transaction::{FrameHeader, Transaction, encode_buffered_params},
 };
 
 /// Macro to reduce boilerplate in privilege-checked news handlers.
@@ -337,7 +337,7 @@ fn pool_error_reply<E: std::fmt::Display>(header: &FrameHeader, err: E) -> Trans
 }
 
 fn encode_reply(header: &FrameHeader, params: &[(FieldId, Vec<u8>)]) -> Transaction {
-    match encode_params(params) {
+    match encode_buffered_params(params) {
         Ok(payload) => Transaction {
             header: reply_header(header, 0, payload.len()),
             payload,
