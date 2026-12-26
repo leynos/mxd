@@ -1989,8 +1989,11 @@ end, so the parts below are each held by a test.
   lane, after the archive and uploads have run, because AFL reports a crash as
   output rather than as a failed run. The run and the triage use the runner's
   user, because root-owned output cannot be read by the check or the uploads,
-  and the triage and upload steps run after a failure. The image's entrypoint is
-  `afl-fuzz`, so the triage step overrides it with `--entrypoint bash`, and
+  and a failed image build skips triage and archiving. After a successful
+  build, triage uses only the local image and requires the crash directory.
+  Archiving still runs if a check or triage fails and output exists. Each
+  upload requires its own archive. The image's entrypoint is `afl-fuzz`, so the
+  triage step overrides it with `--entrypoint bash`, and
   `scripts/triage_crashes.sh` gives `afl-cmin` the `-C` flag because every
   input in a crash directory crashes. A run with no crashes leaves nothing to
   reduce, which the script reports and accepts. The output travels as `tar`
