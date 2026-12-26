@@ -12,7 +12,6 @@ serde = { version = "1", features = ["derive"] }
 toml = "1.1"
 thiserror = "2"
 test-util = { path = "../test-util", default-features = false }
-wait-timeout = "0.2"
 
 [lints]
 workspace = true

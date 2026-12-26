@@ -751,6 +751,17 @@ re-exports the public surface of each module.
   environment variable), opening the PTY client with `spawn_hx()`, and
   exporting PTY expect/send helpers used directly by tests.
 
+The validator uses the backend-independent
+`test_util::subprocess::probe_output` for `hx --version`. It checks either
+stream regardless of exit status. Only a cleaned-up 500 ms timeout or an
+executable-busy error permits fallback. Capture and cleanup failures, including
+more than 1 MiB per stream, fail the probe. Temporary files avoid waiting for
+inherited pipe descriptors. Size polling limits accepted bytes without imposing
+a hard disk quota. Cleanup can extend past the deadline. Unix failures trigger
+process-group cleanup while the child identity remains reserved. Platforms that
+reap during the wait cannot safely signal that group after exit. PTY sessions
+retain their own lifecycle.
+
 ### Key public types
 
 ```rust

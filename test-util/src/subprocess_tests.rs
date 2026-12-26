@@ -134,7 +134,7 @@ fn oversized_output_after_exit_cleans_descendant() -> anyhow::Result<()> {
         let mut stderr = cap_std::fs::File::from_std(tempfile::tempfile()?);
         let script = concat!(
             "\"$1\" --exact ",
-            "postgres::subprocess::tests::oversized_output_after_exit_cleans_descendant & ",
+            "subprocess::tests::oversized_output_after_exit_cleans_descendant & ",
             "while [ ! -s \"$2\" ]; do sleep 0.01; done; ",
             "if [ \"$3\" = true ]; then head -c 1048577 /dev/zero >&2; ",
             "else head -c 1048577 /dev/zero; fi"

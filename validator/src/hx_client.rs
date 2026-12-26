@@ -6,15 +6,14 @@
 
 use std::{
     ffi::OsStr,
-    io::Read,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::Command,
     time::Duration,
 };
 
 use expectrl::{Expect, Regex, session::OsSession as Session};
+use test_util::subprocess::{CaptureFailure, probe_output};
 use thiserror::Error;
-use wait_timeout::ChildExt;
 use which::which;
 
 /// Environment variable that overrides the `hx` binary used by the validator.
@@ -147,67 +146,37 @@ pub fn terminate_hx(session: &mut Session) -> Result<(), HxClientError> {
 }
 
 fn hx_is_helix(path: &Path) -> Result<bool, HxClientError> {
-    let mut child = match Command::new(path)
-        .arg("--version")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-    {
-        Ok(child) => child,
-        Err(source) if source.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-            return Ok(false);
-        }
-        Err(source) => {
-            return Err(HxClientError::Probe {
-                path: path.to_path_buf(),
-                source,
-            });
-        }
-    };
+    let result = probe_output(Command::new(path).arg("--version"), HELIX_DETECTION_TIMEOUT);
+    classify_probe(path, result)
+}
 
-    match child.wait_timeout(HELIX_DETECTION_TIMEOUT) {
-        Ok(Some(_)) => {
-            let stdout =
-                read_stream(child.stdout.take()).map_err(|source| HxClientError::Probe {
-                    path: path.to_path_buf(),
-                    source,
-                })?;
-            let stderr =
-                read_stream(child.stderr.take()).map_err(|source| HxClientError::Probe {
-                    path: path.to_path_buf(),
-                    source,
-                })?;
-            let combined = format!("{stdout}{stderr}");
-            Ok(output_looks_like_helix(&combined))
-        }
-        Ok(None) => {
-            terminate_child(&mut child);
+/// Keep fallback policy independent of the host's executable locking rules.
+fn classify_probe(
+    path: &Path,
+    result: Result<std::process::Output, CaptureFailure>,
+) -> Result<bool, HxClientError> {
+    match result {
+        Ok(output) => Ok([output.stdout, output.stderr]
+            .iter()
+            .any(|bytes| output_looks_like_helix(&String::from_utf8_lossy(bytes)))),
+        Err(CaptureFailure::Deadline(_)) => Ok(false),
+        Err(CaptureFailure::Io(source))
+            if source.kind() == std::io::ErrorKind::ExecutableFileBusy =>
+        {
             Ok(false)
         }
-        Err(source) => {
-            terminate_child(&mut child);
-            Err(HxClientError::Probe {
-                path: path.to_path_buf(),
-                source,
-            })
-        }
+        Err(CaptureFailure::Io(source)) => Err(HxClientError::Probe {
+            path: path.to_path_buf(),
+            source,
+        }),
+        Err(failure) => Err(HxClientError::Probe {
+            path: path.to_path_buf(),
+            source: std::io::Error::other(failure),
+        }),
     }
 }
 
 fn output_looks_like_helix(output: &str) -> bool { output.to_lowercase().contains("helix") }
-
-fn terminate_child(child: &mut Child) {
-    let _kill_result = child.kill();
-    let _wait_result = child.wait();
-}
-
-fn read_stream<T: Read>(maybe_stream: Option<T>) -> Result<String, std::io::Error> {
-    let mut buffer = Vec::new();
-    if let Some(mut stream) = maybe_stream {
-        stream.read_to_end(&mut buffer)?;
-    }
-    Ok(String::from_utf8_lossy(&buffer).to_string())
-}
 
 #[cfg(test)]
 mod tests {
@@ -274,5 +243,58 @@ mod tests {
             .expect("timeout probe should still accept non-Helix hx");
 
         assert_eq!(resolved, hx_script);
+    }
+
+    #[rstest]
+    #[case("printf HeLiX", true)]
+    #[case("printf HELIX >&2; exit 7", true)]
+    #[case("head -c 131072 /dev/zero; printf Helix", true)]
+    #[case("head -c 1048576 /dev/zero", false)]
+    #[case("sleep 1 & printf Helix", true)]
+    fn probe_classifies_complete_streams(#[case] script: &str, #[case] helix: bool) {
+        let dir = TempDir::new().expect("probe directory");
+        let path = dir.path().join("hx");
+        write_executable(&path, format!("#!/bin/sh\n{script}\n").as_bytes())
+            .expect("write fixture");
+        let result = resolve_hx_binary_with_env(None, Some(path.clone()));
+        if helix {
+            assert!(
+                matches!(result, Err(HxClientError::HelixBinary)),
+                "expected Helix: {result:?}"
+            );
+        } else {
+            assert_eq!(
+                result.expect("non-Helix probe succeeds"),
+                path,
+                "retain selected path"
+            );
+        }
+    }
+
+    #[rstest]
+    #[case("head -c 1048577 /dev/zero")]
+    #[case("head -c 1048577 /dev/zero >&2")]
+    fn oversized_probe_is_not_a_timeout(#[case] script: &str) {
+        let dir = TempDir::new().expect("probe directory");
+        let path = dir.path().join("hx");
+        write_executable(&path, format!("#!/bin/sh\n{script}\n").as_bytes())
+            .expect("write fixture");
+        let result = resolve_hx_binary_with_env(None, Some(path.clone()));
+        assert!(
+            matches!(result, Err(HxClientError::Probe {path: selected, source})
+            if selected == path && matches!(source.get_ref().and_then(|e| e.downcast_ref::<CaptureFailure>()),
+                Some(CaptureFailure::OutputLimit))),
+            "preserve the typed output limit"
+        );
+    }
+
+    #[test]
+    fn busy_executable_permits_fallback() {
+        let busy = std::io::Error::from(std::io::ErrorKind::ExecutableFileBusy);
+        let result = classify_probe(Path::new("hx"), Err(CaptureFailure::Io(busy)));
+        assert!(
+            matches!(result, Ok(false)),
+            "busy executable must allow fallback: {result:?}"
+        );
     }
 }
