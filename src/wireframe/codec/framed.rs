@@ -205,13 +205,7 @@ impl Encoder<HotlineTransaction> for HotlineCodec {
         }
 
         // Fragment if needed
-        let mut offset = 0usize;
-        while offset < payload.len() {
-            let end = (offset + MAX_FRAME_DATA).min(payload.len());
-            // Offset starts at 0, increments by chunk size, and end is capped at payload.len().
-            let chunk = payload.get(offset..end).ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidInput, "payload chunk out of bounds")
-            })?;
+        for chunk in payload.chunks(MAX_FRAME_DATA) {
             let mut frame_header = header.clone();
             frame_header.data_size = u32::try_from(chunk.len())
                 .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "chunk too large"))?;
@@ -221,7 +215,6 @@ impl Encoder<HotlineTransaction> for HotlineCodec {
             frame_header.write_bytes(&mut header_bytes);
             dst.put_slice(&header_bytes);
             dst.put_slice(chunk);
-            offset = end;
         }
 
         Ok(())
