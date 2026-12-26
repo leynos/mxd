@@ -1893,7 +1893,16 @@ binstall wait 120 seconds and then build the crate from source, with only a
 `WARN` to say so. On one CI leg that turned a one-second
 `Install cargo-nextest` step into 348 seconds; the legs that already held the
 binary took a second, so the defect hides behind any warm cache and returns
-when it expires. Nothing fails, so only the step's duration shows it.
+when it expires. The fallback can succeed without alerting the operator.
+
+Each invocation now pipes its output through `scripts/report-tool-install.sh`
+with Bash `pipefail`. The GitHub job summary records the tool, elapsed whole
+seconds and selected strategy within the existing workflow and job. The filter
+recognizes the binary installation and source fallback messages emitted by
+`cargo-binstall` 1.22.0. Missing or changed messages yield `unknown`, never an
+inference from elapsed time. A cached nextest that skips installation produces
+no entry. The step result reports success or failure separately. Raw
+diagnostics stay in the step log.
 
 Every step that runs `cargo binstall` therefore sets
 `GITHUB_TOKEN: ${{ github.token }}`: `Install cargo-nextest`,

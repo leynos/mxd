@@ -23,7 +23,10 @@ jobs:
       - name: Install cargo-audit
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: cargo binstall --no-confirm cargo-audit
+        run: |
+          set -o pipefail
+          cargo binstall --no-confirm cargo-audit 2>&1 |
+            bash scripts/report-tool-install.sh cargo-audit
       - name: Audit dependencies
         run: make audit
 

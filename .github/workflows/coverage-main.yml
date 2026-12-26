@@ -114,7 +114,10 @@ jobs:
       - name: Install pgtestkit
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: cargo binstall --no-confirm --install-path "$PGTESTKIT_BIN" pgtestkit@0.9.1
+        run: |
+          set -o pipefail
+          cargo binstall --no-confirm --install-path "$PGTESTKIT_BIN" pgtestkit@0.9.1 2>&1 |
+            bash scripts/report-tool-install.sh pgtestkit
       # pgtestkit caches a cluster bootstrap failure for the rest of a test
       # process, so a download failing mid-suite would fail every later test in
       # that process. Downloading first leaves no download inside the suite.
