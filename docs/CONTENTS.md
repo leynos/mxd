@@ -18,6 +18,9 @@ Start here for newcomers to the project.
 
 ## Understanding the architecture
 
+- [ADR 0005](adrs/adr-0005-adopt-cargo-audit.md) records the dependency audit
+  decision and limits of lockfile coverage.
+
 Documents that explain the system's design and structure.
 
 - [`design.md`](design.md) — Comprehensive architecture document covering the

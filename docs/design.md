@@ -3106,6 +3106,9 @@ clients to discover the server through those directories.
 
 ## Testing Strategy
 
+[ADR 0005](adrs/adr-0005-adopt-cargo-audit.md) explains how dependency audits
+complement the test suite and which lockfiles they cover.
+
 MXD is built with thorough testing in mind, including unit tests, integration
 tests, behaviour-driven scenario tests, and even fuzzing for robustness. The
 goal is to cover everything from the correctness of a single SQL query to the
