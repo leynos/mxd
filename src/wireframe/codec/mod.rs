@@ -117,9 +117,7 @@ impl HotlineTransaction {
         } else {
             encode_buffered_params(params)?
         };
-        let total_size = payload.len();
-        header.total_size =
-            u32::try_from(total_size).map_err(|_| TransactionError::PayloadTooLarge)?;
+        header.total_size = crate::header_util::payload_size(payload.len())?;
         header.data_size = header.total_size;
         validate_payload_parts(&header, &payload)?;
         Ok(Self { header, payload })
@@ -349,8 +347,8 @@ impl Encode for HotlineTransaction {
         if self.payload.len() > MAX_PAYLOAD_SIZE {
             return Err(tx_err(&TransactionError::PayloadTooLarge));
         }
-        let total_size = u32::try_from(self.payload.len())
-            .map_err(|_| tx_err(&TransactionError::PayloadTooLarge))?;
+        let total_size =
+            crate::header_util::payload_size(self.payload.len()).map_err(|error| tx_err(&error))?;
         if self.header.total_size != total_size {
             return Err(tx_err(&TransactionError::SizeMismatch));
         }

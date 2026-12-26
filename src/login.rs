@@ -14,7 +14,7 @@ use crate::{
     commands::CommandError,
     db::{DbPool, get_user_by_name},
     field_id::FieldId,
-    header_util::reply_header,
+    header_util::checked_reply,
     privileges::Privileges,
     transaction::{FrameHeader, Transaction, encode_buffered_params},
     users::verify_password,
@@ -61,10 +61,7 @@ pub(crate) async fn handle_login(
     } else {
         (1u32, Vec::new())
     };
-    let reply = Transaction {
-        header: reply_header(&req.header, error, payload.len()),
-        payload,
-    };
+    let reply = checked_reply(&req.header, error, payload)?;
     if error == 0 {
         info!(%peer, username = %req.username, "authenticated");
     } else {
