@@ -22,7 +22,7 @@ use crate::{
     db::{DbPool, get_user_by_id},
     field_id::FieldId,
     handler::PrivilegeError,
-    header_util::reply_header,
+    header_util::{checked_reply, reply_header},
     login::{LoginRequest, handle_login},
     presence::{
         PresenceRegistry,
@@ -71,10 +71,7 @@ impl Command {
                     .map(|f| (FieldId::FileName, f.name.as_bytes()))
                     .collect();
                 let payload = encode_buffered_params(&params)?;
-                Ok(Transaction {
-                    header: reply_header(&header_reply, 0, payload.len()),
-                    payload,
-                })
+                Ok(checked_reply(&header_reply, 0, payload)?)
             },
         )
         .await
@@ -227,7 +224,7 @@ impl Command {
         clippy::needless_pass_by_value,
         reason = "signature required by Command.process dispatch"
     )]
-    pub(super) fn process_invalid_payload(header: FrameHeader) -> Transaction {
+    pub(super) const fn process_invalid_payload(header: FrameHeader) -> Transaction {
         Transaction {
             header: reply_header(&header, ERR_INVALID_PAYLOAD, 0),
             payload: Vec::new(),
@@ -251,7 +248,7 @@ fn handle_unknown(peer: SocketAddr, header: &FrameHeader) -> Transaction {
     }
 }
 
-fn empty_success_reply(header: &FrameHeader) -> Transaction {
+const fn empty_success_reply(header: &FrameHeader) -> Transaction {
     Transaction {
         header: reply_header(header, 0, 0),
         payload: Vec::new(),

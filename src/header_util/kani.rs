@@ -9,7 +9,6 @@ fn kani_reply_header_echoes_id() {
     let ty: u16 = kani::any();
     let payload_len: usize = kani::any();
     let error_code: u32 = kani::any();
-    kani::assume(payload_len <= u32::MAX as usize);
 
     let req = FrameHeader {
         flags: kani::any(),
@@ -21,8 +20,19 @@ fn kani_reply_header_echoes_id() {
         data_size: kani::any(),
     };
 
-    let payload_len_u32 = payload_len as u32;
-    let reply = reply_header(&req, error_code, payload_len);
+    let size = super::payload_size(payload_len);
+    kani::assert(
+        size.is_ok() == (payload_len <= u32::MAX as usize),
+        "wire range is exact",
+    );
+    let Ok(payload_len_u32) = size else {
+        return;
+    };
+    kani::assert(
+        payload_len_u32 as usize == payload_len,
+        "accepted lengths are exact",
+    );
+    let reply = reply_header(&req, error_code, payload_len_u32);
 
     kani::assert(reply.id == id, "reply id echoes request id");
     kani::assert(reply.ty == ty, "reply type echoes request type");

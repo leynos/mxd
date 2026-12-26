@@ -60,7 +60,10 @@ pub struct UserInfoUpdate {
 }
 
 /// Build an error reply for a privilege check failure.
-pub(crate) fn privilege_error_reply(header: &FrameHeader, err: PrivilegeError) -> Transaction {
+pub(crate) const fn privilege_error_reply(
+    header: &FrameHeader,
+    err: PrivilegeError,
+) -> Transaction {
     let error_code = match err {
         PrivilegeError::NotAuthenticated => ERR_NOT_AUTHENTICATED,
         PrivilegeError::InsufficientPrivileges(_) => ERR_INSUFFICIENT_PRIVILEGES,

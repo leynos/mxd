@@ -191,3 +191,47 @@ fn roster_rejects_an_oversized_aggregate() {
         "seventeen valid records must exceed the buffered reply limit"
     );
 }
+
+#[test]
+fn field_300_prefix_counts_towards_outer_length() {
+    let mut name = "é".repeat(32763);
+    name.push('x');
+    let record = snapshot(1, 7, &name)
+        .encode_user_name_with_info()
+        .expect("largest record fits");
+    assert_eq!(
+        record.len(),
+        usize::from(u16::MAX),
+        "outer field length includes prefix"
+    );
+    assert_eq!(
+        record.get(6..8),
+        Some([0xff, 0xf7].as_slice()),
+        "nested name length counts bytes"
+    );
+    name.push('x');
+    assert!(
+        matches!(
+            snapshot(1, 7, &name).encode_user_name_with_info(),
+            Err(TransactionError::InvalidParamValue(
+                FieldId::UserNameWithInfo
+            ))
+        ),
+        "prefix must fit too"
+    );
+}
+
+#[test]
+fn delete_notification_keeps_both_wire_sizes() {
+    let push = build_notify_delete_user(7).expect("valid notification");
+    assert_eq!(
+        push.payload,
+        [0, 1, 0, 103, 0, 4, 0, 0, 0, 7],
+        "delete notification bytes"
+    );
+    assert_eq!(
+        (push.header.total_size, push.header.data_size),
+        (10, 10),
+        "push lengths"
+    );
+}
