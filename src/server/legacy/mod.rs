@@ -18,11 +18,13 @@
     reason = "shutdown signal send is fire-and-forget"
 )]
 
+mod tasks;
 use std::{io, net::SocketAddr, sync::Arc};
 
 use anyhow::{Context, Result};
 use argon2::Argon2;
 use diesel_async::pooled_connection::PoolError;
+use tasks::{accept_while_reaping, await_spawned_tasks};
 use tokio::{
     io::{self as tokio_io, AsyncReadExt},
     net::{TcpListener, TcpStream},
@@ -190,7 +192,7 @@ async fn accept_connections(
                 println!("shutdown signal received");
                 break;
             }
-            res = listener.accept() => {
+            res = accept_while_reaping(&listener, &mut join_set) => {
                 handle_accept_result(res, &resources, &shutdown_rx, &mut join_set);
             }
         }
@@ -235,14 +237,6 @@ fn spawn_client_handler(
             eprintln!("connection error from {}: {e}", conn.peer);
         }
     });
-}
-
-async fn await_spawned_tasks(join_set: &mut JoinSet<()>) {
-    while let Some(res) = join_set.join_next().await {
-        if let Err(e) = res {
-            eprintln!("task error: {e}");
-        }
-    }
 }
 
 /// Handles a single client connection, performing handshake and processing transactions.
