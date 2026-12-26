@@ -2060,6 +2060,10 @@ second contract holds the dry-run chain to least privilege: every job that
 (`should_publish`) may hold write. Deleting one job's block, or its skip
 condition, fails the contract.
 
+The release job passes the tag through `RELEASE_TAG`. The shell quotes each use
+so that lookup, draft creation and release notes preserve the literal tag. Keep
+Actions expressions for tag names outside shell source.
+
 ## Dependabot and the Cargo toolchain floor
 
 mxd is a server application, so the workspace declares no `rust-version`: the
