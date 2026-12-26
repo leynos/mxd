@@ -3,10 +3,10 @@
 diesel_cte_ext provides small helpers for building Common Table Expressions
 (CTEs) with Diesel. The crate exposes builders for both recursive and
 non-recursive CTE blocks. A connection extension trait makes those builders
-available on synchronous and asynchronous connections. As of 11 November 2025
-MXD no longer vendors its own copy; the repository depends on the crates.io
-release `diesel-cte-ext` v0.1.0, so the upstream project carries the code and
-tests while MXD simply integrates it.
+available on synchronous and asynchronous connections. MXD uses the crates.io
+release `diesel-cte-ext` 0.3.0 for compatibility with `diesel-async` 0.9. The
+workspace enables asynchronous support and disables default features so that
+each build selects its own database backend.
 
 ## Architecture
 

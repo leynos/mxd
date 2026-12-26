@@ -939,8 +939,9 @@ dependencies = [
 
 [[package]]
 name = "diesel-cte-ext"
-version = "0.1.0"
-source = "git+https://github.com/leynos/diesel-cte-ext?rev=1457bb199adefd0ed368dfa9458fd4f07ae81679#1457bb199adefd0ed368dfa9458fd4f07ae81679"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73a43f0649e2f5b4b7fd8a7f4a94989c6675fa605fb5b750caaa1354b893e5ce"
 dependencies = [
  "diesel",
  "diesel-async",
