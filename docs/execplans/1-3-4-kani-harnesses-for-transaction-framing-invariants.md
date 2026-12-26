@@ -43,69 +43,58 @@ behavioural tests continue to pass without changing observable server behaviour.
 
 ## Risks
 
-    - Risk: Kani struggles with async or `bincode` encoding paths.
-      Severity: medium
-      Likelihood: medium
-      Mitigation: keep harnesses on pure helpers and small synchronous
-      encode/parse helpers.
-    - Risk: Bounds chosen for Kani are too small to be meaningful.
-      Severity: medium
-      Likelihood: low
-      Mitigation: document bounds in `docs/design.md` and align them with
-      `MAX_FRAME_DATA`/`MAX_PAYLOAD_SIZE` where feasible.
-    - Risk: Dependency version drift between Cargo.toml and docs.
-      Severity: low
-      Likelihood: medium
-      Mitigation: update docs alongside any dependency bumps and re-run
-      format/lint gates.
+- Risk: Kani struggles with async or `bincode` encoding paths.
+  Severity: medium Likelihood: medium Mitigation: keep harnesses on pure
+  helpers and small synchronous encode/parse helpers.
+- Risk: Bounds chosen for Kani are too small to be meaningful.
+  Severity: medium Likelihood: low Mitigation: document bounds in
+  `docs/design.md` and align them with `MAX_FRAME_DATA`/`MAX_PAYLOAD_SIZE`
+  where feasible.
+- Risk: Dependency version drift between Cargo.toml and docs.
+  Severity: low Likelihood: medium Mitigation: update docs alongside any
+  dependency bumps and re-run format/lint gates.
 
 ## Progress
 
-    - [x] (2026-01-11 00:00Z) Draft plan with current invariants and sources.
-    - [x] (2026-01-11 00:00Z) Upgrade rstest-bdd to 0.3.2 and align docs.
-    - [x] (2026-01-12 00:00Z) Begin implementation and confirm framing targets.
-    - [x] (2026-01-12 00:00Z) Add Kani harness modules and fragmentation helper.
-    - [x] (2026-01-12 00:00Z) Add `rstest` unit coverage for fragment ranges.
-    - [x] (2026-01-12 00:00Z) Update design/verification docs and guide text.
-    - [x] (2026-01-12 00:00Z) Run formatting, lint, tests, Kani proofs, and
-      update roadmap status.
+- [x] (2026-01-11 00:00Z) Draft plan with current invariants and sources.
+- [x] (2026-01-11 00:00Z) Upgrade rstest-bdd to 0.3.2 and align docs.
+- [x] (2026-01-12 00:00Z) Begin implementation and confirm framing targets.
+- [x] (2026-01-12 00:00Z) Add Kani harness modules and fragmentation helper.
+- [x] (2026-01-12 00:00Z) Add `rstest` unit coverage for fragment ranges.
+- [x] (2026-01-12 00:00Z) Update design/verification docs and guide text.
+- [x] (2026-01-12 00:00Z) Run formatting, lint, tests, Kani proofs, and
+  update roadmap status.
 
 ## Surprises & Discoveries
 
-    - Observation: `cfg(kani)` triggered the `unexpected_cfgs` lint under
-      `-D warnings`.
-      Evidence: `cargo build -p mxd` warned about unexpected `cfg(kani)` until
-      `Cargo.toml` was updated with `check-cfg`.
-      Impact: Added `unexpected_cfgs` configuration to allow `cfg(kani)`.
-    - Observation: Kani requires `kani::assert` to include a message and
-      needed an explicit unwind bound for fragment range iteration.
-      Evidence: `cargo kani` reported missing argument errors and produced
-      unbounded loop unwinding for `fragment_ranges` until assertions were
-      updated and `#[kani::unwind(3)]` was added.
-      Impact: Added descriptive messages and bounded the harness loop to keep
-      proofs tractable.
+- Observation: `cfg(kani)` triggered the `unexpected_cfgs` lint under
+  `-D warnings`. Evidence: `cargo build -p mxd` warned about unexpected
+  `cfg(kani)` until `Cargo.toml` was updated with `check-cfg`. Impact: Added
+  `unexpected_cfgs` configuration to allow `cfg(kani)`.
+- Observation: Kani requires `kani::assert` to include a message and
+  needed an explicit unwind bound for fragment range iteration. Evidence:
+  `cargo kani` reported missing argument errors and produced unbounded loop
+  unwinding for `fragment_ranges` until assertions were updated and
+  `#[kani::unwind(3)]` was added. Impact: Added descriptive messages and
+  bounded the harness loop to keep proofs tractable.
 
 ## Decision Log
 
-    - Decision: Place Kani harnesses in `#[cfg(kani)]` modules alongside
-      framing code (`src/transaction`, `src/wireframe/codec`, `src/header_util`).
-      Rationale: aligns with `docs/verification-strategy.md` and keeps harness
-      access to private helpers without widening visibility.
-      Date/Author: 2026-01-11, Codex
-    - Decision: Upgrade `rstest-bdd` to 0.3.2 and update documentation samples.
-      Rationale: user confirmed the version bump; docs must reflect the active
-      dependency.
-      Date/Author: 2026-01-11, Codex
-    - Decision: Factor `fragment_ranges` from the codec encoder to make
-      fragmentation proofs reusable in Kani and unit tests.
-      Rationale: keeps the fragment sizing invariant centralized and avoids
-      duplicating the framing loop.
-      Date/Author: 2026-01-12, Codex
-    - Decision: Bound the fragment sizing harness to two fragments and set
-      `#[kani::unwind(3)]`.
-      Rationale: keeps Kani proof time bounded while still covering multi-
-      fragment cases.
-      Date/Author: 2026-01-12, Codex
+- Decision: Place Kani harnesses in `#[cfg(kani)]` modules alongside
+  framing code (`src/transaction`, `src/wireframe/codec`, `src/header_util`).
+  Rationale: aligns with `docs/verification-strategy.md` and keeps harness
+  access to private helpers without widening visibility. Date/Author:
+  2026-01-11, Codex
+- Decision: Upgrade `rstest-bdd` to 0.3.2 and update documentation samples.
+  Rationale: user confirmed the version bump; docs must reflect the active
+  dependency. Date/Author: 2026-01-11, Codex
+- Decision: Factor `fragment_ranges` from the codec encoder to make
+  fragmentation proofs reusable in Kani and unit tests. Rationale: keeps the
+  fragment sizing invariant centralized and avoids duplicating the framing
+  loop. Date/Author: 2026-01-12, Codex
+- Decision: Bound the fragment sizing harness to two fragments and set
+  `#[kani::unwind(3)]`. Rationale: keeps Kani proof time bounded while still
+  covering multi- fragment cases. Date/Author: 2026-01-12, Codex
 
 ## Outcomes & Retrospective
 
@@ -167,8 +156,7 @@ the new harness names and run instructions if they change. Only update
 `docs/users-guide.md` if user-visible behaviour changed (likely none). Mark
 roadmap item 1.3.4 as done once Kani proofs and tests pass.
 
-Each stage must end with its validation step before moving on. This plan is
-draft-only; implementation requires explicit approval.
+Each stage must end with its validation step before moving on.
 
 ## Concrete Steps
 
@@ -250,8 +238,8 @@ to roadmap updates until all validations succeed.
 
 Keep short transcripts of:
 
-    - `cargo kani -p mxd --harness <harness_name>` output (success summary).
-    - `make test` summary lines for each feature set.
+- `cargo kani -p mxd --harness <harness_name>` output (success summary).
+- `make test` summary lines for each feature set.
 
 ## Interfaces and Dependencies
 
@@ -270,14 +258,16 @@ Expected additions:
   - `kani_fragment_ranges_cover_payload` in `src/wireframe/codec/kani.rs`.
   - `kani_reply_header_echoes_id` in `src/header_util/kani.rs`.
 
-Each harness should:
-
-- Use bounded arrays (for example `[u8; KANI_MAX]`) and a selected length to
-  avoid unbounded `Vec` sizes.
-- Use `kani::assume` to constrain `FrameHeader` fields and payload lengths.
-- Assert invariants with `kani::assert` without panicking.
+The harnesses used symbolic scalar inputs without allocating payload arrays.
+The reply and fragment range harnesses chose a `u16` payload length. The range
+harness converted it to `usize` to check the bound. The reader used a `u32`
+remaining byte count for continuations. Where needed, `kani::assume` restricted
+sizes before `kani::assert` checked the invariants.
 
 ## Revision note
 
 Initial draft created to cover roadmap item 1.3.4 and verification
 requirements. Updated to reflect the approved rstest-bdd 0.3.2 upgrade.
+
+The completion record corrects list rendering, removes the obsolete draft
+condition and describes the scalar bounds used in the original proofs.
