@@ -657,6 +657,14 @@ are still being implemented on parallel branches. This lets feature branches
 opt into the required validation early without forcing the main branch to fail
 before the corresponding server functionality lands.
 
+The validator admits up to 4096 source bytes per configuration file, including
+comments and whitespace. The shipped two-switch file uses 48 bytes, leaving
+room for local annotations. Shorten larger files before running the validator.
+The validator uses `test_util::fixture_fs::read_to_string_bounded` to follow
+the selected path and probe one byte beyond the limit before UTF-8 decoding.
+This bounds input size only. TOML parsing work, unbounded fixture reads and
+worker digest verification remain separate.
+
 By default, the pending validators are disabled in `validator/validator.toml`:
 
 ```toml
@@ -733,7 +741,7 @@ re-exports the public surface of each module.
 
 ### Module responsibilities
 
-- `config.rs`: loads `validator.toml` and applies environment-variable
+- `config/mod.rs`: loads `validator.toml` and applies environment-variable
   overrides to determine which pending validators are enabled.
 - `policy.rs`: decides whether a missing prerequisite causes a hard test
   failure (`fail_closed = true`) or a graceful skip (`fail_closed = false`).
