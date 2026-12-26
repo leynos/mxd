@@ -1945,6 +1945,10 @@ pinned is a lane nobody decided the placement or the bound of.
 it. The lane stayed red for months because no part of it had been run end to
 end, so the parts below are each held by a test.
 
+- **Build context.** Cargo loads all workspace members before building the
+  corpus. The root `.dockerignore` admits only the UI manifest and its
+  `tests/ui.rs` target from the root test tree. Changes to these files, the
+  workspace manifest or the ignore rules trigger the bounded pull request run.
 - **Base image.** Both stages start from the AFL++ image pinned by digest. A
   moving tag let the lane drift unnoticed. Bump the digest on purpose, with a
   run of the workflow.
