@@ -2302,3 +2302,18 @@ or opens it alone depends on how it classifies the version; both are normal.
 Merge the pull request only when its date is a Thursday and CI is green;
 otherwise close it and wait a week. The entry sets no cooldown: weekly makes
 one redundant.
+
+### Testing Hotline assembly with Wireframe 0.3.0
+
+The test-only `testkit` feature supplies `drive_with_partial_codec_frames` and
+`drive_with_slow_codec_frames` for split, coalesced and paced writes. The
+application codec fragments each logical request. Wireframe's generic fragment
+drivers emit a different header, so the state tests use local Hotline fragments
+with the real decoder and `HotlineMessageAssembler`. The socket suite still
+checks routing, disconnects and timeouts.
+
+The per-message check charges the declared body plus the 20-byte metadata. The
+aggregate checks charge the retained partial body and metadata.
+`MessageAssemblySnapshot` reports buffered lengths, not allocation capacity.
+The tests bypass the codec only to exercise an independent assembler refusal
+that would otherwise be intercepted before assembly.

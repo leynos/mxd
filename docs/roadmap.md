@@ -289,7 +289,7 @@ and explicit dependencies. Timeframes are intentionally omitted.
   sets per-message, per-connection, and in-flight budgets explicitly, oversized
   or stalled fragmented inputs are disconnected predictably, and integration
   tests cover soft-pressure and hard-cap behaviour. Dependencies: 1.3.2, 1.6.1.
-- [ ] 1.7.2. Add regression coverage for the v0.3.0 budgeting and
+- [x] 1.7.2. Add regression coverage for the v0.3.0 budgeting and
   fragmentation controls using `wireframe::testkit`. Acceptance: low-level
   transport tests use partial-frame, fragment, and slow-I/O helpers instead of
   bespoke scaffolding and assert message-assembly outcomes without panicking.
