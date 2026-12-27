@@ -79,6 +79,14 @@ dependency on shell availability.
 
 ## Python docstring coverage
 
+The build matrix calls `make lint-postgres`, `make lint-sqlite`, and
+`make lint-wireframe-only` by leg name. Each uses the corresponding test
+features throughout. Rustdoc checks the workspace without dependencies before
+Clippy and Whitaker check all workspace targets. The documentation step drops
+`CARGO_ENCODED_RUSTDOCFLAGS` so it cannot override the inherited `RUSTDOCFLAGS`
+and the appended `-D warnings`. Rustdoc and Clippy use the normal Cargo build
+settings. Whitaker needs the separate LLVM settings below.
+
 `make lint` depends on `make interrogate`, which requires a docstring on every
 module, class and function that interrogate scans in the Python files under
 `scripts` and `tests`; interrogate skips some path prefixes by default, so
@@ -1847,9 +1855,9 @@ matrix legs do not run them again:
   `if: matrix.name == 'wireframe-only'`, because nothing else builds
   `--no-default-features --features sqlite,toml,test-support`.
 
-Both legs stay in the matrix for their Clippy and Whitaker passes, which are
-the only lint of those feature sets, and the postgres leg keeps `make audit`.
-The coverage job's steps are the surviving runs; the SQLite step carries the
+Both legs stay in the matrix for their workspace lint passes, which are the
+only lint of those feature sets, and the postgres leg keeps `make audit`. The
+coverage job's steps are the surviving runs; the SQLite step carries the
 coverage ratchet.
 
 `tests/workflow_contracts/test_backend_runs_once.py` applies a query,

@@ -180,18 +180,16 @@ jobs:
 
       - name: Format
         run: make check-fmt
-      - name: Lint with Clippy
-        run: cargo clippy ${{ matrix.cargo_flags }} --workspace --all-targets -- -D warnings
       # Pin the installer that provisions a verified Clippy snapshot. Earlier
       # installers build the Dylint driver against a fresh clone of rust-clippy
       # and check out its `master` branch, which upstream renamed to `main`, so
       # that bootstrap no longer resolves.
       - name: Install Whitaker
         uses: leynos/shared-actions/.github/actions/install-whitaker@0eabb6bc07148981de5da395e30cd78d83f5c7c2
-      - name: Lint with Whitaker
-        run: RUSTFLAGS="-D warnings" CARGO_UNSTABLE_CODEGEN_BACKEND=true CARGO_PROFILE_DEV_CODEGEN_BACKEND=llvm whitaker --all -- --workspace ${{ matrix.cargo_flags }} --all-targets
+      - name: Lint with Make
+        run: make lint-${{ matrix.name }}
       # Only the wireframe-only leg runs tests here. The sqlite and postgres
-      # legs stay for their Clippy and Whitaker passes, which lint feature sets
+      # legs stay for their workspace lint passes, which lint feature sets
       # nothing else lints, but the coverage job runs their suites (SQLite with
       # default features, PostgreSQL with `legacy-networking`), so a second run
       # would only spend the minutes. Both backends stay first-class; see the

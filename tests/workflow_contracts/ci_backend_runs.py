@@ -165,10 +165,11 @@ def suite_runs(document: Document) -> list[Suite]:
     return [*_build_suite_runs(document), *_coverage_runs(document)]
 
 
-LINT_FLAGS: typ.Final = "${{ matrix.cargo_flags }}"
-# The legs that stay in the matrix only to lint a feature set nothing else
-# lints, since the coverage job runs their tests.
+LINT_COMMAND: typ.Final = "make lint-${{ matrix.name }}"
+# Every supported lint lane must retain its test features. Coverage
+# runs the two backend suites while the matrix tests wireframe-only.
 LINT_LEG_FLAGS: typ.Final = {
+    "wireframe-only": "--no-default-features --features sqlite,toml,test-support",
     "sqlite": "--features sqlite,test-support",
     "postgres": (
         "--no-default-features --features postgres,test-support,legacy-networking"
@@ -191,18 +192,18 @@ def _leg_problems(job: cabc.Mapping[str, object]) -> list[str]:
 
 
 def _step_problems(job: cabc.Mapping[str, object]) -> list[str]:
-    """Problems with the Clippy and Whitaker steps."""
-    lints = [s for s in steps(job) if str(s.get("name", "")).startswith("Lint with")]
-    problems = (
-        [f"expected the Clippy and Whitaker steps, got {len(lints)}"]
-        if len(lints) != 2
-        else []
-    )
-    for step in lints:
-        if "if" in step:
-            problems.append(f"{step.get('name')!r} must not be conditional")
-        if LINT_FLAGS not in str(step.get("run", "")):
-            problems.append(f"{step.get('name')!r} must lint {LINT_FLAGS}")
+    """Reject bypassed, duplicated or conditional lint lanes."""
+    commands = [str(step.get("run", "")) for step in steps(job)]
+    problems = []
+    if any(
+        tool in command
+        for command in commands
+        for tool in ("cargo clippy", "cargo doc ", "whitaker --")
+    ):
+        problems.append("build-test must delegate lint commands to Make")
+    lints = [s for s in steps(job) if str(s.get("run", "")).strip() == LINT_COMMAND]
+    if len(lints) != 1 or "if" in lints[0] or lints[0].get("continue-on-error"):
+        problems.append(f"expected one unconditional {LINT_COMMAND}")
     return problems
 
 

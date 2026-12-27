@@ -236,7 +236,8 @@ project:
     and `CARGO_PROFILE_DEV_CODEGEN_BACKEND=llvm`. The Clippy steps inherit any
     `RUSTFLAGS` from the environment. The Whitaker steps set bare `-D warnings`,
     so they do not take the development build flags. Clippy and Whitaker
-    warnings fail the command. `make lint` does not run `cargo doc`.
+    warnings fail the command. Each lane first runs `cargo doc --workspace`
+    with `--no-deps`, the same features and `-D warnings` in `RUSTDOCFLAGS`.
   - `make test` runs `cargo fetch --locked` first, then the PostgreSQL, SQLite,
     wireframe-only, rstest-bdd UI, verification, fuzz-harness, concurrency,
     workspace-member (`cli-defs` and `test-util`), and documentation test

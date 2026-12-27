@@ -21,7 +21,7 @@ import typing as typ
 
 import pytest
 from ci_backend_runs import (
-    LINT_FLAGS,
+    LINT_COMMAND,
     NEXTEST_STEP,
     POSTGRES_SUITE,
     SQLITE_SUITE,
@@ -230,7 +230,7 @@ def _leg(document: dict[str, typ.Any], name: str) -> dict[str, typ.Any]:
 
 
 def _lint_step(document: dict[str, typ.Any], index: int) -> dict[str, typ.Any]:
-    """The first (Clippy) or second (Whitaker) lint step of build-test."""
+    """The Make lint step of build-test."""
     steps = document["jobs"]["build-test"]["steps"]
     return [s for s in steps if s.get("name", "").startswith("Lint with")][index]
 
@@ -246,15 +246,15 @@ def _narrow_postgres(document: dict[str, typ.Any]) -> None:
     leg["cargo_flags"] = leg["cargo_flags"].replace(",legacy-networking", "")
 
 
-def _skip_clippy(document: dict[str, typ.Any]) -> None:
-    """Skip the Clippy step on the sqlite leg."""
+def _skip_lane(document: dict[str, typ.Any]) -> None:
+    """Skip the lint step on the sqlite leg."""
     _lint_step(document, 0)["if"] = "matrix.name != 'sqlite'"
 
 
-def _unflag_whitaker(document: dict[str, typ.Any]) -> None:
-    """Drop the feature flags from the Whitaker step."""
-    step = _lint_step(document, 1)
-    step["run"] = step["run"].replace(LINT_FLAGS, "")
+def _bypass_make(document: dict[str, typ.Any]) -> None:
+    """Bypass the canonical lint target."""
+    step = _lint_step(document, 0)
+    step["run"] = step["run"].replace(LINT_COMMAND, "cargo clippy")
 
 
 def _drop_sqlite_leg(document: dict[str, typ.Any]) -> None:
@@ -268,8 +268,8 @@ def _drop_sqlite_leg(document: dict[str, typ.Any]) -> None:
     [
         _narrow_sqlite,
         _narrow_postgres,
-        _skip_clippy,
-        _unflag_whitaker,
+        _skip_lane,
+        _bypass_make,
         _drop_sqlite_leg,
     ],
 )
