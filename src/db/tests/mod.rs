@@ -81,8 +81,6 @@ async fn test_create_bundle_and_category(#[future] migrated_conn: Result<DbConne
     let bun = NewBundle {
         parent_bundle_id: None,
         name: "Bundle",
-        guid: None,
-        created_at: None,
     };
     let _ = create_bundle(&mut conn, &bun)
         .await
@@ -90,10 +88,6 @@ async fn test_create_bundle_and_category(#[future] migrated_conn: Result<DbConne
     let cat = NewCategory {
         name: "General",
         bundle_id: None,
-        guid: None,
-        add_sn: None,
-        delete_sn: None,
-        created_at: None,
     };
     create_category(&mut conn, &cat)
         .await
@@ -108,10 +102,6 @@ async fn seed_root_category(conn: &mut DbConnection, name: &'static str) -> Resu
     let cat = NewCategory {
         name,
         bundle_id: None,
-        guid: None,
-        add_sn: None,
-        delete_sn: None,
-        created_at: None,
     };
     create_category(conn, &cat).await?;
     Ok(())
@@ -128,8 +118,6 @@ async fn test_list_names_invalid_path(#[future] migrated_conn: Result<DbConnecti
     let bun = NewBundle {
         parent_bundle_id: None,
         name: "RootBundle",
-        guid: None,
-        created_at: None,
     };
     create_bundle(&mut conn, &bun)
         .await
@@ -237,4 +225,79 @@ async fn test_create_root_article_invalid_path(
         .await
         .expect_err("expected invalid path failure");
     assert!(matches!(err, PathLookupError::InvalidPath));
+}
+
+#[cfg(feature = "sqlite")]
+mod news_metadata {
+    //! Round-trip explicit import metadata and database-generated defaults.
+    use diesel::prelude::*;
+    use diesel_async::RunQueryDsl;
+    use rstest::rstest;
+    use test_util::AnyError;
+
+    use crate::{
+        db::{
+            DbConnection,
+            news_rows::{BundleRow, CategoryRow, NewCategoryRow},
+            tests::migrated_conn,
+        },
+        models::{Bundle, Category, NewBundle, NewCategory},
+        schema::{news_bundles, news_categories},
+    };
+
+    #[rstest]
+    #[tokio::test]
+    async fn explicit_and_default_metadata(
+        #[future] migrated_conn: Result<DbConnection, AnyError>,
+    ) -> Result<(), AnyError> {
+        let mut conn = migrated_conn.await?;
+        let bundle = NewBundle {
+            name: "Archive",
+            parent_bundle_id: None,
+        };
+        let id = crate::db::create_bundle(&mut conn, &bundle).await?;
+        let stored = news_bundles::table
+            .find(id)
+            .first::<BundleRow>(&mut conn)
+            .await?;
+        assert!(
+            stored.created_at.is_some() && stored.guid.is_some(),
+            "database defaults missing"
+        );
+        assert_eq!(
+            Bundle::from(stored).name,
+            bundle.name,
+            "bundle projection changed"
+        );
+        let category = NewCategory {
+            name: "Imports",
+            bundle_id: Some(id),
+        };
+        let row = NewCategoryRow {
+            guid: Some("import-guid".to_owned()),
+            add_sn: Some(7),
+            delete_sn: Some(2),
+            ..NewCategoryRow::from(&category)
+        };
+        diesel::insert_into(news_categories::table)
+            .values(row)
+            .execute(&mut conn)
+            .await?;
+        let saved = news_categories::table
+            .filter(news_categories::name.eq(category.name))
+            .first::<CategoryRow>(&mut conn)
+            .await?;
+        assert_eq!(
+            (saved.guid.as_deref(), saved.add_sn, saved.delete_sn),
+            (Some("import-guid"), Some(7), Some(2)),
+            "import metadata changed"
+        );
+        let domain = Category::from(saved);
+        assert_eq!(
+            (domain.name.as_str(), domain.bundle_id),
+            ("Imports", Some(id)),
+            "category projection changed"
+        );
+        Ok(())
+    }
 }

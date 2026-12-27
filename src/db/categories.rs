@@ -24,7 +24,7 @@ async fn create_category_inner(
 ) -> QueryResult<i32> {
     use crate::schema::news_categories::dsl::{id, news_categories};
     diesel::insert_into(news_categories)
-        .values(cat)
+        .values(super::news_rows::NewCategoryRow::from(cat))
         .returning(id)
         .get_result(conn)
         .await
@@ -37,7 +37,7 @@ async fn create_category_inner(
 ) -> QueryResult<i32> {
     use crate::schema::news_categories::dsl::news_categories;
     diesel::insert_into(news_categories)
-        .values(cat)
+        .values(super::news_rows::NewCategoryRow::from(cat))
         .execute(conn)
         .await?;
     fetch_last_insert_rowid(conn).await

@@ -13,6 +13,7 @@ mod file_path;
 mod files;
 mod insert;
 mod migrations;
+pub mod news_rows;
 mod paths;
 
 /// Fail the next `SQLite` capability audit from a test in another module.
