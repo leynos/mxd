@@ -4,6 +4,7 @@ mod additional;
 mod constraints;
 mod harness;
 mod principal_cleanup;
+mod properties;
 mod shared;
 mod shared_core;
 #[cfg(any(feature = "sqlite", feature = "postgres"))]

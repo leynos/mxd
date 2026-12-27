@@ -316,3 +316,17 @@ cargo kani -p mxd --harness kani_xor_payload_round_trip_text_fields_bounded
 cargo kani -p mxd --harness kani_client_kind_sub_version_precedence
 cargo kani -p mxd --harness kani_login_extras_boundary_gate
 ```
+
+### File hierarchy and permission queries
+
+Path properties compare the decoded JSON with the original Unicode components,
+including repeated boundary separators, and reject empty interior segments.
+Both database engines exercise all 64 subsets of six grants covering direct and
+group downloads, unrelated principals and unrelated permissions. The expected
+listing contains each accessible root exactly once.
+
+Kani cannot execute either database engine's recursive query or join planner. A
+Rust translation alone would verify a different implementation. Keep the actual
+traversal and visibility checks on both engines. Roadmap 3.1.4 covers bounded
+Rust permission predicates separately, and 3.2.4 covers the future drop box
+model. Neither is discharged by these repository tests.
