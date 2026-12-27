@@ -37,9 +37,17 @@ fn slot_contention_retry(attempt: u32, error: &impl StdError) -> Result<Duration
 /// Policy outcomes carry no recording or timing dependencies.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Attempt {
+    /// The cluster became ready and its startup count is recorded.
     Success(u32),
+    /// Retry after the supplied delay following a recoverable failure.
     Retry(u32, Duration),
-    Failed { starts: u32, exhausted: bool },
+    /// Stop after the recorded starts, marking whether retry budget ended.
+    Failed {
+        /// Number of cluster launches attempted before stopping.
+        starts: u32,
+        /// Whether another recoverable failure consumed the last retry.
+        exhausted: bool,
+    },
 }
 
 /// Verify before each start and report decisions to the supplied observer.

@@ -129,6 +129,7 @@ pub trait OutboundMessaging: Send + Sync {
 /// In-memory reply buffer used by adapters that need to return a reply value.
 #[derive(Debug, Default)]
 pub struct ReplyBuffer {
+    /// Optional reply retained until its outbound write completes.
     reply: Option<Transaction>,
 }
 

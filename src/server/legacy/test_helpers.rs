@@ -10,6 +10,7 @@ use crate::{db::DbPool, protocol};
 /// configuration for consistency.
 pub(super) fn dummy_pool() -> DbPool { crate::wireframe::test_helpers::dummy_pool() }
 
+/// Build the fixed handshake frame expected by legacy clients.
 pub(super) fn handshake_frame() -> [u8; protocol::HANDSHAKE_LEN] {
     let mut buf = [0u8; protocol::HANDSHAKE_LEN];
     buf[0..4].copy_from_slice(protocol::PROTOCOL_ID);

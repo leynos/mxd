@@ -106,7 +106,9 @@ pub(crate) fn probe_failure(capability: Capability, detail: &str) -> DieselError
 /// ```
 #[derive(Debug)]
 pub struct SqliteAuditError {
+    /// Identifies the SQLite capability whose probe failed.
     capability: Capability,
+    /// Preserves the database error that explains the failed probe.
     error: DieselError,
 }
 

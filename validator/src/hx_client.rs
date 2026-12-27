@@ -19,6 +19,7 @@ use which::which;
 /// Environment variable that overrides the `hx` binary used by the validator.
 pub const VALIDATOR_HX_BINARY_ENV_VAR: &str = "MXD_VALIDATOR_HX_BINARY";
 
+/// Bound the probe that distinguishes the supported terminal client.
 const HELIX_DETECTION_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// Error raised while resolving or launching the `hx` client.
@@ -77,6 +78,7 @@ pub fn resolve_hx_binary() -> Result<PathBuf, HxClientError> {
     )
 }
 
+/// Select an explicit executable before the discovered `hx` binary.
 fn resolve_hx_binary_with_env(
     override_path: Option<&OsStr>,
     discovered_path: Option<PathBuf>,
@@ -93,6 +95,7 @@ fn resolve_hx_binary_with_env(
     Ok(path)
 }
 
+/// Reject an explicit override unless it names a file.
 fn explicit_hx_binary(path: PathBuf) -> Result<PathBuf, HxClientError> {
     if path.is_file() {
         Ok(path)
@@ -145,6 +148,7 @@ pub fn terminate_hx(session: &mut Session) -> Result<(), HxClientError> {
         .map_err(|error| HxClientError::Cleanup(error.to_string()))
 }
 
+/// Inspect version output while enforcing a short probe deadline.
 fn hx_is_helix(path: &Path) -> Result<bool, HxClientError> {
     let result = probe_output(Command::new(path).arg("--version"), HELIX_DETECTION_TIMEOUT);
     classify_probe(path, result)
@@ -176,6 +180,7 @@ fn classify_probe(
     }
 }
 
+/// Recognize Helix from either case of its version output.
 fn output_looks_like_helix(output: &str) -> bool { output.to_lowercase().contains("helix") }
 
 #[cfg(test)]

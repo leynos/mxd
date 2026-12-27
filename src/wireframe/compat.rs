@@ -20,6 +20,7 @@ mod kani;
 /// Per-connection XOR compatibility state.
 #[derive(Debug)]
 pub struct XorCompatibility {
+    /// Tracks whether this connection uses legacy XOR text encoding.
     enabled: AtomicBool,
 }
 
@@ -56,6 +57,7 @@ impl XorCompatibility {
     #[must_use]
     pub fn is_enabled(&self) -> bool { self.enabled.load(Ordering::Relaxed) }
 
+    /// Enables XOR compatibility after negotiation or client detection.
     fn enable(&self) { self.enabled.store(true, Ordering::Relaxed); }
 
     /// Decode a parameter payload, transparently XOR-decoding text fields.
@@ -111,6 +113,7 @@ impl XorCompatibility {
     }
 }
 
+/// Recognizes XOR text when plaintext is invalid UTF-8 but the decoded bytes are valid.
 fn detect_xor(params: &[(FieldId, Vec<u8>)]) -> bool {
     let mut saw_text = false;
     let mut all_valid = true;
@@ -133,6 +136,7 @@ fn detect_xor(params: &[(FieldId, Vec<u8>)]) -> bool {
     saw_text && !all_valid && all_xor_valid
 }
 
+/// Returns the parameters after applying the legacy byte transform.
 fn xor_params(params: &[(FieldId, Vec<u8>)]) -> Vec<(FieldId, Vec<u8>)> {
     params
         .iter()
@@ -146,8 +150,10 @@ fn xor_params(params: &[(FieldId, Vec<u8>)]) -> Vec<(FieldId, Vec<u8>)> {
         .collect()
 }
 
+/// Applies the Hotline XOR transform to each byte.
 fn xor_bytes(data: &[u8]) -> Vec<u8> { data.iter().map(|byte| byte ^ 0xff).collect() }
 
+/// Limits the legacy transform to fields defined as text.
 const fn is_text_field(field: FieldId) -> bool {
     matches!(
         field,

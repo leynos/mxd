@@ -73,14 +73,19 @@ use crate::{
     },
 };
 
+/// Concrete Wireframe app used by the Hotline server.
 type HotlineApp = WireframeApp<BincodeSerializer, (), Envelope, HotlineFrameCodec>;
 
+/// Failures encountered while assembling a connection app.
 #[derive(Debug, Error)]
 enum AppFactoryError {
+    /// No negotiated handshake context was available for app construction.
     #[error("missing handshake context in app factory")]
     MissingHandshakeContext,
+    /// The accepted connection had no peer address to bind into its context.
     #[error("peer address missing in app factory")]
     MissingPeerAddress,
+    /// Wireframe rejected the server's app configuration.
     #[error("failed to build wireframe application")]
     BuildApplication(#[source] anyhow::Error),
 }
@@ -110,18 +115,23 @@ pub async fn run_with_cli(cli: ResolvedCli) -> Result<()> {
     }
 }
 
+/// Prepare shared server state and run the Wireframe listener.
 async fn run_daemon(config: AppConfig) -> Result<()> {
     let bootstrap = WireframeBootstrap::prepare(config)?;
     bootstrap.run().await
 }
 
+/// Inputs shared while preparing the Wireframe listener and its apps.
 #[derive(Clone, Debug)]
 struct WireframeBootstrap {
+    /// Address on which the listener accepts connections.
     bind_addr: SocketAddr,
+    /// Validated process configuration shared with connection apps.
     config: Arc<AppConfig>,
 }
 
 impl WireframeBootstrap {
+    /// Build bootstrap state after database and security checks pass.
     fn prepare(config: AppConfig) -> Result<Self> {
         let bind_addr = parse_bind_addr(&config.bind)?;
         Ok(Self {
@@ -192,6 +202,7 @@ impl WireframeBootstrap {
     }
 }
 
+/// Report the address after the listener begins accepting clients.
 fn announce_listening(addr: SocketAddr) {
     println!("mxd-wireframe-server listening on {addr}");
     // Explicit flush ensures the message reaches piped stdout immediately,
@@ -201,6 +212,7 @@ fn announce_listening(addr: SocketAddr) {
     }
 }
 
+/// Build an app for one peer using the prepared shared state.
 fn build_app_for_connection(
     pool: &DbPool,
     argon2: &Arc<Argon2<'static>>,
@@ -210,6 +222,7 @@ fn build_app_for_connection(
     try_build_app(pool, argon2, outbound_registry, presence)
 }
 
+/// Construct the app while preserving typed setup failures.
 fn try_build_app(
     pool: &DbPool,
     argon2: &Arc<Argon2<'static>>,
@@ -220,6 +233,7 @@ fn try_build_app(
     map_build_application_result(build_app(build_context))
 }
 
+/// Collect the dependencies needed by one connection app.
 fn build_app_context<'a>(
     pool: &'a DbPool,
     argon2: &'a Arc<Argon2<'static>>,
@@ -245,16 +259,25 @@ fn build_app_context<'a>(
     })
 }
 
+/// Borrowed services and negotiated settings for app construction.
 struct AppBuildContext<'a> {
+    /// Connection pool shared by request handlers.
     pool: &'a DbPool,
+    /// Password verifier shared by login handlers.
     argon2: &'a Arc<Argon2<'static>>,
+    /// Registry for pending outbound Wireframe replies.
     outbound_registry: &'a Arc<WireframeOutboundRegistry>,
+    /// Registry of authenticated client presence.
     presence: &'a Arc<PresenceRegistry>,
+    /// Remote endpoint captured from the accepted socket.
     peer: SocketAddr,
+    /// Shared policy for legacy password compatibility.
     compat: Arc<XorCompatibility>,
+    /// Negotiated client compatibility settings.
     client_compat: Arc<ClientCompatibility>,
 }
 
+/// Assemble the Wireframe routes and connection-local state.
 fn build_app(context: AppBuildContext<'_>) -> wireframe::app::Result<HotlineApp> {
     let AppBuildContext {
         pool,
@@ -304,12 +327,14 @@ fn build_app(context: AppBuildContext<'_>) -> wireframe::app::Result<HotlineApp>
         .try_fold(app, |app, id| app.route(*id, handler.clone()))
 }
 
+/// Convert framework build errors into server-facing failures.
 fn map_build_application_result(
     result: wireframe::app::Result<HotlineApp>,
 ) -> std::result::Result<HotlineApp, AppFactoryError> {
     result.map_err(|e| AppFactoryError::BuildApplication(anyhow!("wireframe error: {e}")))
 }
 
+/// Check app prerequisites before handing the app to the listener.
 fn validate_app_factory(
     pool: &DbPool,
     argon2: &Arc<Argon2<'static>>,
@@ -334,11 +359,13 @@ fn validate_app_factory(
     Ok(())
 }
 
+/// Supply the placeholder route used during app validation.
 fn routing_placeholder_handler() -> Handler<Envelope> {
     // Wireframe requires a handler per route; transaction middleware owns replies.
     Arc::new(|_: &Envelope| Box::pin(async {}))
 }
 
+/// Parse a configured listener address into a socket endpoint.
 fn parse_bind_addr(target: &str) -> Result<SocketAddr> {
     target
         .parse()
@@ -346,6 +373,7 @@ fn parse_bind_addr(target: &str) -> Result<SocketAddr> {
         .with_context(|| format!("invalid bind address '{target}'"))
 }
 
+/// Resolve a hostname to a usable listener address.
 fn resolve_hostname(target: &str) -> Result<SocketAddr> {
     let mut addrs = target
         .to_socket_addrs()

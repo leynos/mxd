@@ -42,9 +42,13 @@ fn map_eof_to_size_mismatch(err: TransactionError) -> TransactionError {
 /// fully buffered payloads or [`write_streaming`](Self::write_streaming) to
 /// stream from an [`AsyncRead`] source without buffering.
 pub struct TransactionWriter<W> {
+    /// Writer state for framing transactions with bounded writes.
     writer: W,
+    /// Destination receiving encoded frame bytes.
     timeout: Duration,
+    /// Deadline applied to each writer operation.
     max_frame: usize,
+    /// Maximum payload size accepted for one transaction.
     max_payload: usize,
 }
 
@@ -52,6 +56,7 @@ impl<W> TransactionWriter<W>
 where
     W: AsyncWrite + Unpin,
 {
+    /// Flush buffered frame bytes before the configured deadline.
     async fn flush_timeout(&mut self) -> Result<(), TransactionError> {
         timeout(self.timeout, self.writer.flush())
             .await

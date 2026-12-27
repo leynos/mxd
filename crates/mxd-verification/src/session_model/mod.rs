@@ -123,6 +123,7 @@ impl SessionModel {
         }
     }
 
+    /// Offer all account and grant combinations only to signed-out clients.
     fn push_login_actions(&self, state: &SystemState, actions: &mut Vec<Action>, client: usize) {
         let Some(session) = state.session(client) else {
             return;
@@ -142,6 +143,7 @@ impl SessionModel {
         }
     }
 
+    /// Only an authenticated session can end its login.
     fn push_logout_action(state: &SystemState, actions: &mut Vec<Action>, client: usize) {
         if state
             .session(client)
@@ -151,6 +153,7 @@ impl SessionModel {
         }
     }
 
+    /// Explore each request kind until the per-client queue reaches its bound.
     fn push_send_request_actions(
         &self,
         state: &SystemState,
@@ -172,6 +175,7 @@ impl SessionModel {
         );
     }
 
+    /// Allow any queue position to model out-of-order delivery.
     fn push_deliver_actions(state: &SystemState, actions: &mut Vec<Action>, client: usize) {
         let Some(queue) = state.queue(client) else {
             return;

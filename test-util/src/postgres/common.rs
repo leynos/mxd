@@ -113,6 +113,7 @@ pub enum PostgresTestDbError {
     EmbeddedInitFailed(String),
 }
 
+/// Create a bounded database identifier from the fixture prefix.
 pub(super) fn generate_db_name(prefix: &str) -> Result<DatabaseName, DatabaseNameError> {
     let name = format!("{prefix}{}", Uuid::now_v7().simple());
     DatabaseName::new(name)
@@ -152,12 +153,14 @@ fn template_name_for(
     DatabaseName::new(format!("template_{latest}_{count}")).map_err(|e| Box::new(e) as _)
 }
 
+/// Drop and recreate the named database for an isolated test.
 pub(crate) fn reset_postgres_db(url: &DatabaseUrl) -> Result<(), Box<dyn StdError + Send + Sync>> {
     let mut client = Client::connect(url.as_ref(), NoTls)?;
     client.batch_execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")?;
     Ok(())
 }
 
+/// Remove a fixture database and report cleanup failures.
 #[expect(
     clippy::print_stderr,
     reason = "test cleanup: user should see cleanup failures"
@@ -195,6 +198,7 @@ pub(super) fn drop_database(admin_url: &DatabaseUrl, db_name: &DatabaseName) {
     }
 }
 
+/// Redact credentials while retaining useful database URL context.
 fn redacted_database_url(url: &DatabaseUrl) -> String {
     let Ok(mut parsed_url) = Url::parse(url.as_ref()) else {
         return "<invalid database URL>".to_owned();

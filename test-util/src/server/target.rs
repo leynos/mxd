@@ -14,7 +14,9 @@ use super::{binary::resolve_server_binary, env::ManifestPath};
 /// The manifest to build from and, optionally, a prebuilt server binary.
 #[derive(Debug, Clone)]
 pub(super) struct ServerTarget {
+    /// Select the manifest used by the fallback Cargo invocation.
     manifest_path: ManifestPath,
+    /// Use the named executable when it is a regular file.
     binary: Option<PathBuf>,
 }
 
@@ -47,6 +49,7 @@ impl ServerTarget {
     }
 }
 
+/// Reject paths that do not name a regular executable file.
 fn is_binary_file(path: &Path) -> bool {
     let is_file = path.is_file();
     if !is_file {

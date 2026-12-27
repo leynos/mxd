@@ -34,7 +34,9 @@ use crate::{
 /// which code path dispatches it.
 #[derive(Clone)]
 pub struct WireframeRouter {
+    /// Shared XOR compatibility state supplied to transaction handlers.
     xor: Arc<XorCompatibility>,
+    /// Shared client-version state supplied to transaction handlers.
     client: Arc<ClientCompatibility>,
 }
 
@@ -109,6 +111,7 @@ impl WireframeRouter {
             )
     }
 
+    /// Decodes and prepares one framed transaction with peer context.
     fn prepare_command(
         frame: &[u8],
         peer: SocketAddr,

@@ -4,6 +4,9 @@
 //! grouped together for reuse by command processing.
 #![expect(clippy::big_endian_bytes, reason = "network protocol uses big-endian")]
 
+mod article_fields;
+
+use article_fields::article_to_params;
 use futures_util::future::BoxFuture;
 use tracing::error;
 
@@ -28,7 +31,6 @@ use crate::{
     field_id::FieldId,
     handler::Session,
     header_util::reply_header,
-    models::Article,
     privileges::Privileges,
     transaction::{FrameHeader, Transaction, encode_params},
 };
@@ -55,17 +57,24 @@ macro_rules! with_privilege_check {
 /// Parameters for retrieving a news article's data.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ArticleDataRequest {
+    /// Path of the category containing the requested article.
     pub(crate) path: String,
+    /// Identifier used to select the article within its category.
     pub(crate) article_id: i32,
 }
 
 /// Parameters for posting a new news article.
 #[derive(Debug, PartialEq, Eq)]
 pub struct PostArticleRequest {
+    /// Path of the category receiving the new article.
     pub(crate) path: String,
+    /// Title stored with the published article.
     pub(crate) title: String,
+    /// Protocol flags persisted for the article.
     pub(crate) flags: i32,
+    /// Encoding label used to interpret the article body.
     pub(crate) data_flavor: String,
+    /// Article text supplied by the client.
     pub(crate) data: String,
 }
 
@@ -84,8 +93,11 @@ impl PostArticleRequest {
     }
 }
 
+/// Failures that map database and lookup outcomes to protocol replies.
 enum NewsHandlerError {
+    /// The requested article identifier has no matching row.
     Path(PathLookupError),
+    /// The category path could not be resolved.
     ArticleNotFound,
 }
 
@@ -189,6 +201,7 @@ async fn handle_article_titles(pool: DbPool, header: FrameHeader, path: String) 
     .await
 }
 
+/// Fetch one news collection and encode it with the original request header.
 async fn handle_list<F>(pool: DbPool, header: FrameHeader, field: FieldId, fetch: F) -> Transaction
 where
     for<'c> F: FnOnce(&'c mut DbConnection) -> BoxFuture<'c, Result<Vec<String>, PathLookupError>>
@@ -245,66 +258,6 @@ async fn handle_post_article(
     .await
 }
 
-/// Push an optional i32 field as big-endian bytes if present.
-fn push_optional_i32(params: &mut Vec<(FieldId, Vec<u8>)>, field: FieldId, value: Option<i32>) {
-    if let Some(v) = value {
-        params.push((field, v.to_be_bytes().to_vec()));
-    }
-}
-
-/// Push an optional string field as bytes if present.
-fn push_optional_str(params: &mut Vec<(FieldId, Vec<u8>)>, field: FieldId, value: Option<&str>) {
-    if let Some(s) = value {
-        params.push((field, s.as_bytes().to_vec()));
-    }
-}
-
-fn article_to_params(article: &Article) -> Vec<(FieldId, Vec<u8>)> {
-    let mut params: Vec<(FieldId, Vec<u8>)> = Vec::new();
-    params.push((FieldId::NewsTitle, article.title.as_bytes().to_vec()));
-    push_optional_str(&mut params, FieldId::NewsPoster, article.poster.as_deref());
-    params.push((
-        FieldId::NewsDate,
-        article
-            .posted_at
-            .and_utc()
-            .timestamp_millis()
-            .to_be_bytes()
-            .to_vec(),
-    ));
-    push_optional_i32(&mut params, FieldId::NewsPrevId, article.prev_article_id);
-    push_optional_i32(&mut params, FieldId::NewsNextId, article.next_article_id);
-    push_optional_i32(
-        &mut params,
-        FieldId::NewsParentId,
-        article.parent_article_id,
-    );
-    push_optional_i32(
-        &mut params,
-        FieldId::NewsFirstChildId,
-        article.first_child_article_id,
-    );
-    params.push((
-        FieldId::NewsArticleFlags,
-        article.flags.to_be_bytes().to_vec(),
-    ));
-    params.push((
-        FieldId::NewsDataFlavor,
-        article
-            .data_flavor
-            .as_deref()
-            .unwrap_or("text/plain")
-            .as_bytes()
-            .to_vec(),
-    ));
-    push_optional_str(
-        &mut params,
-        FieldId::NewsArticleData,
-        article.data.as_deref(),
-    );
-    params
-}
-
 /// Helper to execute a news database operation and build a reply transaction.
 async fn run_news_tx<F>(pool: DbPool, header: FrameHeader, op: F) -> Transaction
 where
@@ -321,6 +274,7 @@ where
     handle_news_result(&header, result)
 }
 
+/// Map a completed database operation to a success or error reply.
 fn handle_news_result(
     header: &FrameHeader,
     result: Result<Vec<(FieldId, Vec<u8>)>, NewsHandlerError>,
@@ -331,11 +285,13 @@ fn handle_news_result(
     }
 }
 
+/// Report a pool failure without exposing database details to the client.
 fn pool_error_reply<E: std::fmt::Display>(header: &FrameHeader, err: E) -> Transaction {
     error!(%err, "failed to get database connection");
     internal_error_reply(header)
 }
 
+/// Encode parameters and derive the reply length from the resulting bytes.
 fn encode_reply(header: &FrameHeader, params: &[(FieldId, Vec<u8>)]) -> Transaction {
     match encode_params(params) {
         Ok(payload) => Transaction {
@@ -349,6 +305,7 @@ fn encode_reply(header: &FrameHeader, params: &[(FieldId, Vec<u8>)]) -> Transact
     }
 }
 
+/// Translate a typed news failure into its client-visible response.
 fn news_error_reply(header: &FrameHeader, err: NewsHandlerError) -> Transaction {
     match err {
         NewsHandlerError::ArticleNotFound => article_not_found_reply(header),
@@ -356,6 +313,7 @@ fn news_error_reply(header: &FrameHeader, err: NewsHandlerError) -> Transaction 
     }
 }
 
+/// Build the stable response used when an article is absent.
 fn article_not_found_reply(header: &FrameHeader) -> Transaction {
     Transaction {
         header: reply_header(header, NEWS_ERR_ARTICLE_NOT_FOUND, 0),
@@ -363,6 +321,7 @@ fn article_not_found_reply(header: &FrameHeader) -> Transaction {
     }
 }
 
+/// Translate path resolution failures without disclosing local paths.
 fn path_error_reply(header: &FrameHeader, err: PathLookupError) -> Transaction {
     match err {
         PathLookupError::InvalidPath => {
@@ -374,6 +333,7 @@ fn path_error_reply(header: &FrameHeader, err: PathLookupError) -> Transaction {
     }
 }
 
+/// Build the response for a path outside the supported news roots.
 fn unsupported_path_reply(header: &FrameHeader) -> Transaction {
     Transaction {
         header: reply_header(header, NEWS_ERR_PATH_UNSUPPORTED, 0),
@@ -381,6 +341,7 @@ fn unsupported_path_reply(header: &FrameHeader) -> Transaction {
     }
 }
 
+/// Log an internal failure and return a bounded protocol error.
 fn logged_internal_error<E: std::fmt::Display>(
     header: &FrameHeader,
     context: &str,
@@ -390,6 +351,7 @@ fn logged_internal_error<E: std::fmt::Display>(
     internal_error_reply(header)
 }
 
+/// Return a generic client error while retaining server-side diagnostics.
 fn internal_error_reply(header: &FrameHeader) -> Transaction {
     Transaction {
         header: reply_header(header, ERR_INTERNAL_SERVER, 0),

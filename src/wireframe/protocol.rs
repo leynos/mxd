@@ -73,9 +73,13 @@ use crate::{
 /// connection state is managed via [`ConnectionContext`] and app data, not
 /// within this struct.
 pub struct HotlineProtocol {
+    /// Pool used by command handlers for database operations.
     pool: DbPool,
+    /// Shared password verifier used by login handlers.
     argon2: Arc<Argon2<'static>>,
+    /// Connection-scoped outbound messaging and presence integration.
     outbound: Arc<WireframeOutboundConnection>,
+    /// Connection-scoped legacy text encoding state.
     compat: Arc<XorCompatibility>,
 }
 

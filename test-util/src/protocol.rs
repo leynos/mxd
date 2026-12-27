@@ -14,6 +14,7 @@ use mxd::{
     transaction_type::TransactionType,
 };
 
+/// Encode the protocol identifier and requested sub-version.
 #[expect(
     clippy::big_endian_bytes,
     reason = "TRTP protocol uses network byte order"
@@ -27,6 +28,7 @@ fn handshake_request(sub_version: u16) -> [u8; HANDSHAKE_LEN] {
     request
 }
 
+/// Reject mismatched identifiers and non-zero handshake replies.
 #[expect(
     clippy::big_endian_bytes,
     reason = "TRTP reply code uses network byte order"

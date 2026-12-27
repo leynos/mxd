@@ -16,7 +16,9 @@ use thiserror::Error;
 /// for validator runs.
 pub const VALIDATOR_SERVER_BINARY_ENV_VAR: &str = "MXD_VALIDATOR_SERVER_BINARY";
 
+/// Cargo-provided path to a prebuilt workspace server.
 const SERVER_BINARY_ENV: &str = "CARGO_BIN_EXE_mxd-wireframe-server";
+/// Executable name used beneath debug and release directories.
 const SERVER_BINARY_NAME: &str = "mxd-wireframe-server";
 
 /// Backend that the validator harness is running against.
@@ -91,6 +93,7 @@ pub fn resolve_wireframe_server_binary() -> Result<PathBuf, ServerBinaryError> {
     )
 }
 
+/// Resolve explicit overrides before backend-specific build paths.
 fn resolve_with_env(
     override_binary: Option<&OsStr>,
     existing_binary: Option<&OsStr>,
@@ -115,6 +118,7 @@ fn resolve_with_env(
         })
 }
 
+/// Require an explicit server path to name a regular file.
 fn explicit_binary(path: PathBuf, env_var: &'static str) -> Result<PathBuf, ServerBinaryError> {
     if path.is_file() {
         Ok(path)
@@ -123,12 +127,14 @@ fn explicit_binary(path: PathBuf, env_var: &'static str) -> Result<PathBuf, Serv
     }
 }
 
+/// Find the workspace root from this crate’s manifest location.
 fn default_workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .map_or_else(|| PathBuf::from(".."), Path::to_path_buf)
 }
 
+/// List debug and release candidates for the selected backend.
 fn candidate_binary_paths(workspace_root: &Path, backend: ValidatorBackend) -> Vec<PathBuf> {
     match backend {
         ValidatorBackend::Sqlite => vec![

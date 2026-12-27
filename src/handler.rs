@@ -24,6 +24,7 @@ use crate::{
     transaction::{Transaction, parse_transaction},
 };
 
+/// Allocate identifiers for connections accepted by the legacy listener.
 static NEXT_LEGACY_PRESENCE_CONNECTION_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Per-connection context used by `handle_request`.
@@ -90,6 +91,7 @@ impl fmt::Display for PrivilegeError {
 
 impl Error for PrivilegeError {}
 
+/// Render the privilege set for the client information response.
 fn format_privileges(privileges: Privileges) -> String {
     let names: Vec<String> = privileges
         .iter_names()
@@ -198,6 +200,7 @@ impl Session {
         })
     }
 
+    /// Check whether this session has the presence-administrator privilege.
     fn is_presence_admin(&self) -> bool {
         self.privileges.intersects(
             Privileges::CREATE_USER
@@ -241,6 +244,7 @@ impl Context {
     }
 }
 
+/// Allocate the next identity used by legacy presence tracking.
 fn next_legacy_presence_connection_id() -> OutboundConnectionId {
     let id = NEXT_LEGACY_PRESENCE_CONNECTION_ID.fetch_add(1, Ordering::Relaxed);
     OutboundConnectionId::new(id)

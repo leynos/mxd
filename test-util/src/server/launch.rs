@@ -10,6 +10,7 @@ use tracing::{debug, info, warn};
 use super::{DbUrl, ServerTarget, build_server_command, wait_for_server};
 use crate::AnyError;
 
+/// Limit retries when launching the server process.
 const MAX_SERVER_LAUNCH_ATTEMPTS: u8 = 3;
 
 /// Maps an unspecified bind address to the loopback address that reaches it.

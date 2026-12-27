@@ -18,13 +18,17 @@ use crate::{
     server_binary::{ServerBinaryError, resolve_wireframe_server_binary},
 };
 
+/// Default deadline for individual `hx` expect operations.
 const DEFAULT_EXPECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Deadline for authenticating `hx` with the test server.
 const CONNECT_EXPECT_TIMEOUT: Duration = Duration::from_secs(20);
+/// Manifest path used when locating the workspace server binary.
 const DEFAULT_MANIFEST_PATH: &str = "../Cargo.toml";
 
 /// Prepared validator harness with explicit `hx` and server binary targeting.
 #[derive(Debug, Clone)]
 pub struct ValidatorHarness {
+    /// Resolved executable passed to the validator process harness.
     server_binary: PathBuf,
 }
 
@@ -185,6 +189,7 @@ pub fn close_hx(session: &mut Session) {
 #[must_use]
 pub const fn connect_expect_timeout() -> Duration { CONNECT_EXPECT_TIMEOUT }
 
+/// Read pending PTY output without blocking on an empty buffer.
 fn pending_output(session: &mut Session) -> Option<String> {
     session
         .check(Regex("(?s).+"))
@@ -193,6 +198,7 @@ fn pending_output(session: &mut Session) -> Option<String> {
         .map(|captures| String::from_utf8_lossy(captures.as_bytes()).into_owned())
 }
 
+/// Include escaped pending output when an expect operation fails.
 fn format_expect_error(
     context: &str,
     error: &expectrl::Error,
@@ -207,6 +213,7 @@ fn format_expect_error(
     )
 }
 
+/// Treat an expected timeout as success when checking absent output.
 fn interpret_no_match_result(
     result: Result<(), expectrl::Error>,
     context: &str,
@@ -221,6 +228,7 @@ fn interpret_no_match_result(
     }
 }
 
+/// Apply the configured skip-or-fail policy to prerequisite errors.
 fn handle_prerequisite(
     policy: ValidatorRunPolicy,
     error: impl Into<PrerequisiteError>,
@@ -234,9 +242,12 @@ fn handle_prerequisite(
     }
 }
 
+/// Preserve the prerequisite category for user-facing failure details.
 #[derive(Debug)]
 enum PrerequisiteError {
+    /// The terminal client could not be resolved or started.
     Hx(HxClientError),
+    /// The wireframe server executable could not be resolved.
     ServerBinary(ServerBinaryError),
 }
 

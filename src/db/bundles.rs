@@ -22,6 +22,7 @@ use crate::{
     news_path::{BUNDLE_BODY_SQL, BUNDLE_STEP_SQL, build_path_cte_with_conn},
 };
 
+/// Resolve a bundle identifier from its hierarchical path.
 async fn bundle_id_from_path(
     conn: &mut DbConnection,
     path: &str,
@@ -88,6 +89,7 @@ pub async fn list_names_at_path(
     Ok(names)
 }
 
+/// Apply the optional parent constraint to a Diesel query.
 fn apply_parent_filter<Q, FSome, FNone>(
     query: Q,
     parent: Option<i32>,

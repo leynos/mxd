@@ -37,7 +37,9 @@ use crate::postgres::PostgresTestDb;
 /// The wireframe server (`mxd-wireframe-server`) is the default, as it provides
 /// the production-ready transport layer implementation.
 const SERVER_BINARY_NAME: &str = "mxd-wireframe-server";
+/// Use this address when the test runner has no bind override.
 const DEFAULT_BIND_HOST: &str = "127.0.0.1";
+/// Expose the bind override accepted by the server fixture.
 const TEST_BIND_HOST_ENV: &str = "MXD_TEST_BIND_HOST";
 
 #[cfg(not(any(feature = "sqlite", feature = "postgres")))]
@@ -47,6 +49,7 @@ compile_error!("Either feature 'sqlite' or 'postgres' must be enabled");
 // when `--all-features` is used (e.g., by `make lint`). The `#[cfg(...)]` guards
 // on `setup_sqlite` and the postgres launch path ensure correct behaviour at
 // runtime. This design allows the crate to pass workspace-wide clippy checks.
+/// Reject builds that enable incompatible database backends.
 #[expect(
     clippy::missing_const_for_fn,
     reason = "inline hint for call-site cfg guards; const not needed"
@@ -137,6 +140,7 @@ fn cargo_run_command(manifest_path: &ManifestPath, addr: SocketAddr, db_url: &Db
     cmd
 }
 
+/// Resolve an explicit bind host or use the loopback default.
 fn resolve_bind_host() -> Result<String, AnyError> {
     let value =
         std::env::var_os(TEST_BIND_HOST_ENV).unwrap_or_else(|| OsString::from(DEFAULT_BIND_HOST));
@@ -149,14 +153,19 @@ fn resolve_bind_host() -> Result<String, AnyError> {
 /// selected backend, waits for readiness, and tears it down automatically on
 /// drop.
 pub struct TestServer {
+    /// Own the child process until the fixture is dropped.
     child: Child,
+    /// Expose the selected listener port to integration tests.
     port: u16,
+    /// Retain the complete socket address used by the child.
     bind_addr: SocketAddr,
+    /// Keep the database URL available for client fixtures.
     db_url: DbUrl,
     /// Held so the test database outlives the server; dropping it drops the
     /// database.
     #[cfg(feature = "postgres")]
     _db: PostgresTestDb,
+    /// Keep the temporary SQLite directory alive for the server.
     temp_dir: Option<TempDir>,
 }
 
@@ -213,6 +222,7 @@ impl TestServer {
         Self::start_target(&target, setup)
     }
 
+    /// Start the server and retain its database for the fixture lifetime.
     fn start_target<F>(target: &ServerTarget, setup: F) -> Result<Self, AnyError>
     where
         F: FnOnce(&DbUrl) -> Result<(), AnyError>,
@@ -258,6 +268,7 @@ impl TestServer {
         }
     }
 
+    /// Launch the child and wait until its protocol handshake succeeds.
     fn launch_with<F>(
         target: &ServerTarget,
         bind_host: &str,

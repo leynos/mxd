@@ -25,15 +25,21 @@ use crate::transaction::{FrameHeader, HEADER_LEN, MAX_PAYLOAD_SIZE};
 /// headroom lets Wireframe size assembly against the full transaction envelope.
 pub(crate) const HOTLINE_LOGICAL_MESSAGE_BYTES: usize = HEADER_LEN + MAX_PAYLOAD_SIZE;
 
+/// Wire discriminator for the first physical fragment.
 const FIRST_FRAME_TAG: u8 = 0;
+/// Wire discriminator for subsequent physical fragments.
 const CONTINUATION_FRAME_TAG: u8 = 1;
+/// Bytes in the first-fragment prefix before payload data.
 const FIRST_FRAME_HEADER_LEN: usize = 1 + 8 + 4 + 4;
+/// Bytes in the continuation prefix before payload data.
 const CONTINUATION_FRAME_HEADER_LEN: usize = 1 + 8 + 4 + 1 + 4;
 
 /// Internal tag byte distinguishing first from continuation assembly payloads.
 #[derive(Clone, Copy)]
 enum AssemblyFrameTag {
+    /// Marks the fragment that starts a logical message.
     First,
+    /// Marks a later fragment belonging to that message.
     Continuation,
 }
 
@@ -331,7 +337,9 @@ impl From<IsLast> for bool {
 
 /// Cursor over an assembly payload slice that advances its position on each read.
 struct PayloadCursor<'a> {
+    /// Logical message bytes being decoded from fragment metadata.
     payload: &'a [u8],
+    /// Next unread offset within the assembled payload.
     pos: usize,
 }
 

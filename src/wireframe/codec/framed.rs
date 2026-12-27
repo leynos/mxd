@@ -72,6 +72,7 @@ impl HotlineCodec {
     #[must_use]
     pub fn new() -> Self { Self::default() }
 
+    /// Builds the completed transaction after every fragment has been admitted.
     fn finalize_transaction(
         header: FrameHeader,
         payload: Vec<u8>,
@@ -82,6 +83,7 @@ impl HotlineCodec {
             .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err.to_string()))
     }
 
+    /// Appends one continuation payload while enforcing the transaction byte limit.
     fn append_fragment(
         state: &mut ReassemblyState,
         header: &FrameHeader,
@@ -120,6 +122,7 @@ impl HotlineCodec {
         Ok(state.payload.len() == total_size)
     }
 
+    /// Reports a continuation frame that arrived without an active series.
     fn missing_reassembly_state() -> io::Error {
         io::Error::new(io::ErrorKind::InvalidData, "missing reassembly state")
     }

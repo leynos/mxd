@@ -19,14 +19,19 @@ use thiserror::Error;
 
 use crate::fixture_fs;
 
+/// Executable filename searched for by the embedded PostgreSQL harness.
 const WORKER_BINARY_NAME: &str = if cfg!(windows) {
     "pg_worker.exe"
 } else {
     "pg_worker"
 };
+/// Pin the expected checksum for each supported worker archive.
 const PINNED_CHECKSUMS: &str = include_str!("pgtestkit-release-checksums.txt");
+/// Name the explicit worker executable override.
 const ENV_WORKER: &str = "PG_EMBEDDED_WORKER";
+/// Read executable search directories from this path variable.
 const ENV_PATH: &str = "PATH";
+/// Require at least one execute bit on the worker file.
 const WORKER_ACCESS_MODE: u32 = 0o111;
 
 /// A failure to establish that the selected worker is the pinned release.
@@ -112,13 +117,16 @@ pub(super) enum WorkerVerificationError {
 /// The worker digest expected for each release target.
 #[derive(Debug, PartialEq, Eq)]
 struct ReleaseDigests {
+    /// Verify downloaded worker bytes against this release digest.
     worker_sha256: String,
 }
 
 /// The checksum manifest embedded from the repository source tree.
 #[derive(Debug, PartialEq, Eq)]
 struct PinnedRelease {
+    /// Select release metadata for this exact pgtestkit version.
     version: String,
+    /// Map supported targets to their pinned worker checksums.
     targets: BTreeMap<String, ReleaseDigests>,
 }
 

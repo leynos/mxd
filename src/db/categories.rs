@@ -17,6 +17,7 @@ use super::{
 };
 use crate::news_path::{CATEGORY_BODY_SQL, CATEGORY_STEP_SQL, build_path_cte_with_conn};
 
+/// Obtain the generated category ID directly from the insert with `RETURNING`.
 #[cfg(any(feature = "postgres", feature = "returning_clauses_for_sqlite_3_35"))]
 async fn create_category_inner(
     conn: &mut DbConnection,
@@ -30,6 +31,7 @@ async fn create_category_inner(
         .await
 }
 
+/// Insert a category with its required default metadata.
 #[cfg(all(feature = "sqlite", not(feature = "returning_clauses_for_sqlite_3_35")))]
 async fn create_category_inner(
     conn: &mut DbConnection,
@@ -55,6 +57,7 @@ pub async fn create_category(
     create_category_inner(conn, cat).await
 }
 
+/// Resolve a category identifier relative to its bundle path.
 pub(super) async fn category_id_from_path(
     conn: &mut DbConnection,
     path: &str,

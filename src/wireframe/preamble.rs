@@ -26,6 +26,7 @@ use crate::protocol::{
 /// branch on the sub-protocol or sub-version without reparsing the raw bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HotlinePreamble {
+    /// Negotiated handshake data carried into transaction framing.
     handshake: Handshake,
 }
 
@@ -59,6 +60,7 @@ impl<'de> BorrowDecode<'de, ()> for HotlinePreamble {
     }
 }
 
+/// Converts handshake failures into the decoder error category.
 fn decode_error_for_handshake(err: &HandshakeError) -> DecodeError {
     match err {
         HandshakeError::InvalidProtocol => DecodeError::OtherString(format!(

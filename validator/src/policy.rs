@@ -15,6 +15,7 @@ pub const VALIDATOR_FAIL_CLOSED_ENV_VAR: &str = "MXD_VALIDATOR_FAIL_CLOSED";
 /// Effective execution policy for validator prerequisite handling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ValidatorRunPolicy {
+    /// Choose whether missing prerequisites fail the validator run.
     fail_closed: bool,
 }
 
@@ -48,6 +49,7 @@ impl ValidatorRunPolicy {
         }
     }
 
+    /// Prefer the explicit setting before interpreting common CI values.
     fn load_with_env(env_source: &impl EnvSource) -> Result<Self, ValidatorRunPolicyError> {
         if let Some(value) = env_source.var(VALIDATOR_FAIL_CLOSED_ENV_VAR) {
             return Ok(Self {
@@ -84,16 +86,20 @@ pub enum ValidatorRunPolicyError {
     },
 }
 
+/// Read a named value at the process boundary or from a test map.
 trait EnvSource {
+    /// Return an optional string for one requested policy input.
     fn var(&self, key: &str) -> Option<String>;
 }
 
+/// Supply policy values from the current process environment.
 struct RealEnv;
 
 impl EnvSource for RealEnv {
     fn var(&self, key: &str) -> Option<String> { env::var(key).ok() }
 }
 
+/// Parse explicit fail-closed settings as boolean values.
 fn parse_bool_env(env_var: &'static str, value: &str) -> Result<bool, ValidatorRunPolicyError> {
     value
         .parse::<bool>()
@@ -103,6 +109,7 @@ fn parse_bool_env(env_var: &'static str, value: &str) -> Result<bool, ValidatorR
         })
 }
 
+/// Recognize common affirmative values used by CI providers.
 fn ci_env_enables_fail_closed(value: Option<&str>) -> bool {
     matches!(
         value.map(str::trim).map(str::to_ascii_lowercase).as_deref(),

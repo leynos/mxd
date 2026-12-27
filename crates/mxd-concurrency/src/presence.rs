@@ -58,7 +58,9 @@ pub struct Removed<E: PresenceEntry> {
 /// The table's state, guarded as one unit.
 #[derive(Debug)]
 struct State<E: PresenceEntry> {
+    /// Each connection holds its own identity, even for repeated account logins.
     entries: HashMap<E::Key, E>,
+    /// Round-robin search resumes after the last candidate tested.
     cursor: u16,
     /// The highest presence ID the table issues: `u16::MAX`, the largest a
     /// field-300 entry can carry, except in tests that exhaust a small space.
@@ -68,6 +70,7 @@ struct State<E: PresenceEntry> {
 /// Active presence entries, keyed by connection.
 #[derive(Debug)]
 pub struct PresenceTable<E: PresenceEntry> {
+    /// Hold allocation and insertion under one lock to prevent duplicate IDs.
     state: Mutex<State<E>>,
 }
 

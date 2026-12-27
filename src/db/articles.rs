@@ -85,6 +85,7 @@ pub async fn create_root_article(
     .await
 }
 
+/// Find the root article used to append a new article to its bundle.
 async fn get_last_root_article_id(
     conn: &mut DbConnection,
     cat_id: i32,
@@ -101,6 +102,7 @@ async fn get_last_root_article_id(
         .map_err(PathLookupError::Diesel)
 }
 
+/// Insert the article row before linking it into the bundle sequence.
 async fn insert_new_article(
     conn: &mut DbConnection,
     cat_id: i32,
@@ -146,6 +148,7 @@ async fn insert_new_article(
     }
 }
 
+/// Update the previous article so the new row becomes the next item.
 async fn link_prev_to_new(
     conn: &mut DbConnection,
     prev: i32,

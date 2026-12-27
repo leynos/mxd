@@ -16,7 +16,9 @@ use anyhow::Context;
 )))]
 use wait_timeout::ChildExt;
 
+/// Limit each captured output stream to one mebibyte.
 const OUTPUT_LIMIT: u64 = 1024 * 1024;
+/// Poll child output and status at short intervals.
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
 
 /// Machine-readable outcome for callers that apply their own fallback policy.
@@ -95,6 +97,7 @@ pub fn output_with_timeout(
     capture(command, timeout).with_context(|| format!("{check} subprocess failed"))
 }
 
+/// Capture both child streams until exit or the overall deadline.
 fn capture(command: &mut Command, timeout: Duration) -> anyhow::Result<Output> {
     let mut stdout = cap_std::fs::File::from_std(tempfile::tempfile()?);
     let mut stderr = cap_std::fs::File::from_std(tempfile::tempfile()?);
@@ -135,6 +138,7 @@ fn collect_output(
     })
 }
 
+/// Finish capture only after draining output and checking child status.
 fn finish_capture(
     child: &mut Child,
     (stdout, stderr): (&mut cap_std::fs::File, &mut cap_std::fs::File),
@@ -164,6 +168,7 @@ fn diagnostic(file: &mut cap_std::fs::File) -> String {
     }
 }
 
+/// Wait for output readiness while enforcing the child deadline.
 fn wait_for_output(
     child: &mut Child,
     (stdout, stderr): (&cap_std::fs::File, &cap_std::fs::File),
@@ -202,6 +207,7 @@ fn observe_exit(child: &mut Child, interval: Duration, _reaped: &mut bool) -> an
 }
 
 /// Keep the process identity reserved until both pipes have drained.
+/// Observe child exit without reaping it before pipe capture finishes.
 #[cfg(any(
     target_os = "android",
     target_os = "freebsd",
@@ -230,6 +236,7 @@ fn observe_exit(child: &mut Child, interval: Duration, reaped: &mut bool) -> any
     Ok(*reaped)
 }
 
+/// Read the bounded temporary capture file from its beginning.
 fn read_capture(file: &mut cap_std::fs::File) -> anyhow::Result<Vec<u8>> {
     file.seek(SeekFrom::Start(0))?;
     let mut bytes = Vec::new();
@@ -241,6 +248,7 @@ fn read_capture(file: &mut cap_std::fs::File) -> anyhow::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Stop the child and process group, preserving cleanup errors.
 fn terminate(child: &mut Child, reaped: bool) -> anyhow::Result<()> {
     // The fallback wait_timeout implementation reaps a completed child. Its
     // numeric identity can then be reused, so it must never be signalled.
