@@ -140,19 +140,38 @@ mod tests {
     #[case(2, [0u8, 2u8])]
     fn handshake_request_encodes_sub_version(#[case] sub_version: u16, #[case] expected: [u8; 2]) {
         let request = handshake_request(sub_version);
-        assert_eq!(&request[0..4], PROTOCOL_ID.as_slice());
-        assert_eq!(&request[4..8], [0u8, 0u8, 0u8, 0u8].as_slice());
+        assert_eq!(
+            &request[0..4],
+            PROTOCOL_ID.as_slice(),
+            "handshake request encodes sub version"
+        );
+        assert_eq!(
+            &request[4..8],
+            [0u8, 0u8, 0u8, 0u8].as_slice(),
+            "handshake request encodes sub version"
+        );
         let version_hi = (VERSION >> 8) as u8;
         let version_lo = (VERSION & 0x00ff) as u8;
-        assert_eq!(&request[8..10], [version_hi, version_lo].as_slice());
-        assert_eq!(&request[10..12], expected.as_slice());
+        assert_eq!(
+            &request[8..10],
+            [version_hi, version_lo].as_slice(),
+            "handshake request encodes sub version"
+        );
+        assert_eq!(
+            &request[10..12],
+            expected.as_slice(),
+            "handshake request encodes sub version"
+        );
     }
 
     #[rstest]
     fn validate_handshake_reply_accepts_success() {
         let mut reply = [0u8; REPLY_LEN];
         reply[0..4].copy_from_slice(PROTOCOL_ID.as_slice());
-        assert!(validate_handshake_reply(reply).is_ok());
+        assert!(
+            validate_handshake_reply(reply).is_ok(),
+            "validate handshake reply accepts success"
+        );
     }
 
     #[rstest]
@@ -160,8 +179,16 @@ mod tests {
         let mut reply = [0u8; REPLY_LEN];
         reply[0..4].copy_from_slice(b"NOPE");
         let err = validate_handshake_reply(reply).expect_err("expected protocol mismatch");
-        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
-        assert_eq!(err.to_string(), "protocol mismatch in handshake reply");
+        assert_eq!(
+            err.kind(),
+            io::ErrorKind::InvalidData,
+            "validate handshake reply rejects protocol mismatch: err.kind()"
+        );
+        assert_eq!(
+            err.to_string(),
+            "protocol mismatch in handshake reply",
+            "validate handshake reply rejects protocol mismatch: err.to_string()"
+        );
     }
 
     #[rstest]
@@ -170,7 +197,15 @@ mod tests {
         reply[0..4].copy_from_slice(PROTOCOL_ID.as_slice());
         reply[4..8].copy_from_slice([0u8, 0u8, 0u8, 3u8].as_slice());
         let err = validate_handshake_reply(reply).expect_err("expected non-zero handshake code");
-        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
-        assert_eq!(err.to_string(), "handshake returned error code 3");
+        assert_eq!(
+            err.kind(),
+            io::ErrorKind::PermissionDenied,
+            "validate handshake reply rejects non zero error code: err.kind()"
+        );
+        assert_eq!(
+            err.to_string(),
+            "handshake returned error code 3",
+            "validate handshake reply rejects non zero error code: err.to_string()"
+        );
     }
 }

@@ -193,7 +193,7 @@ mod tests {
         let input = b"hello".to_vec();
         let encoded = xor_bytes(&input);
         let decoded = xor_bytes(&encoded);
-        assert_eq!(decoded, input);
+        assert_eq!(decoded, input, "xor bytes round trip: decoded");
     }
 
     #[rstest]
@@ -209,11 +209,28 @@ mod tests {
         let decoded = compat.decode_payload(&payload).expect("decode payload");
         let params = decode_param_map(&decoded);
 
-        assert!(compat.is_enabled());
-        assert_eq!(params[0].0, FieldId::Login);
-        assert_eq!(params[0].1, b"alice");
-        assert_eq!(params[1].0, FieldId::Password);
-        assert_eq!(params[1].1, b"secret");
+        assert!(
+            compat.is_enabled(),
+            "decode payload enables xor on invalid utf8: expected compat.is_enabled()"
+        );
+        assert_eq!(
+            params[0].0,
+            FieldId::Login,
+            "decode payload enables xor on invalid utf8"
+        );
+        assert_eq!(
+            params[0].1, b"alice",
+            "decode payload enables xor on invalid utf8"
+        );
+        assert_eq!(
+            params[1].0,
+            FieldId::Password,
+            "decode payload enables xor on invalid utf8"
+        );
+        assert_eq!(
+            params[1].1, b"secret",
+            "decode payload enables xor on invalid utf8"
+        );
     }
 
     #[rstest]
@@ -223,8 +240,14 @@ mod tests {
 
         let decoded = compat.decode_payload(&payload).expect("decode payload");
 
-        assert!(!compat.is_enabled());
-        assert_eq!(decoded, payload);
+        assert!(
+            !compat.is_enabled(),
+            "decode payload keeps plaintext when valid: expected !compat.is_enabled()"
+        );
+        assert_eq!(
+            decoded, payload,
+            "decode payload keeps plaintext when valid: decoded"
+        );
     }
 
     #[rstest]
@@ -238,8 +261,14 @@ mod tests {
 
         let decoded = compat.decode_payload(&payload).expect("decode payload");
 
-        assert!(!compat.is_enabled());
-        assert_eq!(decoded, payload);
+        assert!(
+            !compat.is_enabled(),
+            "decode payload does not enable xor for non text fields: expected !compat.is_enabled()"
+        );
+        assert_eq!(
+            decoded, payload,
+            "decode payload does not enable xor for non text fields: decoded"
+        );
     }
 
     #[rstest]
@@ -253,10 +282,26 @@ mod tests {
         let encoded = compat.encode_payload(&payload).expect("encode payload");
         let params = decode_param_map(&encoded);
 
-        assert_eq!(params[0].0, FieldId::Data);
-        assert_eq!(xor_bytes(&params[0].1), b"message");
-        assert_eq!(params[1].0, FieldId::NewsArticleId);
-        assert_eq!(params[1].1, 42i32.to_be_bytes());
+        assert_eq!(
+            params[0].0,
+            FieldId::Data,
+            "encode payload xors text fields when enabled"
+        );
+        assert_eq!(
+            xor_bytes(&params[0].1),
+            b"message",
+            "encode payload xors text fields when enabled"
+        );
+        assert_eq!(
+            params[1].0,
+            FieldId::NewsArticleId,
+            "encode payload xors text fields when enabled"
+        );
+        assert_eq!(
+            params[1].1,
+            42i32.to_be_bytes(),
+            "encode payload xors text fields when enabled"
+        );
     }
 
     #[rstest]
@@ -266,7 +311,10 @@ mod tests {
 
         let encoded = compat.encode_payload(&payload).expect("encode payload");
 
-        assert_eq!(encoded, payload);
+        assert_eq!(
+            encoded, payload,
+            "encode payload noop when disabled: encoded"
+        );
     }
 
     #[rstest]
@@ -284,7 +332,10 @@ mod tests {
         let encoded = compat.encode_payload(&payload).expect("encode payload");
         let decoded = compat.decode_payload(&encoded).expect("decode payload");
 
-        assert_eq!(decoded, payload);
+        assert_eq!(
+            decoded, payload,
+            "encode then decode round trip when enabled: decoded"
+        );
     }
 
     #[rstest]

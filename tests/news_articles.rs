@@ -112,7 +112,7 @@ fn verify_article_titles(db_url: &str, expected: &[&str]) -> Result<(), AnyError
             .select(a::title)
             .load::<String>(&mut conn)
             .await?;
-        assert_eq!(titles, expected);
+        assert_eq!(titles, expected, "verify article titles: titles");
         Ok::<(), AnyError>(())
     })?;
     Ok(())
@@ -154,7 +154,10 @@ fn list_news_articles_invalid_path() -> Result<(), AnyError> {
     )?;
 
     let (hdr, _) = receive_transaction(&mut stream)?;
-    assert_eq!(hdr.error, NEWS_ERR_PATH_UNSUPPORTED);
+    assert_eq!(
+        hdr.error, NEWS_ERR_PATH_UNSUPPORTED,
+        "list news articles invalid path: hdr.error"
+    );
     Ok(())
 }
 
@@ -182,7 +185,11 @@ fn list_news_articles_valid_path() -> Result<(), AnyError> {
             }
         })
         .collect();
-    assert_eq!(names, vec!["First", "Second"]);
+    assert_eq!(
+        names,
+        vec!["First", "Second"],
+        "list news articles valid path: names"
+    );
     Ok(())
 }
 
@@ -276,7 +283,7 @@ fn post_news_article_root() -> Result<(), AnyError> {
     send_transaction(&mut stream, &tx)?;
 
     let hdr = read_response_header(&mut stream)?;
-    assert_eq!(hdr.error, 0);
+    assert_eq!(hdr.error, 0, "post news article root: hdr.error");
     let reply_payload = read_response_payload(&mut stream, hdr.data_size)?;
     let reply_params = decode_params(&reply_payload)?;
     let mut id_found = false;
@@ -285,11 +292,15 @@ fn post_news_article_root() -> Result<(), AnyError> {
             let arr: [u8; 4] = data
                 .try_into()
                 .expect("news-article id field contains exactly 4 bytes");
-            assert_eq!(i32::from_be_bytes(arr), 1);
+            assert_eq!(
+                i32::from_be_bytes(arr),
+                1,
+                "post news article root: i32::from_be_bytes(arr)"
+            );
             id_found = true;
         }
     }
-    assert!(id_found);
+    assert!(id_found, "post news article root: expected id_found");
 
     verify_article_titles(server.db_url().as_str(), &["Hello"])?;
     Ok(())

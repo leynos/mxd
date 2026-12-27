@@ -30,7 +30,11 @@ use tokio::{
 #[case("postgresql://localhost", true)]
 #[case("sqlite://localhost", false)]
 fn postgres_url_detection(#[case] url: &str, #[case] expected: bool) {
-    assert_eq!(is_postgres_url(url), expected);
+    assert_eq!(
+        is_postgres_url(url),
+        expected,
+        "postgres url detection: is_postgres_url(url)"
+    );
 }
 
 #[fixture]
@@ -86,7 +90,11 @@ async fn handle_accept_result_shares_argon2_between_clients(
         &mut join_set,
     );
 
-    assert_eq!(Arc::strong_count(&argon2), strong_before + 1);
+    assert_eq!(
+        Arc::strong_count(&argon2),
+        strong_before + 1,
+        "handle accept result shares argon2 between clients: Arc::strong_count(&argon2)"
+    );
 
     client.write_all(&handshake_frame()).await?;
     let mut reply = [0u8; protocol::REPLY_LEN];
@@ -101,7 +109,11 @@ async fn handle_accept_result_shares_argon2_between_clients(
         result.expect("client handler task");
     }
 
-    assert_eq!(Arc::strong_count(&argon2), strong_before);
+    assert_eq!(
+        Arc::strong_count(&argon2),
+        strong_before,
+        "handle accept result shares argon2 between clients: Arc::strong_count(&argon2)"
+    );
 
     Ok(())
 }

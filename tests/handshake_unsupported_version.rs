@@ -30,7 +30,7 @@ fn handshake_unsupported_version() -> Result<(), AnyError> {
 
     let mut reply = [0u8; 8];
     stream.read_exact(&mut reply)?;
-    assert_eq!(&reply[0..4], b"TRTP");
+    assert_eq!(&reply[0..4], b"TRTP", "handshake unsupported version");
     assert_eq!(
         u32::from_be_bytes(
             reply[4..8]
@@ -38,6 +38,7 @@ fn handshake_unsupported_version() -> Result<(), AnyError> {
                 .expect("slice is 4 bytes due to reply buffer length"),
         ),
         2,
+        "handshake unsupported version"
     );
 
     let mut reader = BufReader::new(stream);

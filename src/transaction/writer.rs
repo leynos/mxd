@@ -246,9 +246,15 @@ mod tests {
             .expect("write streaming");
 
         let (seen, ty, id, expected_header) = reader_task.await.expect("reader task");
-        assert_eq!(seen, payload);
-        assert_eq!(ty, expected_header.ty);
-        assert_eq!(id, expected_header.id);
+        assert_eq!(seen, payload, "write streaming fragments payload: seen");
+        assert_eq!(
+            ty, expected_header.ty,
+            "write streaming fragments payload: ty"
+        );
+        assert_eq!(
+            id, expected_header.id,
+            "write streaming fragments payload: id"
+        );
     }
 
     /// Verifies that `write_streaming` returns `SizeMismatch` when the source

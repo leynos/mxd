@@ -32,7 +32,7 @@ fn one_underscore(__number: &Number) {}
 
 #[then("migration preserves an explicit underscore key")]
 fn explicit_fixture(#[from(_number)] selected: &Number) {
-    assert_eq!(*selected, Number(1));
+    assert_eq!(*selected, Number(1), "explicit fixture");
 }
 
 #[rstest]
@@ -46,7 +46,10 @@ fn aliased_step_error_propagates(number: Number) {
     else {
         panic!("an aliased Err must fail the step rather than become a payload");
     };
-    assert_eq!(message, "negative replacement rejected");
+    assert_eq!(
+        message, "negative replacement rejected",
+        "aliased step error propagates: message"
+    );
 }
 
 #[rstest]
@@ -60,11 +63,18 @@ fn aliased_success_overrides_the_matching_fixture(number: Number) {
     let StepExecution::Continue { value: Some(value) } = outcome else {
         panic!("the aliased Ok must supply its inner value");
     };
-    assert!(context.insert_value(value).is_inserted());
+    assert!(
+        context.insert_value(value).is_inserted(),
+        "aliased success overrides the matching fixture"
+    );
     let actual = context
         .borrow_ref::<Number>("number")
         .expect("number fixture remains available");
-    assert_eq!(*actual.value(), Number(7));
+    assert_eq!(
+        *actual.value(),
+        Number(7),
+        "aliased success overrides the matching fixture"
+    );
     assert_eq!(number, Number(1), "the original fixture is unchanged");
 }
 
@@ -77,7 +87,10 @@ fn fixture_keys_remain_deliberate(number: Number, #[case] text: &str, #[case] ke
     context.insert(key, &number);
     let step = find_step(StepKeyword::Then, StepText::from(text)).expect("fixture step registered");
     let outcome = step(&mut context, text, None, None).expect("fixture key resolves");
-    assert!(matches!(outcome, StepExecution::Continue { value: None }));
+    assert!(
+        matches!(outcome, StepExecution::Continue { value: None }),
+        "fixture keys remain deliberate"
+    );
 }
 
 #[when("migration work suspends before returning a replacement")]
@@ -91,7 +104,7 @@ async fn yielding_replacement() -> ConsumerResult<Number> {
 
 #[then("migration observes replacement {expected:i32}")]
 fn replacement_visible(number: &Number, expected: i32) {
-    assert_eq!(number.0, expected);
+    assert_eq!(number.0, expected, "replacement visible: number.0");
 }
 
 #[rstest_bdd_macros::scenario(path = "tests/features/rstest_bdd_migration.feature")]

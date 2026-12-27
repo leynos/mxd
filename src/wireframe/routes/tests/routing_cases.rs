@@ -39,9 +39,12 @@ fn process_transaction_bytes_login_success() -> Result<(), AnyError> {
         &[(FieldId::Login, b"alice"), (FieldId::Password, b"secret")],
     ))?;
 
-    assert_eq!(reply.header.error, 0);
-    assert_eq!(reply.header.id, 1);
-    assert!(ctx.session.user_id.is_some());
+    assert_eq!(reply.header.error, 0, "login: reply.header.error");
+    assert_eq!(reply.header.id, 1, "login: reply.header.id");
+    assert!(
+        ctx.session.user_id.is_some(),
+        "login: expected ctx.session.user_id.is_some()"
+    );
     Ok(())
 }
 
@@ -66,10 +69,21 @@ fn process_transaction_bytes_login_hotline_19_includes_banner_fields() -> Result
         ],
     ))?;
 
-    assert_eq!(reply.header.error, 0);
+    assert_eq!(
+        reply.header.error, 0,
+        "Hotline 1.9 banner: reply.header.error"
+    );
     let params = decode_reply_params(&reply)?;
-    assert_eq!(find_i32(&params, FieldId::BannerId)?, 0);
-    assert_eq!(find_string(&params, FieldId::ServerName)?, "mxd");
+    assert_eq!(
+        find_i32(&params, FieldId::BannerId)?,
+        0,
+        "Hotline 1.9 banner"
+    );
+    assert_eq!(
+        find_string(&params, FieldId::ServerName)?,
+        "mxd",
+        "Hotline 1.9 banner"
+    );
     Ok(())
 }
 
@@ -93,8 +107,14 @@ fn process_transaction_bytes_login_success_with_xor_password() -> Result<(), Any
         ],
     ))?;
 
-    assert_eq!(reply.header.error, 0);
-    assert!(ctx.xor().is_enabled());
+    assert_eq!(
+        reply.header.error, 0,
+        "login success with XOR password: reply.header.error"
+    );
+    assert!(
+        ctx.xor().is_enabled(),
+        "login success with XOR password: expected ctx.xor().is_enabled()"
+    );
     Ok(())
 }
 
@@ -114,8 +134,15 @@ fn process_transaction_bytes_enables_xor_from_message_field() -> Result<(), AnyE
         &[(FieldId::Data, encoded_message.as_slice())],
     ))?;
 
-    assert_eq!(reply.header.error, crate::commands::ERR_INTERNAL_SERVER);
-    assert!(ctx.xor().is_enabled());
+    assert_eq!(
+        reply.header.error,
+        crate::commands::ERR_INTERNAL_SERVER,
+        "enables XOR from message field: reply.header.error"
+    );
+    assert!(
+        ctx.xor().is_enabled(),
+        "enables XOR from message field: expected ctx.xor().is_enabled()"
+    );
     Ok(())
 }
 
@@ -133,15 +160,15 @@ fn process_transaction_bytes_file_list_success() -> Result<(), AnyError> {
         1,
         &[(FieldId::Login, b"alice"), (FieldId::Password, b"secret")],
     ))?;
-    assert_eq!(login.header.error, 0);
+    assert_eq!(login.header.error, 0, "file list: login.header.error");
 
     let reply = rt.block_on(ctx.send(TransactionType::GetFileNameList, 2, &[]))?;
-    assert_eq!(reply.header.error, 0);
-    assert_eq!(reply.header.id, 2);
+    assert_eq!(reply.header.error, 0, "file list: reply.header.error");
+    assert_eq!(reply.header.id, 2, "file list: reply.header.id");
 
     let params = decode_reply_params(&reply)?;
     let names = collect_strings(&params, FieldId::FileName)?;
-    assert_eq!(names, vec!["fileA.txt", "fileC.txt"]);
+    assert_eq!(names, vec!["fileA.txt", "fileC.txt"], "file list: names");
     Ok(())
 }
 
@@ -168,7 +195,8 @@ fn process_transaction_bytes_client_info_text_requires_privilege() -> Result<(),
 
     assert_eq!(
         reply.header.error,
-        crate::commands::ERR_INSUFFICIENT_PRIVILEGES
+        crate::commands::ERR_INSUFFICIENT_PRIVILEGES,
+        "client info text requires privilege: reply.header.error"
     );
     Ok(())
 }
@@ -184,14 +212,17 @@ fn process_transaction_bytes_news_category_list_success() -> Result<(), AnyError
     ctx.authenticate(1);
 
     let reply = rt.block_on(ctx.send(TransactionType::NewsCategoryNameList, 3, &[]))?;
-    assert_eq!(reply.header.error, 0);
-    assert_eq!(reply.header.id, 3);
+    assert_eq!(
+        reply.header.error, 0,
+        "news category list: reply.header.error"
+    );
+    assert_eq!(reply.header.id, 3, "news category list: reply.header.id");
 
     let params = decode_reply_params(&reply)?;
     let mut names = collect_strings(&params, FieldId::NewsCategory)?;
     names.sort_unstable();
     let expected = vec!["Bundle", "General", "Updates"];
-    assert_eq!(names, expected);
+    assert_eq!(names, expected, "news category list: names");
     Ok(())
 }
 
@@ -210,12 +241,15 @@ fn process_transaction_bytes_news_article_list_success() -> Result<(), AnyError>
         4,
         &[(FieldId::NewsPath, b"General")],
     ))?;
-    assert_eq!(reply.header.error, 0);
-    assert_eq!(reply.header.id, 4);
+    assert_eq!(
+        reply.header.error, 0,
+        "news article list: reply.header.error"
+    );
+    assert_eq!(reply.header.id, 4, "news article list: reply.header.id");
 
     let params = decode_reply_params(&reply)?;
     let names = collect_strings(&params, FieldId::NewsArticle)?;
-    assert_eq!(names, vec!["First", "Second"]);
+    assert_eq!(names, vec!["First", "Second"], "news article list: names");
     Ok(())
 }
 
@@ -239,12 +273,23 @@ fn process_transaction_bytes_news_article_data_success() -> Result<(), AnyError>
             (FieldId::NewsArticleId, article_id.as_ref()),
         ],
     ))?;
-    assert_eq!(reply.header.error, 0);
-    assert_eq!(reply.header.id, 5);
+    assert_eq!(
+        reply.header.error, 0,
+        "news article data: reply.header.error"
+    );
+    assert_eq!(reply.header.id, 5, "news article data: reply.header.id");
 
     let params = decode_reply_params(&reply)?;
-    assert_eq!(find_string(&params, FieldId::NewsTitle)?, "First");
-    assert_eq!(find_string(&params, FieldId::NewsArticleData)?, "a");
+    assert_eq!(
+        find_string(&params, FieldId::NewsTitle)?,
+        "First",
+        "news article data success"
+    );
+    assert_eq!(
+        find_string(&params, FieldId::NewsArticleData)?,
+        "a",
+        "news article data success"
+    );
     Ok(())
 }
 
@@ -272,11 +317,17 @@ fn process_transaction_bytes_post_news_article_success() -> Result<(), AnyError>
             (FieldId::NewsArticleData, b"hello"),
         ],
     ))?;
-    assert_eq!(reply.header.error, 0);
-    assert_eq!(reply.header.id, 6);
+    assert_eq!(
+        reply.header.error, 0,
+        "post news article: reply.header.error"
+    );
+    assert_eq!(reply.header.id, 6, "post news article: reply.header.id");
 
     let params = decode_reply_params(&reply)?;
-    assert!(find_i32(&params, FieldId::NewsArticleId)? > 0);
+    assert!(
+        find_i32(&params, FieldId::NewsArticleId)? > 0,
+        "post news article success"
+    );
 
     let list_reply = rt.block_on(ctx.send(
         TransactionType::NewsArticleNameList,
@@ -285,7 +336,7 @@ fn process_transaction_bytes_post_news_article_success() -> Result<(), AnyError>
     ))?;
     let list_params = decode_reply_params(&list_reply)?;
     let names = collect_strings(&list_params, FieldId::NewsArticle)?;
-    assert!(names.contains(&"Third"));
+    assert!(names.contains(&"Third"), "post news article success");
     Ok(())
 }
 
@@ -304,7 +355,7 @@ fn process_transaction_bytes_post_news_article_success_with_xor_data() -> Result
     let encoded_path = xor_bytes(b"General");
     let encoded_title = xor_bytes(b"XorTitle");
     let encoded_flavour = xor_bytes(b"text/plain");
-    let encoded_data = xor_bytes(b"xor body");
+    let encoded_data = xor_bytes(b"XOR body");
 
     let reply = rt.block_on(ctx.send(
         TransactionType::PostNewsArticle,
@@ -317,7 +368,13 @@ fn process_transaction_bytes_post_news_article_success_with_xor_data() -> Result
             (FieldId::NewsArticleData, encoded_data.as_slice()),
         ],
     ))?;
-    assert_eq!(reply.header.error, 0);
-    assert!(ctx.xor().is_enabled());
+    assert_eq!(
+        reply.header.error, 0,
+        "post news article success with XOR data: reply.header.error"
+    );
+    assert!(
+        ctx.xor().is_enabled(),
+        "post news article success with XOR data: expected ctx.xor().is_enabled()"
+    );
     Ok(())
 }

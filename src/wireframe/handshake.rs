@@ -201,14 +201,15 @@ mod tests {
         stream.write_all(&bytes).await.expect("write handshake");
 
         let reply = recv_reply(&mut stream).await.expect("handshake reply");
-        assert_eq!(&reply[0..4], PROTOCOL_ID);
+        assert_eq!(&reply[0..4], PROTOCOL_ID, "replies success");
         assert_eq!(
             u32::from_be_bytes(
                 reply[4..8]
                     .try_into()
                     .expect("convert reply slice to array (ok)")
             ),
-            HANDSHAKE_OK
+            HANDSHAKE_OK,
+            "replies success"
         );
         let _ = shutdown.send(());
     }
@@ -235,7 +236,8 @@ mod tests {
                     .try_into()
                     .expect("convert reply slice to array (error path)")
             ),
-            expected
+            expected,
+            "replies handshake errors"
         );
         let _ = shutdown.send(());
     }
@@ -256,7 +258,8 @@ mod tests {
                     .try_into()
                     .expect("convert reply slice to array (timeout)")
             ),
-            HANDSHAKE_ERR_TIMEOUT
+            HANDSHAKE_ERR_TIMEOUT,
+            "replies timeout for idle socket"
         );
         let _ = shutdown.send(());
     }

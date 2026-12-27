@@ -195,7 +195,10 @@ fn given_unauthenticated(world: &PrivilegeWorld) {
     }
     // Session starts unauthenticated by default
     let session = world.session.borrow();
-    assert!(session.user_id.is_none());
+    assert!(
+        session.user_id.is_none(),
+        "given unauthenticated: expected session.user_id.is_none()"
+    );
 }
 
 #[given("the session is authenticated but unprivileged")]

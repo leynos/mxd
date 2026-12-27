@@ -144,12 +144,31 @@ fn fragmented_request_within_explicit_budget_still_routes() -> Result<(), AnyErr
     }
 
     let reply = read_reply_header(&mut stream)?;
-    assert_eq!(reply.is_reply, 1);
-    assert_eq!(reply.ty, u16::from(UNKNOWN_TRANSACTION_TYPE));
-    assert_eq!(reply.id, LARGE_REQUEST_ID);
-    assert_eq!(reply.error, ERR_INTERNAL_SERVER);
-    assert_eq!(reply.total_size, 0);
-    assert_eq!(reply.data_size, 0);
+    assert_eq!(
+        reply.is_reply, 1,
+        "fragmented request within explicit budget still routes: reply.is_reply"
+    );
+    assert_eq!(
+        reply.ty,
+        u16::from(UNKNOWN_TRANSACTION_TYPE),
+        "fragmented request within explicit budget still routes: reply.ty"
+    );
+    assert_eq!(
+        reply.id, LARGE_REQUEST_ID,
+        "fragmented request within explicit budget still routes: reply.id"
+    );
+    assert_eq!(
+        reply.error, ERR_INTERNAL_SERVER,
+        "fragmented request within explicit budget still routes: reply.error"
+    );
+    assert_eq!(
+        reply.total_size, 0,
+        "fragmented request within explicit budget still routes: reply.total_size"
+    );
+    assert_eq!(
+        reply.data_size, 0,
+        "fragmented request within explicit budget still routes: reply.data_size"
+    );
     Ok(())
 }
 

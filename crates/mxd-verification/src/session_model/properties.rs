@@ -228,10 +228,16 @@ mod tests {
         let state = SystemState::new(2);
         let prop = authentication_precedes_privileged_effect();
         // Property::always returns a closure; we test the condition directly.
-        assert!(auth_precedes_privileged_effects(&state));
+        assert!(
+            auth_precedes_privileged_effects(&state),
+            "auth precedes priv effect passes empty state"
+        );
 
         // Check that the property name is correct
-        assert!(prop.name.contains("authentication"));
+        assert!(
+            prop.name.contains("authentication"),
+            "auth precedes priv effect passes empty state"
+        );
     }
 
     #[test]
@@ -250,7 +256,10 @@ mod tests {
             session_privileges: 4,
         });
 
-        assert!(auth_precedes_privileged_effects(&state));
+        assert!(
+            auth_precedes_privileged_effects(&state),
+            "auth precedes priv effect passes with auth then priv"
+        );
     }
 
     #[test]
@@ -270,7 +279,10 @@ mod tests {
             user_id: 42,
         });
 
-        assert!(!auth_precedes_privileged_effects(&state));
+        assert!(
+            !auth_precedes_privileged_effects(&state),
+            "auth precedes priv effect fails with priv before auth"
+        );
     }
 
     #[test]
@@ -287,7 +299,10 @@ mod tests {
             .effects
             .iter()
             .any(|e| matches!(e, Effect::RejectedUnauthenticated { .. }));
-        assert!(has_rejection);
+        assert!(
+            has_rejection,
+            "can reject unauthenticated property: expected has_rejection"
+        );
     }
 
     #[test]
@@ -314,6 +329,9 @@ mod tests {
             _ => true,
         });
 
-        assert!(!has_required_privilege);
+        assert!(
+            !has_required_privilege,
+            "missing privilege: expected !has_required_privilege"
+        );
     }
 }

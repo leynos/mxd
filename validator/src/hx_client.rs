@@ -197,7 +197,11 @@ mod tests {
     #[case("hx version 0.1.48.1", false)]
     #[case("load: p: No such file or directory", false)]
     fn helix_output_detection(#[case] output: &str, #[case] expected: bool) {
-        assert_eq!(output_looks_like_helix(output), expected);
+        assert_eq!(
+            output_looks_like_helix(output),
+            expected,
+            "helix output detection: output_looks_like_helix(output)"
+        );
     }
 
     #[test]
@@ -208,13 +212,16 @@ mod tests {
         let error = resolve_hx_binary_with_env(Some(missing.as_os_str()), None)
             .expect_err("missing explicit hx binary must fail");
 
-        assert!(matches!(
-            error,
-            HxClientError::MissingExplicitBinary {
-                env_var: VALIDATOR_HX_BINARY_ENV_VAR,
-                path,
-            } if path == missing
-        ));
+        assert!(
+            matches!(
+                error,
+                HxClientError::MissingExplicitBinary {
+                    env_var: VALIDATOR_HX_BINARY_ENV_VAR,
+                    path,
+                } if path == missing
+            ),
+            "explicit override must exist"
+        );
     }
 
     #[test]
@@ -228,8 +235,14 @@ mod tests {
             resolve_hx_binary_with_env(Some(explicit.as_os_str()), Some(discovered.clone()))
                 .expect("resolve explicit hx binary");
 
-        assert_ne!(explicit, discovered);
-        assert_eq!(resolved, explicit);
+        assert_ne!(
+            explicit, discovered,
+            "explicit override wins when present: explicit"
+        );
+        assert_eq!(
+            resolved, explicit,
+            "explicit override wins when present: resolved"
+        );
     }
 
     #[test]
@@ -242,7 +255,10 @@ mod tests {
         let resolved = resolve_hx_binary_with_env(None, Some(hx_script.clone()))
             .expect("timeout probe should still accept non-Helix hx");
 
-        assert_eq!(resolved, hx_script);
+        assert_eq!(
+            resolved, hx_script,
+            "timeout probe is treated as non helix: resolved"
+        );
     }
 
     #[rstest]

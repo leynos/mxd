@@ -141,7 +141,11 @@ fn then_streaming_succeeds(world: &StreamingWorld) {
 #[then("I receive {count} fragments")]
 fn then_fragment_count(world: &StreamingWorld, count: usize) {
     world.with_fragments(|fragments| {
-        assert_eq!(fragments.len(), count);
+        assert_eq!(
+            fragments.len(),
+            count,
+            "then fragment count: fragments.len()"
+        );
     });
 }
 
@@ -149,7 +153,7 @@ fn then_fragment_count(world: &StreamingWorld, count: usize) {
 fn then_total_size(world: &StreamingWorld, total: usize) {
     world.with_fragments(|fragments| {
         let sum: usize = fragments.iter().map(|f| f.payload.len()).sum();
-        assert_eq!(sum, total);
+        assert_eq!(sum, total, "then total size: sum");
     });
 }
 
@@ -157,7 +161,10 @@ fn then_total_size(world: &StreamingWorld, total: usize) {
 fn then_fragment_max(world: &StreamingWorld, max: usize) {
     world.with_fragments(|fragments| {
         for fragment in fragments {
-            assert!(fragment.payload.len() <= max);
+            assert!(
+                fragment.payload.len() <= max,
+                "then fragment max: expected fragment.payload.len() <= max"
+            );
         }
     });
 }

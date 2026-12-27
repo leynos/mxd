@@ -35,7 +35,11 @@ fn message_key_includes_type_and_identifier() {
     let mut second = first.clone();
     second.ty = 108;
 
-    assert_ne!(message_key_for(&first), message_key_for(&second));
+    assert_ne!(
+        message_key_for(&first),
+        message_key_for(&second),
+        "message key includes type and identifier: message_key_for(&first)"
+    );
 }
 
 #[test]
@@ -48,10 +52,23 @@ fn first_frame_payload_reports_logical_header_metadata() {
 
     match parsed.header() {
         AssemblyFrameHeader::First(first) => {
-            assert_eq!(first.metadata_len, HEADER_LEN);
-            assert_eq!(first.body_len, 4);
-            assert_eq!(first.total_body_len, Some(10));
-            assert!(!first.is_last);
+            assert_eq!(
+                first.metadata_len, HEADER_LEN,
+                "first frame payload reports logical header metadata: first.metadata_len"
+            );
+            assert_eq!(
+                first.body_len, 4,
+                "first frame payload reports logical header metadata: first.body_len"
+            );
+            assert_eq!(
+                first.total_body_len,
+                Some(10),
+                "first frame payload reports logical header metadata: first.total_body_len"
+            );
+            assert!(
+                !first.is_last,
+                "first frame payload reports logical header metadata: expected !first.is_last"
+            );
         }
         other @ AssemblyFrameHeader::Continuation(_) => {
             panic!("expected first frame header, got {other:?}");
@@ -64,8 +81,14 @@ fn first_frame_payload_reports_logical_header_metadata() {
             .try_into()
             .expect("metadata stores a normalized 20-byte header"),
     );
-    assert_eq!(logical.total_size, 10);
-    assert_eq!(logical.data_size, 10);
+    assert_eq!(
+        logical.total_size, 10,
+        "first frame payload reports logical header metadata: logical.total_size"
+    );
+    assert_eq!(
+        logical.data_size, 10,
+        "first frame payload reports logical header metadata: logical.data_size"
+    );
 }
 
 #[test]
@@ -79,10 +102,24 @@ fn continuation_payload_reports_sequence_and_last_flag() {
 
     match parsed.header() {
         AssemblyFrameHeader::Continuation(next) => {
-            assert_eq!(next.message_key, MessageKey(11));
-            assert_eq!(next.sequence, Some(FrameSequence(2)));
-            assert_eq!(next.body_len, 4);
-            assert!(next.is_last);
+            assert_eq!(
+                next.message_key,
+                MessageKey(11),
+                "continuation payload reports sequence and last flag: next.message_key"
+            );
+            assert_eq!(
+                next.sequence,
+                Some(FrameSequence(2)),
+                "continuation payload reports sequence and last flag: next.sequence"
+            );
+            assert_eq!(
+                next.body_len, 4,
+                "continuation payload reports sequence and last flag: next.body_len"
+            );
+            assert!(
+                next.is_last,
+                "continuation payload reports sequence and last flag: expected next.is_last"
+            );
         }
         other @ AssemblyFrameHeader::First(_) => {
             panic!("expected continuation header, got {other:?}");
@@ -102,7 +139,11 @@ fn assert_tampered_payload_rejected(
     let err = HotlineMessageAssembler::new()
         .parse_frame_header(&payload)
         .expect_err("parse_frame_header must return an error for tampered payload");
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert_eq!(
+        err.kind(),
+        std::io::ErrorKind::InvalidData,
+        "assert tampered payload rejected: err.kind()"
+    );
     assert!(
         err.to_string().contains(expected_msg),
         "unexpected error: {err}"

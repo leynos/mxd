@@ -41,15 +41,18 @@ mod tests {
 
         assert_eq!(
             budgets.bytes_per_message().as_usize(),
-            HOTLINE_LOGICAL_MESSAGE_BYTES
+            HOTLINE_LOGICAL_MESSAGE_BYTES,
+            "budgets match one full hotline logical message"
         );
         assert_eq!(
             budgets.bytes_per_connection().as_usize(),
-            HOTLINE_LOGICAL_MESSAGE_BYTES
+            HOTLINE_LOGICAL_MESSAGE_BYTES,
+            "budgets match one full hotline logical message"
         );
         assert_eq!(
             budgets.bytes_in_flight().as_usize(),
-            HOTLINE_LOGICAL_MESSAGE_BYTES
+            HOTLINE_LOGICAL_MESSAGE_BYTES,
+            "budgets match one full hotline logical message"
         );
     }
 
@@ -57,14 +60,19 @@ mod tests {
     fn budgets_preserve_non_zero_and_relation_invariants() {
         let budgets = explicit_memory_budgets();
 
-        assert!(budgets.bytes_per_message().as_usize() > 0);
+        assert!(
+            budgets.bytes_per_message().as_usize() > 0,
+            "budgets preserve non zero and relation invariants"
+        );
         assert_eq!(
             budgets.bytes_per_message().as_usize(),
-            budgets.bytes_per_connection().as_usize()
+            budgets.bytes_per_connection().as_usize(),
+            "budgets preserve non zero and relation invariants"
         );
         assert_eq!(
             budgets.bytes_per_connection().as_usize(),
-            budgets.bytes_in_flight().as_usize()
+            budgets.bytes_in_flight().as_usize(),
+            "budgets preserve non zero and relation invariants"
         );
     }
 }

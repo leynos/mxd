@@ -127,12 +127,18 @@ fn then_error_code(world: &XorWorld, code: u32) {
 
 #[then("XOR compatibility is enabled")]
 fn then_xor_enabled(world: &XorWorld) {
-    assert!(world.is_xor_enabled());
+    assert!(
+        world.is_xor_enabled(),
+        "then xor enabled: expected world.is_xor_enabled()"
+    );
 }
 
 #[then("XOR compatibility is disabled")]
 fn then_xor_disabled(world: &XorWorld) {
-    assert!(!world.is_xor_enabled());
+    assert!(
+        !world.is_xor_enabled(),
+        "then xor disabled: expected !world.is_xor_enabled()"
+    );
 }
 
 scenarios!(

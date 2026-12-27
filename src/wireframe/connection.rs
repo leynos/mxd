@@ -223,11 +223,25 @@ mod tests {
         let context = ConnectionContext::new(meta.clone());
         scope_current_context(None, async {
             store_current_context(context.clone());
-            assert_eq!(current_context(), Some(context.clone()));
-            assert_eq!(context.handshake().sub_protocol_tag(), *b"CHAT");
+            assert_eq!(
+                current_context(),
+                Some(context.clone()),
+                "stores and reads metadata in task: current_context()"
+            );
+            assert_eq!(
+                context.handshake().sub_protocol_tag(),
+                *b"CHAT",
+                "stores and reads metadata in task"
+            );
             let _ = take_current_context();
-            assert!(current_context().is_none());
-            assert!(!has_current_context());
+            assert!(
+                current_context().is_none(),
+                "stores and reads metadata in task: expected current_context().is_none()"
+            );
+            assert!(
+                !has_current_context(),
+                "stores and reads metadata in task: expected !has_current_context()"
+            );
         })
         .await;
     }
@@ -264,15 +278,20 @@ mod tests {
             first_seen
                 .expect("first task panicked")
                 .map(|context| context.handshake),
-            Some(metadata(1, 1))
+            Some(metadata(1, 1)),
+            "isolates metadata between tasks"
         );
         assert_eq!(
             second_seen
                 .expect("second task panicked")
                 .map(|context| context.handshake),
-            Some(metadata(2, 2))
+            Some(metadata(2, 2)),
+            "isolates metadata between tasks"
         );
-        assert!(!has_current_context());
+        assert!(
+            !has_current_context(),
+            "isolates metadata between tasks: expected !has_current_context()"
+        );
     }
 
     #[rstest]
@@ -301,7 +320,8 @@ mod tests {
             barrier.wait().await;
             assert_eq!(
                 seen.await.expect("context task panicked"),
-                Some(ConnectionContext::new(meta))
+                Some(ConnectionContext::new(meta)),
+                "preserves context across await on multi worker runtime"
             );
         });
     }
@@ -319,7 +339,11 @@ mod tests {
         .await
         .expect("handoff task panicked");
 
-        assert_eq!(handed_off, Some(context));
+        assert_eq!(
+            handed_off,
+            Some(context),
+            "scopes context for post handshake handoff: handed_off"
+        );
     }
 
     #[rstest]
@@ -357,11 +381,19 @@ mod tests {
         });
 
         registered_barrier.wait().await;
-        assert_eq!(registry_count_for_metadata(&tracked_metadata), 2);
+        assert_eq!(
+            registry_count_for_metadata(&tracked_metadata),
+            2,
+            "reports registry entry count"
+        );
         release_barrier.wait().await;
 
         first_task.await.expect("first task panicked");
         second_task.await.expect("second task panicked");
-        assert_eq!(registry_count_for_metadata(&tracked_metadata), 0);
+        assert_eq!(
+            registry_count_for_metadata(&tracked_metadata),
+            0,
+            "reports registry entry count"
+        );
     }
 }

@@ -159,7 +159,10 @@ fn world() -> CreateUserWorld {
 fn given_temp_db(world: &CreateUserWorld) {
     let binding = world.database_path();
     let path = std::path::Path::new(&binding);
-    assert!(path.parent().is_some());
+    assert!(
+        path.parent().is_some(),
+        "given temp db: expected path.parent().is_some()"
+    );
 }
 
 #[given("server configuration bound to that database")]

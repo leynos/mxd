@@ -71,7 +71,11 @@ fn loom_concurrent_upserts_get_distinct_ids() {
             outcome == ((1, vec![]), (2, vec![1])) || outcome == ((2, vec![2]), (1, vec![])),
             "upserts match no serial order: {outcome:?}"
         );
-        assert_eq!(active(&table).len(), 2);
+        assert_eq!(
+            active(&table).len(),
+            2,
+            "loom concurrent upserts get distinct ids: active(&table).len()"
+        );
     });
 }
 
@@ -95,8 +99,15 @@ fn loom_departure_racing_arrival_is_serializable() {
             outcome == (vec![], vec![]) || outcome == (vec![2], vec![1]),
             "departure and arrival match no serial order: {outcome:?}"
         );
-        assert_eq!(arrived.entry.presence_id, 2);
-        assert_eq!(active(&table), [(2, 2)]);
+        assert_eq!(
+            arrived.entry.presence_id, 2,
+            "loom departure racing arrival is serializable: arrived.entry.presence_id"
+        );
+        assert_eq!(
+            active(&table),
+            [(2, 2)],
+            "loom departure racing arrival is serializable: active(&table)"
+        );
     });
 }
 
@@ -114,9 +125,19 @@ fn loom_update_keeps_its_id_beside_an_arrival() {
         let updated = upsert(&table, 1);
         let arrived = arrival.join().expect("the upserting thread does not panic");
 
-        assert_eq!(updated.entry.presence_id, 1);
-        assert_eq!(arrived.entry.presence_id, 2);
-        assert_eq!(active(&table), [(1, 1), (2, 2)]);
+        assert_eq!(
+            updated.entry.presence_id, 1,
+            "loom update keeps its id beside an arrival: updated.entry.presence_id"
+        );
+        assert_eq!(
+            arrived.entry.presence_id, 2,
+            "loom update keeps its id beside an arrival: arrived.entry.presence_id"
+        );
+        assert_eq!(
+            active(&table),
+            [(1, 1), (2, 2)],
+            "loom update keeps its id beside an arrival: active(&table)"
+        );
     });
 }
 

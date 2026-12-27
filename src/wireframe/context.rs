@@ -64,7 +64,10 @@ mod tests {
 
         let state = ConnectionState::new(context, handshake);
 
-        assert!(state.session.user_id.is_none());
+        assert!(
+            state.session.user_id.is_none(),
+            "connection state starts unauthenticated: expected state.session.user_id.is_none()"
+        );
     }
 
     #[rstest]
@@ -77,7 +80,10 @@ mod tests {
 
         let state = ConnectionState::new(context, handshake);
 
-        assert_eq!(state.context.peer, peer);
+        assert_eq!(
+            state.context.peer, peer,
+            "connection state carries peer address: state.context.peer"
+        );
     }
 
     #[rstest]
@@ -91,7 +97,11 @@ mod tests {
         let mut state = ConnectionState::new(context, handshake);
         state.session.user_id = Some(42);
 
-        assert_eq!(state.session.user_id, Some(42));
+        assert_eq!(
+            state.session.user_id,
+            Some(42),
+            "connection state session can be mutated: state.session.user_id"
+        );
     }
 
     #[rstest]
@@ -108,6 +118,9 @@ mod tests {
 
         let state = ConnectionState::new(context, handshake.clone());
 
-        assert_eq!(&state.handshake, &handshake);
+        assert_eq!(
+            &state.handshake, &handshake,
+            "connection state preserves handshake metadata: &state.handshake"
+        );
     }
 }

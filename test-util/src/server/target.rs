@@ -93,11 +93,16 @@ mod tests {
 
         let command = launch_command(&target(Some(&binary)));
 
-        assert_eq!(command.get_program(), binary.as_os_str());
+        assert_eq!(
+            command.get_program(),
+            binary.as_os_str(),
+            "a named file is the program that launches: command.get_program()"
+        );
         let arguments: Vec<_> = command.get_args().collect();
         assert_eq!(
             arguments,
-            ["--bind", "127.0.0.1:4321", "--database", "test.db"]
+            ["--bind", "127.0.0.1:4321", "--database", "test.db"],
+            "a named file is the program that launches: arguments"
         );
     }
 
@@ -113,7 +118,11 @@ mod tests {
             !program_is_missing_path,
             "a missing binary must not be launched"
         );
-        assert_ne!(target(Some(&missing)).binary(), Some(missing));
+        assert_ne!(
+            target(Some(&missing)).binary(),
+            Some(missing),
+            "a named path that is not a file falls back: target(Some(&missing)).binary()"
+        );
     }
 
     #[rstest]
@@ -126,7 +135,10 @@ mod tests {
             launchable.is_absolute(),
             "{launchable:?} must not be searched on PATH"
         );
-        assert!(launchable.ends_with("server-test"));
+        assert!(
+            launchable.ends_with("server-test"),
+            "a relative name is launched by absolute path"
+        );
     }
 
     #[rstest]
@@ -168,6 +180,10 @@ mod tests {
 
         let found = target(Some(relative)).binary();
 
-        assert_eq!(found.as_deref(), Some(link.as_path()));
+        assert_eq!(
+            found.as_deref(),
+            Some(link.as_path()),
+            "a relative symbolic link stays a link and becomes absolute: found.as_deref()"
+        );
     }
 }

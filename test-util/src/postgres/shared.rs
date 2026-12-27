@@ -176,10 +176,24 @@ mod tests {
         };
 
         let handle = resolve().expect("fallback succeeds after contention");
-        assert_eq!(*handle, "template-ready");
-        assert!(std::ptr::eq(handle, resolve().expect("cached handle")));
-        assert_eq!(attempts.get(), 2);
-        assert_eq!(initializes.get(), 1);
+        assert_eq!(
+            *handle, "template-ready",
+            "slot failure retries fallback before caching template handle"
+        );
+        assert!(
+            std::ptr::eq(handle, resolve().expect("cached handle")),
+            "slot failure retries fallback before caching template handle"
+        );
+        assert_eq!(
+            attempts.get(),
+            2,
+            "slot failure retries fallback before caching template handle: attempts.get()"
+        );
+        assert_eq!(
+            initializes.get(),
+            1,
+            "slot failure retries fallback before caching template handle: initializes.get()"
+        );
     }
 
     /// An injected rejection must win over the valid ambient worker.
@@ -275,8 +289,14 @@ mod tests {
         );
 
         let error = result.expect_err("unrelated startup error remains terminal");
-        assert!(error.to_string().contains("primary terminal source marker"));
-        assert!(fallback.get().is_none());
+        assert!(
+            error.to_string().contains("primary terminal source marker"),
+            "terminal primary error reports its cause without fallback"
+        );
+        assert!(
+            fallback.get().is_none(),
+            "terminal error: expected fallback.get().is_none()"
+        );
     }
 
     /// Simulate a lost slot followed by a different terminal failure.
@@ -327,11 +347,24 @@ mod tests {
                 resolve()
                     .expect_err("failure is cached")
                     .to_string()
-                    .contains("fallback terminal source marker")
+                    .contains("fallback terminal source marker"),
+                "terminal fallback failure is cached with its cause"
             );
         }
-        assert_eq!(initializes.get(), 1);
-        assert_eq!(attempts.get(), 2);
-        assert_eq!(*delays.borrow(), vec![Duration::from_millis(25)]);
+        assert_eq!(
+            initializes.get(),
+            1,
+            "terminal fallback failure is cached with its cause: initializes.get()"
+        );
+        assert_eq!(
+            attempts.get(),
+            2,
+            "terminal fallback failure is cached with its cause: attempts.get()"
+        );
+        assert_eq!(
+            *delays.borrow(),
+            vec![Duration::from_millis(25)],
+            "terminal fallback failure is cached with its cause"
+        );
     }
 }

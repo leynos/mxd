@@ -9,10 +9,16 @@ use crate::transaction::{MAX_FRAME_DATA, MAX_PAYLOAD_SIZE, kani_support::any_fra
 // that without a lint allowance. See
 // https://github.com/leynos/rust-prover-tools/issues/285.
 const _: () = {
-    assert!(MAX_PAYLOAD_SIZE <= u32::MAX as usize);
+    assert!(
+        MAX_PAYLOAD_SIZE <= u32::MAX as usize,
+        "logical size must fit the wire header"
+    );
 };
 const _: () = {
-    assert!(MAX_FRAME_DATA <= u32::MAX as usize);
+    assert!(
+        MAX_FRAME_DATA <= u32::MAX as usize,
+        "fragment size must fit the wire header"
+    );
 };
 const MAX_TOTAL_U32: u32 = MAX_PAYLOAD_SIZE as u32;
 const MAX_DATA_U32: u32 = MAX_FRAME_DATA as u32;

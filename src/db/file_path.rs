@@ -145,7 +145,10 @@ mod tests {
     #[case("///")]
     fn prepare_path_returns_none_for_root_like_inputs(#[case] input: &str) {
         let path = prepare_path(input).expect("root-like path should serialize");
-        assert_eq!(path, None);
+        assert_eq!(
+            path, None,
+            "prepare path returns none for root like inputs: path"
+        );
     }
 
     #[test]
@@ -153,8 +156,8 @@ mod tests {
         let (json, len) = prepare_path("Docs")
             .expect("single-segment path should serialize")
             .expect("single segment should produce path parameters");
-        assert_eq!(len, 1);
-        assert_eq!(json, r#"["Docs"]"#);
+        assert_eq!(len, 1, "prepare path single segment: len");
+        assert_eq!(json, r#"["Docs"]"#, "prepare path single segment: json");
     }
 
     #[test]
@@ -162,8 +165,11 @@ mod tests {
         let (json, len) = prepare_path("/Docs/Reports/2024")
             .expect("multi-segment path should serialize")
             .expect("multi-segment path should produce path parameters");
-        assert_eq!(len, 3);
-        assert_eq!(json, r#"["Docs","Reports","2024"]"#);
+        assert_eq!(len, 3, "prepare path multi segment: len");
+        assert_eq!(
+            json, r#"["Docs","Reports","2024"]"#,
+            "prepare path multi segment: json"
+        );
     }
 
     #[test]
@@ -171,15 +177,24 @@ mod tests {
         let (json, len) = prepare_path("/Docs/guide.txt/")
             .expect("path with boundary slashes should serialize")
             .expect("non-root path should produce path parameters");
-        assert_eq!(len, 2);
-        assert_eq!(json, r#"["Docs","guide.txt"]"#);
+        assert_eq!(
+            len, 2,
+            "prepare path strips leading and trailing slashes: len"
+        );
+        assert_eq!(
+            json, r#"["Docs","guide.txt"]"#,
+            "prepare path strips leading and trailing slashes: json"
+        );
     }
 
     #[test]
     fn prepare_path_rejects_empty_interior_segment() {
         let err =
             prepare_path("/Docs//guide.txt").expect_err("empty interior segment should be invalid");
-        assert!(matches!(err, super::FileNodeLookupError::InvalidPath));
+        assert!(
+            matches!(err, super::FileNodeLookupError::InvalidPath),
+            "prepare path rejects empty interior segment"
+        );
     }
 
     #[test]
@@ -190,6 +205,10 @@ mod tests {
             .expect("non-root path should produce path parameters");
         let parsed: Vec<String> =
             serde_json::from_str(&json).expect("path JSON should parse as strings");
-        assert_eq!(parsed.len(), len);
+        assert_eq!(
+            parsed.len(),
+            len,
+            "prepare path segment count matches json array length: parsed.len()"
+        );
     }
 }

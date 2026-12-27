@@ -320,7 +320,10 @@ mod tests {
             },
             "non-bypassed transaction should not preserve the opaque payload"
         );
-        assert_eq!(decoded.payload, transaction.payload);
+        assert_eq!(
+            decoded.payload, transaction.payload,
+            "file list payload bypasses param decode: decoded.payload"
+        );
     }
 
     #[test]

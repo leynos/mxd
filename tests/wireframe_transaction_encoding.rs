@@ -334,7 +334,10 @@ fn then_succeeds(world: &EncodingWorld) {
 fn then_bytes_match(world: &EncodingWorld) {
     world.with_outcome(|outcome| {
         let result = assert_step_ok!(outcome.as_ref().map_err(ToString::to_string));
-        assert_eq!(result.wireframe_bytes, result.legacy_bytes);
+        assert_eq!(
+            result.wireframe_bytes, result.legacy_bytes,
+            "then bytes match: result.wireframe_bytes"
+        );
     });
 }
 
@@ -343,7 +346,7 @@ fn then_fragmented(world: &EncodingWorld, frames: usize) {
     world.with_outcome(|outcome| {
         let result = assert_step_ok!(outcome.as_ref().map_err(ToString::to_string));
         let count = assert_step_ok!(count_frames(&result.wireframe_bytes));
-        assert_eq!(count, frames);
+        assert_eq!(count, frames, "then fragmented: count");
     });
 }
 

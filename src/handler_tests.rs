@@ -11,9 +11,19 @@ async fn context_carries_shared_argon2_reference() {
 
     let ctx = Context::new(peer, pool, Arc::clone(&argon2));
 
-    assert!(Arc::ptr_eq(&ctx.argon2, &argon2));
-    assert_eq!(Arc::strong_count(&argon2), 2);
-    assert_eq!(ctx.peer, peer);
+    assert!(
+        Arc::ptr_eq(&ctx.argon2, &argon2),
+        "context carries shared argon2 reference"
+    );
+    assert_eq!(
+        Arc::strong_count(&argon2),
+        2,
+        "context carries shared argon2 reference: Arc::strong_count(&argon2)"
+    );
+    assert_eq!(
+        ctx.peer, peer,
+        "context carries shared argon2 reference: ctx.peer"
+    );
 }
 
 #[tokio::test]
@@ -32,26 +42,66 @@ async fn multiple_contexts_share_single_argon2_instance() {
         Arc::clone(&argon2),
     );
 
-    assert!(Arc::ptr_eq(&ctx_a.argon2, &argon2));
-    assert!(Arc::ptr_eq(&ctx_b.argon2, &argon2));
-    assert_eq!(Arc::strong_count(&argon2), 3);
+    assert!(
+        Arc::ptr_eq(&ctx_a.argon2, &argon2),
+        "multiple contexts share single argon2 instance"
+    );
+    assert!(
+        Arc::ptr_eq(&ctx_b.argon2, &argon2),
+        "multiple contexts share single argon2 instance"
+    );
+    assert_eq!(
+        Arc::strong_count(&argon2),
+        3,
+        "multiple contexts share single argon2 instance: Arc::strong_count(&argon2)"
+    );
 
     drop(ctx_a);
-    assert_eq!(Arc::strong_count(&argon2), 2);
+    assert_eq!(
+        Arc::strong_count(&argon2),
+        2,
+        "multiple contexts share single argon2 instance: Arc::strong_count(&argon2)"
+    );
     drop(ctx_b);
-    assert_eq!(Arc::strong_count(&argon2), 1);
+    assert_eq!(
+        Arc::strong_count(&argon2),
+        1,
+        "multiple contexts share single argon2 instance: Arc::strong_count(&argon2)"
+    );
 }
 
 #[test]
 fn session_default_is_unauthenticated() {
     let session = Session::default();
-    assert!(!session.is_authenticated());
-    assert!(session.privileges.is_empty());
-    assert_eq!(session.phase, SessionPhase::Unauthenticated);
-    assert_eq!(session.display_name, "");
-    assert_eq!(session.icon_id, 0);
-    assert!(session.connection_flags.is_empty());
-    assert!(session.auto_response.is_none());
+    assert!(
+        !session.is_authenticated(),
+        "session default is unauthenticated: expected !session.is_authenticated()"
+    );
+    assert!(
+        session.privileges.is_empty(),
+        "session default is unauthenticated: expected session.privileges.is_empty()"
+    );
+    assert_eq!(
+        session.phase,
+        SessionPhase::Unauthenticated,
+        "session default is unauthenticated: session.phase"
+    );
+    assert_eq!(
+        session.display_name, "",
+        "session default is unauthenticated: session.display_name"
+    );
+    assert_eq!(
+        session.icon_id, 0,
+        "session default is unauthenticated: session.icon_id"
+    );
+    assert!(
+        session.connection_flags.is_empty(),
+        "session default is unauthenticated"
+    );
+    assert!(
+        session.auto_response.is_none(),
+        "session default is unauthenticated: expected session.auto_response.is_none()"
+    );
 }
 
 #[test]
@@ -60,35 +110,41 @@ fn session_is_authenticated_with_user_id() {
         user_id: Some(42),
         ..Default::default()
     };
-    assert!(session.is_authenticated());
-    assert!(!session.is_online());
+    assert!(
+        session.is_authenticated(),
+        "session is authenticated with user id: expected session.is_authenticated()"
+    );
+    assert!(
+        !session.is_online(),
+        "session is authenticated with user id: expected !session.is_online()"
+    );
 }
 
-#[test]
-fn session_has_privilege_returns_true_when_present() {
+#[rstest::rstest]
+#[case(Privileges::DOWNLOAD_FILE, true)]
+#[case(Privileges::UPLOAD_FILE, false)]
+fn session_checks_the_requested_privilege(#[case] required: Privileges, #[case] granted: bool) {
     let session = Session {
         user_id: Some(1),
         privileges: Privileges::DOWNLOAD_FILE,
         ..Default::default()
     };
-    assert!(session.has_privilege(Privileges::DOWNLOAD_FILE));
-}
-
-#[test]
-fn session_has_privilege_returns_false_when_absent() {
-    let session = Session {
-        user_id: Some(1),
-        privileges: Privileges::DOWNLOAD_FILE,
-        ..Default::default()
-    };
-    assert!(!session.has_privilege(Privileges::UPLOAD_FILE));
+    assert_eq!(
+        session.has_privilege(required),
+        granted,
+        "download-only session checked for {required:?}"
+    );
 }
 
 #[test]
 fn session_require_privilege_fails_when_unauthenticated() {
     let session = Session::default();
     let result = session.require_privilege(Privileges::DOWNLOAD_FILE);
-    assert_eq!(result, Err(PrivilegeError::NotAuthenticated));
+    assert_eq!(
+        result,
+        Err(PrivilegeError::NotAuthenticated),
+        "session require privilege fails when unauthenticated: result"
+    );
 }
 
 #[test]
@@ -103,7 +159,8 @@ fn session_require_privilege_fails_when_missing_privilege() {
         result,
         Err(PrivilegeError::InsufficientPrivileges(
             Privileges::DOWNLOAD_FILE
-        ))
+        )),
+        "session require privilege fails when missing privilege: result"
     );
 }
 
@@ -115,14 +172,21 @@ fn session_require_privilege_succeeds_when_present() {
         ..Default::default()
     };
     let result = session.require_privilege(Privileges::DOWNLOAD_FILE);
-    assert!(result.is_ok());
+    assert!(
+        result.is_ok(),
+        "session require privilege succeeds when present: expected result.is_ok()"
+    );
 }
 
 #[test]
 fn session_require_authenticated_fails_when_unauthenticated() {
     let session = Session::default();
     let result = session.require_authenticated();
-    assert_eq!(result, Err(PrivilegeError::NotAuthenticated));
+    assert_eq!(
+        result,
+        Err(PrivilegeError::NotAuthenticated),
+        "session require authenticated fails when unauthenticated: result"
+    );
 }
 
 #[test]
@@ -132,17 +196,27 @@ fn session_require_authenticated_succeeds_when_logged_in() {
         ..Default::default()
     };
     let result = session.require_authenticated();
-    assert!(result.is_ok());
+    assert!(
+        result.is_ok(),
+        "session require authenticated succeeds when logged in: expected result.is_ok()"
+    );
 }
 
 #[test]
 fn privilege_error_display_not_authenticated() {
     let err = PrivilegeError::NotAuthenticated;
-    assert_eq!(err.to_string(), "authentication required");
+    assert_eq!(
+        err.to_string(),
+        "authentication required",
+        "privilege error display not authenticated: err.to_string()"
+    );
 }
 
 #[test]
 fn privilege_error_display_insufficient_privileges() {
     let err = PrivilegeError::InsufficientPrivileges(Privileges::DOWNLOAD_FILE);
-    assert!(err.to_string().contains("insufficient privileges"));
+    assert!(
+        err.to_string().contains("insufficient privileges"),
+        "privilege error display insufficient privileges"
+    );
 }

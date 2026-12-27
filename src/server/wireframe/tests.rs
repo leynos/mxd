@@ -41,7 +41,11 @@ fn bound_config() -> AppConfig {
 #[case("[::1]:7000")]
 fn parses_socket_addrs(#[case] bind: &str) {
     let addr = parse_bind_addr(bind).expect("bind");
-    assert_eq!(addr.to_string(), bind);
+    assert_eq!(
+        addr.to_string(),
+        bind,
+        "parses socket addrs: addr.to_string()"
+    );
 }
 
 #[rstest]
@@ -49,14 +53,20 @@ fn parses_socket_addrs(#[case] bind: &str) {
 #[case("127.0.0.1")]
 fn rejects_invalid_addrs(#[case] bind: &str) {
     let err = parse_bind_addr(bind).expect_err("must fail");
-    assert!(err.to_string().contains("invalid bind address"));
+    assert!(
+        err.to_string().contains("invalid bind address"),
+        "rejects invalid addrs"
+    );
 }
 
 #[rstest]
 fn resolves_hostnames() {
     let addr = parse_bind_addr("localhost:6010").expect("bind");
-    assert!(addr.ip().is_loopback());
-    assert_eq!(addr.port(), 6010);
+    assert!(
+        addr.ip().is_loopback(),
+        "resolves hostnames: expected addr.ip().is_loopback()"
+    );
+    assert_eq!(addr.port(), 6010, "resolves hostnames: addr.port()");
 }
 
 #[rstest]
@@ -64,9 +74,13 @@ fn bootstrap_captures_bind(bound_config: AppConfig) {
     let bootstrap = WireframeBootstrap::prepare(bound_config).expect("bootstrap");
     assert_eq!(
         bootstrap.bind_addr,
-        "127.0.0.1:7777".parse().expect("valid socket address")
+        "127.0.0.1:7777".parse().expect("valid socket address"),
+        "bootstrap captures bind: bootstrap.bind_addr"
     );
-    assert_eq!(bootstrap.config.bind, "127.0.0.1:7777");
+    assert_eq!(
+        bootstrap.config.bind, "127.0.0.1:7777",
+        "bootstrap captures bind: bootstrap.config.bind"
+    );
 }
 
 fn run_factory_with_stored_context(
@@ -124,7 +138,10 @@ fn app_factory_builds_when_handshake_context_is_present() {
     });
 
     let app = app.expect("app factory should succeed when handshake context is present");
-    assert!(app.message_assembler().is_some());
+    assert!(
+        app.message_assembler().is_some(),
+        "handshake: expected app.message_assembler().is_some()"
+    );
 }
 
 #[rstest]
@@ -300,6 +317,7 @@ fn audit_failure_is_reported_at_the_boundary(
     );
     assert_eq!(
         warning.message(),
-        Some(crate::server::audit_report::SQLITE_AUDIT_CONTEXT)
+        Some(crate::server::audit_report::SQLITE_AUDIT_CONTEXT),
+        "audit failure is reported at the boundary: warning.message()"
     );
 }

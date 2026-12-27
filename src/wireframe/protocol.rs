@@ -212,7 +212,10 @@ mod tests {
 
         let protocol = HotlineProtocol::new(pool, argon2, outbound_connection, compat);
 
-        assert!(Arc::strong_count(protocol.argon2()) >= 1);
+        assert!(
+            Arc::strong_count(protocol.argon2()) >= 1,
+            "protocol can be created"
+        );
     }
 
     #[rstest]
@@ -226,7 +229,10 @@ mod tests {
 
         let protocol = HotlineProtocol::new(pool, argon2, outbound_connection, compat);
 
-        assert!(Arc::ptr_eq(protocol.argon2(), &argon2_clone));
+        assert!(
+            Arc::ptr_eq(protocol.argon2(), &argon2_clone),
+            "protocol shares argon2 instance"
+        );
     }
 
     /// Lifecycle hook identifiers for parameterized testing.
@@ -257,7 +263,10 @@ mod tests {
             LifecycleHook::HandleError => protocol.handle_error((), &mut ctx),
             LifecycleHook::StreamEndFrame => {
                 let frame = protocol.stream_end_frame(&mut ctx);
-                assert!(frame.is_none());
+                assert!(
+                    frame.is_none(),
+                    "lifecycle hooks do not panic: expected frame.is_none()"
+                );
             }
             LifecycleHook::OnCommandEnd => protocol.on_command_end(&mut ctx),
             LifecycleHook::BeforeSend => {
@@ -299,9 +308,20 @@ mod tests {
 
         let reply = crate::transaction::parse_transaction(&frame).expect("parse reply");
         let params = crate::transaction::decode_params(&reply.payload).expect("decode params");
-        assert_eq!(params.len(), 1);
-        assert_eq!(params[0].0, crate::field_id::FieldId::Data);
+        assert_eq!(
+            params.len(),
+            1,
+            "before send encodes text fields when enabled: params.len()"
+        );
+        assert_eq!(
+            params[0].0,
+            crate::field_id::FieldId::Data,
+            "before send encodes text fields when enabled"
+        );
         let decoded = xor_bytes(&params[0].1);
-        assert_eq!(decoded, b"message");
+        assert_eq!(
+            decoded, b"message",
+            "before send encodes text fields when enabled: decoded"
+        );
     }
 }

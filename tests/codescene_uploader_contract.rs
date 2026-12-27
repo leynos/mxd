@@ -293,6 +293,10 @@ mod reference_reading {
         #[case] line: String,
         #[case] expected: Option<&str>,
     ) {
-        assert_eq!(uploader_revision(&line).as_deref(), expected);
+        assert_eq!(
+            uploader_revision(&line).as_deref(),
+            expected,
+            "only an active uses line is a reference"
+        );
     }
 }

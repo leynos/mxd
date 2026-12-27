@@ -128,7 +128,8 @@ mod tests {
                 sub_protocol: 0,
                 version: VERSION,
                 sub_version: 0
-            }
+            },
+            "parse valid handshake: hs"
         );
     }
 
@@ -137,13 +138,14 @@ mod tests {
         let mut buf = [0u8; HANDSHAKE_LEN];
         buf[0..4].copy_from_slice(b"WRNG");
         buf[8..10].copy_from_slice(&VERSION.to_be_bytes());
-        assert!(matches!(
-            parse_handshake(&buf),
-            Err(HandshakeError::InvalidProtocol)
-        ));
+        assert!(
+            matches!(parse_handshake(&buf), Err(HandshakeError::InvalidProtocol)),
+            "reject invalid protocol"
+        );
         assert_eq!(
             handshake_error_code(&HandshakeError::InvalidProtocol),
-            HANDSHAKE_ERR_INVALID
+            HANDSHAKE_ERR_INVALID,
+            "reject invalid protocol"
         );
     }
 
@@ -152,13 +154,17 @@ mod tests {
         let mut buf = [0u8; HANDSHAKE_LEN];
         buf[0..4].copy_from_slice(PROTOCOL_ID);
         buf[8..10].copy_from_slice(&2u16.to_be_bytes());
-        assert!(matches!(
-            parse_handshake(&buf),
-            Err(HandshakeError::UnsupportedVersion(2))
-        ));
+        assert!(
+            matches!(
+                parse_handshake(&buf),
+                Err(HandshakeError::UnsupportedVersion(2))
+            ),
+            "reject bad version"
+        );
         assert_eq!(
             handshake_error_code(&HandshakeError::UnsupportedVersion(2)),
-            HANDSHAKE_ERR_UNSUPPORTED_VERSION
+            HANDSHAKE_ERR_UNSUPPORTED_VERSION,
+            "reject bad version"
         );
     }
 }

@@ -49,7 +49,7 @@ pub(crate) async fn file_node_acl_flow_body(conn: &mut DbConnection) -> Result<(
     };
     let file_id = create_file_node(conn, &file).await?;
     let files_before_grant = list_visible_root_file_nodes_for_user(conn, carol.id).await?;
-    assert_eq!(files_before_grant.len(), 0);
+    assert_eq!(files_before_grant.len(), 0, "no files before grant");
 
     let permission_id = seed_download_permission(conn).await?;
 
@@ -60,12 +60,18 @@ pub(crate) async fn file_node_acl_flow_body(conn: &mut DbConnection) -> Result<(
         principal_id: carol.id,
         permission_id,
     };
-    assert!(grant_resource_permission(conn, &acl).await?);
-    assert!(!grant_resource_permission(conn, &acl).await?);
+    assert!(
+        grant_resource_permission(conn, &acl).await?,
+        "first grant must insert"
+    );
+    assert!(
+        !grant_resource_permission(conn, &acl).await?,
+        "duplicate must be a no-op"
+    );
 
     let files = list_visible_root_file_nodes_for_user(conn, carol.id).await?;
-    assert_eq!(files.len(), 1);
-    assert_eq!(files[0].name, "report.txt");
+    assert_eq!(files.len(), 1, "one visible file");
+    assert_eq!(files[0].name, "report.txt", "only the granted file");
     Ok(())
 }
 
@@ -139,16 +145,16 @@ pub(crate) async fn resolve_file_node_path_and_alias_body(
     let resolved = resolve_file_node_path(conn, "/Docs/guide.txt")
         .await?
         .ok_or_else(|| anyhow::anyhow!("path should resolve"))?;
-    assert_eq!(resolved.id, file_id);
+    assert_eq!(resolved.id, file_id, "path must resolve to file");
 
     let children = list_child_file_nodes(conn, Some(folder_id)).await?;
-    assert_eq!(children.len(), 1);
-    assert_eq!(children[0].name, "guide.txt");
+    assert_eq!(children.len(), 1, "one child");
+    assert_eq!(children[0].name, "guide.txt", "expected guide file");
 
     let target = resolve_alias_target(conn, alias_id)
         .await?
         .ok_or_else(|| anyhow::anyhow!("alias should resolve"))?;
-    assert_eq!(target.id, file_id);
+    assert_eq!(target.id, file_id, "alias resolves to file");
     Ok(())
 }
 
@@ -163,7 +169,7 @@ pub(crate) async fn group_acl_visibility_body(conn: &mut DbConnection) -> Result
     let group_id = create_reviewers_group_with_member(conn, erin_id).await?;
     let node_id = create_shared_file_node(conn, erin_id).await?;
     let visible_before_grant = list_visible_root_file_nodes_for_user(conn, erin_id).await?;
-    assert_eq!(visible_before_grant.len(), 0);
+    assert_eq!(visible_before_grant.len(), 0, "hidden before group grant");
 
     let permission_id = seed_download_permission(conn).await?;
 
@@ -178,12 +184,13 @@ pub(crate) async fn group_acl_visibility_body(conn: &mut DbConnection) -> Result
                 permission_id,
             },
         )
-        .await?
+        .await?,
+        "new group grant"
     );
 
     let visible = list_visible_root_file_nodes_for_user(conn, erin_id).await?;
-    assert_eq!(visible.len(), 1);
-    assert_eq!(visible[0].name, "shared.txt");
+    assert_eq!(visible.len(), 1, "one group file");
+    assert_eq!(visible[0].name, "shared.txt", "only the shared file");
     Ok(())
 }
 

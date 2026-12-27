@@ -61,7 +61,7 @@ mod fixture_scenarios {
 
     #[then("the value is recorded")]
     fn then_recorded(world: &World) {
-        assert_eq!(world.recorded, Some(7));
+        assert_eq!(world.recorded, Some(7), "then recorded: world.recorded");
     }
 
     #[given("a migration UI step")]

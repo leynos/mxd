@@ -38,7 +38,7 @@ fn given_runtime(world: &RuntimeWorld) { world.compute(); }
 
 #[then("the active runtime is \"{runtime}\"")]
 fn then_runtime(world: &RuntimeWorld, runtime: NetworkRuntime) {
-    assert_eq!(world.runtime(), runtime);
+    assert_eq!(world.runtime(), runtime, "then runtime: world.runtime()");
 }
 
 #[cfg(feature = "legacy-networking")]

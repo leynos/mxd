@@ -29,7 +29,7 @@ fn codec() -> HotlineFrameCodec {
 fn wrap_payload_cases(codec: HotlineFrameCodec, #[case] bytes: Bytes, #[case] expected: Vec<u8>) {
     let frame = codec.wrap_payload(bytes);
 
-    assert_eq!(frame, expected);
+    assert_eq!(frame, expected, "wrap payload cases: frame");
 }
 
 #[rstest]
@@ -38,14 +38,18 @@ fn wrap_payload_cases(codec: HotlineFrameCodec, #[case] bytes: Bytes, #[case] ex
 fn frame_payload_cases(#[case] data: Vec<u8>, #[case] expected: Vec<u8>) {
     let slice = HotlineFrameCodec::frame_payload(&data);
 
-    assert_eq!(slice, expected.as_slice());
+    assert_eq!(slice, expected.as_slice(), "frame payload cases: slice");
 }
 
 #[test]
 fn max_frame_length_matches_logical_message_budget() {
     let codec = HotlineFrameCodec::new();
 
-    assert_eq!(codec.max_frame_length(), HEADER_LEN + MAX_PAYLOAD_SIZE);
+    assert_eq!(
+        codec.max_frame_length(),
+        HEADER_LEN + MAX_PAYLOAD_SIZE,
+        "max frame length matches logical message budget: codec.max_frame_length()"
+    );
 }
 
 #[test]
@@ -55,7 +59,10 @@ fn codec_round_trip_payload_unchanged() {
     let bytes = Bytes::from(original.clone());
     let frame = codec.wrap_payload(bytes);
     let extracted = HotlineFrameCodec::frame_payload(&frame);
-    assert_eq!(extracted, original);
+    assert_eq!(
+        extracted, original,
+        "codec round trip payload unchanged: extracted"
+    );
 }
 
 #[test]
@@ -81,9 +88,14 @@ fn decoder_emits_first_then_continuation_payloads_for_fragmented_request() {
     let (first_env, _) = Envelope::from_bytes(&first).expect("decode first envelope");
     assert_eq!(
         first_env.id(),
-        crate::wireframe::route_ids::route_id_for(107)
+        crate::wireframe::route_ids::route_id_for(107),
+        "decoder emits first then continuation payloads for fragmented request: first_env.id()"
     );
-    assert_eq!(first_env.correlation_id(), Some(44));
+    assert_eq!(
+        first_env.correlation_id(),
+        Some(44),
+        "fragment correlation: first_env.correlation_id()"
+    );
 
     bytes.extend_from_slice(&fragments[1]);
     let second = decoder
@@ -93,9 +105,14 @@ fn decoder_emits_first_then_continuation_payloads_for_fragmented_request() {
     let (second_env, _) = Envelope::from_bytes(&second).expect("decode second envelope");
     assert_eq!(
         second_env.id(),
-        crate::wireframe::route_ids::route_id_for(107)
+        crate::wireframe::route_ids::route_id_for(107),
+        "decoder emits first then continuation payloads for fragmented request: second_env.id()"
     );
-    assert_eq!(second_env.correlation_id(), Some(44));
+    assert_eq!(
+        second_env.correlation_id(),
+        Some(44),
+        "fragment correlation: second_env.correlation_id()"
+    );
 }
 fn tracker_with_pending_series() -> (super::InboundSeriesTracker, FrameHeader, FrameHeader) {
     let first_header = FrameHeader {
@@ -131,7 +148,11 @@ fn decoder_rejects_zero_byte_continuation_fragment() {
     let err = tracker
         .continue_series(&zero_header, &[])
         .expect_err("zero-byte continuation must be rejected");
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert_eq!(
+        err.kind(),
+        std::io::ErrorKind::InvalidData,
+        "decoder rejects zero byte continuation fragment: err.kind()"
+    );
     assert!(
         err.to_string().contains("no progress"),
         "unexpected error message: {err}"
@@ -144,7 +165,11 @@ fn continue_series_clears_active_state_on_zero_progress_fragment() {
     let err = tracker
         .continue_series(&zero_header, b"")
         .expect_err("zero-progress continuation must be rejected");
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert_eq!(
+        err.kind(),
+        std::io::ErrorKind::InvalidData,
+        "continue series clears active state on zero progress fragment: err.kind()"
+    );
     assert!(
         err.to_string().contains("no progress"),
         "unexpected error message: {err}"

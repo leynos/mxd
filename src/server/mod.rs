@@ -98,13 +98,21 @@ mod tests {
     #[cfg(feature = "legacy-networking")]
     #[test]
     fn reports_legacy_runtime() {
-        assert_eq!(active_runtime(), NetworkRuntime::Legacy);
+        assert_eq!(
+            active_runtime(),
+            NetworkRuntime::Legacy,
+            "reports legacy runtime: active_runtime()"
+        );
     }
 
     #[cfg(not(feature = "legacy-networking"))]
     #[test]
     fn reports_wireframe_runtime() {
-        assert_eq!(active_runtime(), NetworkRuntime::Wireframe);
+        assert_eq!(
+            active_runtime(),
+            NetworkRuntime::Wireframe,
+            "reports wireframe runtime: active_runtime()"
+        );
     }
 
     #[rstest]
@@ -114,11 +122,14 @@ mod tests {
         let parsed = input
             .parse::<NetworkRuntime>()
             .expect("runtime string should parse");
-        assert_eq!(parsed, expected);
+        assert_eq!(parsed, expected, "parses known runtimes: parsed");
     }
 
     #[test]
     fn rejects_unknown_runtime() {
-        assert!("unknown".parse::<NetworkRuntime>().is_err());
+        assert!(
+            "unknown".parse::<NetworkRuntime>().is_err(),
+            "rejects unknown runtime"
+        );
     }
 }

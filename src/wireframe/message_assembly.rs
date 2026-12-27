@@ -173,7 +173,10 @@ fn parse_first_frame_header(payload: &[u8]) -> Result<ParsedFrameHeader, io::Err
 
     let mut cursor = PayloadCursor::new(payload);
     let tag = cursor.u8(ParseError("missing Hotline assembly tag"))?;
-    debug_assert!(matches!(parse_frame_tag(tag), Ok(AssemblyFrameTag::First)));
+    debug_assert!(
+        matches!(parse_frame_tag(tag), Ok(AssemblyFrameTag::First)),
+        "first frame parser requires the initial tag"
+    );
     let message_key = MessageKey(cursor.u64(ParseError("missing first-frame message key"))?);
     let total_body_len = u32_to_usize(
         cursor.u32(ParseError("missing first-frame total body length"))?,
@@ -231,10 +234,10 @@ fn parse_continuation_frame_header(payload: &[u8]) -> Result<ParsedFrameHeader, 
 
     let mut cursor = PayloadCursor::new(payload);
     let tag = cursor.u8(ParseError("missing Hotline assembly tag"))?;
-    debug_assert!(matches!(
-        parse_frame_tag(tag),
-        Ok(AssemblyFrameTag::Continuation)
-    ));
+    debug_assert!(
+        matches!(parse_frame_tag(tag), Ok(AssemblyFrameTag::Continuation)),
+        "continuation parser requires the continuation tag"
+    );
     let message_key = MessageKey(cursor.u64(ParseError("missing continuation message key"))?);
     let sequence = FrameSequence(cursor.u32(ParseError("missing continuation sequence"))?);
     let is_last = parse_last_flag(cursor.u8(ParseError("missing continuation last flag"))?)?;

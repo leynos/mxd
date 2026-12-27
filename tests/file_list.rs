@@ -154,7 +154,11 @@ fn list_files_acl(test_stream: TestResult<(TestServer, TcpStream)>) -> TestResul
     debug!("login complete, getting file list");
     let names = get_file_list(&mut stream)?;
     info!(files = ?names, "got file list");
-    assert_eq!(names, vec!["fileA.txt", "fileC.txt"]);
+    assert_eq!(
+        names,
+        vec!["fileA.txt", "fileC.txt"],
+        "list files acl: names"
+    );
     Ok(())
 }
 
@@ -168,6 +172,10 @@ fn list_files_ignores_request_payload(
     debug!("sending decorated file list payload");
     let names = request_file_list(&mut stream, b"\x00\xffnot-a-param-block".to_vec(), 99)?;
     info!(files = ?names, "file list reply received");
-    assert_eq!(names, vec!["fileA.txt", "fileC.txt"]);
+    assert_eq!(
+        names,
+        vec!["fileA.txt", "fileC.txt"],
+        "list files ignores request payload: names"
+    );
     Ok(())
 }

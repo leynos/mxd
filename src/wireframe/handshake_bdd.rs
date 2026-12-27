@@ -158,7 +158,7 @@ async fn when_idle(world: &mut HandshakeWorld) -> Result<(), String> {
 fn then_code(world: &HandshakeWorld, code: u32) {
     let reply = world.reply_code();
     let value = assert_step_ok!(reply);
-    assert_eq!(value, code);
+    assert_eq!(value, code, "then code: value");
 }
 
 #[scenario(path = "tests/features/wireframe_handshake_hooks.feature", index = 0)]
@@ -193,5 +193,9 @@ fn dropping_the_world_signals_shutdown() {
 
     drop(world);
 
-    assert_eq!(receiver.try_recv(), Ok(()));
+    assert_eq!(
+        receiver.try_recv(),
+        Ok(()),
+        "dropping the world signals shutdown: receiver.try_recv()"
+    );
 }

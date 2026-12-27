@@ -111,7 +111,7 @@ fn when_verify_model(world: &VerificationWorld) -> Result<(), Box<dyn std::error
 fn then_verification_completes(
     world: &VerificationWorld,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    assert!(world.result()?.ran);
+    assert!(world.result()?.ran, "then verification completes");
     Ok(())
 }
 
@@ -155,7 +155,8 @@ fn then_out_of_order_property(world: &VerificationWorld) -> Result<(), Box<dyn s
     assert!(
         properties
             .iter()
-            .any(|property| property.name.contains("queued messages"))
+            .any(|property| property.name.contains("queued messages")),
+        "then out of order property"
     );
     Ok(())
 }

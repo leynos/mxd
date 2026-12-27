@@ -21,9 +21,18 @@ pub use cli_defs::{
 use ortho_config::OrthoConfig;
 
 const _: () = {
-    assert!(DEFAULT_ARGON2_M_COST == Params::DEFAULT_M_COST);
-    assert!(DEFAULT_ARGON2_T_COST == Params::DEFAULT_T_COST);
-    assert!(DEFAULT_ARGON2_P_COST == Params::DEFAULT_P_COST);
+    assert!(
+        DEFAULT_ARGON2_M_COST == Params::DEFAULT_M_COST,
+        "CLI memory cost must match Argon2"
+    );
+    assert!(
+        DEFAULT_ARGON2_T_COST == Params::DEFAULT_T_COST,
+        "CLI iteration count must match Argon2"
+    );
+    assert!(
+        DEFAULT_ARGON2_P_COST == Params::DEFAULT_P_COST,
+        "CLI parallelism must match Argon2"
+    );
 };
 
 /// Parsed CLI with resolved configuration values.

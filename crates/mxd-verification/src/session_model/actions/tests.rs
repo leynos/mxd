@@ -17,16 +17,29 @@ fn login_authenticates_client() {
     let next = apply_action(&state, &action);
 
     let session = next.sessions.first().expect("session exists");
-    assert!(session.is_authenticated());
-    assert_eq!(session.user_id, Some(42));
-    assert_eq!(session.privileges, DEFAULT_USER_PRIVILEGES);
-    assert!(matches!(
-        next.effects.last(),
-        Some(Effect::Authenticated {
-            client: 0,
-            user_id: 42
-        })
-    ));
+    assert!(
+        session.is_authenticated(),
+        "login authenticates client: expected session.is_authenticated()"
+    );
+    assert_eq!(
+        session.user_id,
+        Some(42),
+        "login authenticates client: session.user_id"
+    );
+    assert_eq!(
+        session.privileges, DEFAULT_USER_PRIVILEGES,
+        "login authenticates client: session.privileges"
+    );
+    assert!(
+        matches!(
+            next.effects.last(),
+            Some(Effect::Authenticated {
+                client: 0,
+                user_id: 42
+            })
+        ),
+        "login authenticates client"
+    );
 }
 
 #[test]
@@ -40,12 +53,18 @@ fn logout_clears_authentication() {
     let next = apply_action(&state, &action);
 
     let next_session = next.sessions.first().expect("session exists");
-    assert!(!next_session.is_authenticated());
-    assert_eq!(next_session.privileges, 0);
-    assert!(matches!(
-        next.effects.last(),
-        Some(Effect::LoggedOut { client: 0 })
-    ));
+    assert!(
+        !next_session.is_authenticated(),
+        "logout clears authentication: expected !next_session.is_authenticated()"
+    );
+    assert_eq!(
+        next_session.privileges, 0,
+        "logout clears authentication: next_session.privileges"
+    );
+    assert!(
+        matches!(next.effects.last(), Some(Effect::LoggedOut { client: 0 })),
+        "logout clears authentication"
+    );
 }
 
 #[test]
@@ -59,10 +78,11 @@ fn send_request_enqueues_message() {
     let next = apply_action(&state, &action);
 
     let queue = next.queues.first().expect("queue exists");
-    assert_eq!(queue.len(), 1);
+    assert_eq!(queue.len(), 1, "send request enqueues message: queue.len()");
     assert_eq!(
         queue.first().expect("message exists").request,
-        RequestType::GetFileList
+        RequestType::GetFileList,
+        "send request enqueues message"
     );
 }
 
@@ -174,18 +194,27 @@ fn is_valid_action_checks_login_precondition() {
         user_id: 1,
         privileges: 0,
     };
-    assert!(is_valid_action(&state, &action));
+    assert!(
+        is_valid_action(&state, &action),
+        "is valid action checks login precondition"
+    );
 
     // After login, another login should be invalid
     let next = apply_action(&state, &action);
-    assert!(!is_valid_action(&next, &action));
+    assert!(
+        !is_valid_action(&next, &action),
+        "is valid action checks login precondition"
+    );
 }
 
 #[test]
 fn is_valid_action_checks_logout_precondition() {
     let state = SystemState::new(2);
     let action = Action::Logout { client: 0 };
-    assert!(!is_valid_action(&state, &action)); // Not logged in
+    assert!(
+        !is_valid_action(&state, &action),
+        "is valid action checks logout precondition"
+    ); // Not logged in
 
     // After login, logout should be valid
     let next = apply_action(
@@ -196,7 +225,10 @@ fn is_valid_action_checks_logout_precondition() {
             privileges: 0,
         },
     );
-    assert!(is_valid_action(&next, &action));
+    assert!(
+        is_valid_action(&next, &action),
+        "is valid action checks logout precondition"
+    );
 }
 
 #[test]
@@ -206,7 +238,10 @@ fn is_valid_action_checks_deliver_precondition() {
         client: 0,
         queue_index: 0,
     };
-    assert!(!is_valid_action(&state, &action)); // Empty queue
+    assert!(
+        !is_valid_action(&state, &action),
+        "is valid action checks deliver precondition"
+    ); // Empty queue
 
     let next = apply_action(
         &state,
@@ -215,5 +250,8 @@ fn is_valid_action_checks_deliver_precondition() {
             request: RequestType::Ping,
         },
     );
-    assert!(is_valid_action(&next, &action));
+    assert!(
+        is_valid_action(&next, &action),
+        "is valid action checks deliver precondition"
+    );
 }

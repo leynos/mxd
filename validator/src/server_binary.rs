@@ -191,7 +191,10 @@ mod tests {
         )
         .expect("resolve binary");
 
-        assert_eq!(resolved, binary);
+        assert_eq!(
+            resolved, binary,
+            "explicit override wins when present: resolved"
+        );
     }
 
     #[test]
@@ -207,13 +210,16 @@ mod tests {
         )
         .expect_err("missing explicit binary should fail");
 
-        assert!(matches!(
-            err,
-            ServerBinaryError::MissingExplicitBinary {
-                env_var: VALIDATOR_SERVER_BINARY_ENV_VAR,
-                ..
-            }
-        ));
+        assert!(
+            matches!(
+                err,
+                ServerBinaryError::MissingExplicitBinary {
+                    env_var: VALIDATOR_SERVER_BINARY_ENV_VAR,
+                    ..
+                }
+            ),
+            "missing explicit override is reported"
+        );
     }
 
     #[test]
@@ -229,7 +235,10 @@ mod tests {
         let resolved = resolve_with_env(None, None, ValidatorBackend::Sqlite, temp_dir.path())
             .expect("resolve sqlite binary from default target path");
 
-        assert_eq!(resolved, binary);
+        assert_eq!(
+            resolved, binary,
+            "sqlite resolution uses default target path: resolved"
+        );
     }
 
     #[test]
@@ -252,6 +261,9 @@ mod tests {
         let resolved = resolve_with_env(None, None, ValidatorBackend::Postgres, temp_dir.path())
             .expect("resolve postgres binary from backend-specific target dir");
 
-        assert_eq!(resolved, postgres_binary);
+        assert_eq!(
+            resolved, postgres_binary,
+            "postgres resolution prefers postgres target dir: resolved"
+        );
     }
 }
