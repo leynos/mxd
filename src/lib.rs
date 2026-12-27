@@ -36,6 +36,7 @@ cfg_if::cfg_if! {
     }
 }
 
+pub mod authorization;
 pub mod commands;
 pub mod connection_flags;
 pub mod db;

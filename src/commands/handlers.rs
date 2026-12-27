@@ -55,7 +55,7 @@ impl Command {
         check_privilege_and_run(
             session_ref,
             &header,
-            Privileges::DOWNLOAD_FILE,
+            crate::authorization::AuthorizationPolicy::listing_privilege(),
             || async move {
                 let Some(uid) = session_ref.user_id else {
                     tracing::error!("authenticated session missing user id in file list handler");
@@ -65,7 +65,8 @@ impl Command {
                 };
                 let mut conn = pool.get().await?;
                 let files =
-                    crate::db::list_visible_root_file_nodes_for_user(&mut conn, uid).await?;
+                    crate::authorization::AuthorizationPolicy::visible_roots(&mut *conn, uid)
+                        .await?;
                 let params: Vec<(FieldId, &[u8])> = files
                     .iter()
                     .map(|f| (FieldId::FileName, f.name.as_bytes()))

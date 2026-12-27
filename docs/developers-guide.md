@@ -1189,6 +1189,13 @@ parameterized CTE that the Diesel query then drives.
 
 ### File-node repository API (`src/db/files.rs`)
 
+The file-name command uses `AuthorizationPolicy` for the session privilege and
+the matching catalogue permission. Only an authenticated user reaches
+`RootVisibility`. This domain port returns ordered names or a typed lookup
+failure. The database adapter translates user and group labels, combines grants
+and projects rows. Keep Diesel types and path lookup errors inside the adapter.
+The low-level path resolver is not an authorization check.
+
 The following functions are re-exported from `src/db/mod.rs`:
 
 - `create_file_node`: inserts a new file, folder, or alias node and returns

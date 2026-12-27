@@ -6,6 +6,7 @@
 
 mod articles;
 mod audit;
+mod authorization;
 mod bundles;
 mod categories;
 mod connection;

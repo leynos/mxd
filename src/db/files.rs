@@ -19,6 +19,7 @@ use tracing::{debug, info};
 #[cfg(all(feature = "sqlite", not(feature = "returning_clauses_for_sqlite_3_35")))]
 use super::insert::fetch_last_insert_rowid;
 use super::{
+    authorization::{DOWNLOAD_FILE_PERMISSION_CODE, PRINCIPAL_GROUP, PRINCIPAL_USER},
     connection::DbConnection,
     file_path::{FILE_NODE_BODY_SQL, FILE_NODE_STEP_SQL, build_path_cte_with_conn, prepare_path},
 };
@@ -32,9 +33,6 @@ use crate::models::{
     VisibleFileNode,
 };
 const RESOURCE_TYPE_FILE_NODE: &str = "file_node";
-const PRINCIPAL_USER: &str = "user";
-const PRINCIPAL_GROUP: &str = "group";
-const DOWNLOAD_FILE_PERMISSION_CODE: i32 = 2;
 const DOWNLOAD_FILE_PERMISSION_NAME: &str = "download_file";
 const DOWNLOAD_FILE_PERMISSION_DESCRIPTION: &str = "List or download a file node";
 

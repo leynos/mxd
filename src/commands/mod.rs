@@ -47,6 +47,9 @@ pub const NEWS_ERR_ARTICLE_NOT_FOUND: u32 = 6;
 /// Errors that can occur while processing commands.
 #[derive(Debug, Error)]
 pub enum CommandError {
+    /// File access policy could not establish visibility.
+    #[error(transparent)]
+    Authorization(#[from] crate::authorization::AuthorizationError),
     /// A database query failed.
     #[error("database error: {0}")]
     Database(#[from] diesel::result::Error),
