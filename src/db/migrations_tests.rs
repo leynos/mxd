@@ -48,3 +48,30 @@ async fn migration_watchdog_cancels_work_and_reports_the_applied_timeout() {
 
     assert_eq!(inner.to_string(), "migration execution exceeded 1ms");
 }
+
+#[tokio::test]
+async fn watchdog_allows_current_step_to_finish_and_blocks_the_next() {
+    let token = CancellationToken::new();
+    let mut finished = false;
+    let mut started_next = false;
+    let outcome = run_with_migration_timeout(Duration::ZERO, token.clone(), async {
+        super::ensure_migrations_not_cancelled(&token)?;
+        // The first step cannot finish before cancellation. The watchdog
+        // must poll it again during grace to observe its completion.
+        token.cancelled().await;
+        finished = true;
+        super::ensure_migrations_not_cancelled(&token)?;
+        started_next = true;
+        Ok::<(), DieselError>(())
+    })
+    .await;
+    assert!(
+        matches!(outcome, Err(DieselError::SerializationError(_))),
+        "timeout must win even if the worker completes"
+    );
+    assert!(finished, "the in-flight step must be polled through grace");
+    assert!(
+        !started_next,
+        "the next step must not start after cancellation"
+    );
+}
