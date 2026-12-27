@@ -159,6 +159,7 @@ impl Command {
     /// handled.
     pub async fn process(self, context: ProcessContext<'_>) -> Result<Transaction, CommandError> {
         let ProcessContext {
+            argon2,
             peer,
             pool,
             session,
@@ -168,6 +169,7 @@ impl Command {
         let mut transport = crate::server::outbound::ReplyBuffer::new();
         let messaging = crate::server::outbound::NoopOutboundMessaging;
         self.process_with_outbound(CommandContext {
+            argon2,
             peer,
             pool,
             session,
@@ -238,7 +240,6 @@ impl Command {
         session: &mut crate::handler::Session,
     ) -> Result<Transaction, CommandError> {
         match self {
-            Self::Login { req } => Self::process_login(peer, pool, session, req).await,
             Self::GetFileNameList { header } => {
                 Self::process_get_file_name_list(pool, session, header).await
             }
@@ -259,7 +260,8 @@ impl Command {
             Self::PostNewsArticle { header, req } => {
                 news_handlers::process_post_article(pool, session, header, req).await
             }
-            Self::GetUserNameList { .. }
+            Self::Login { .. }
+            | Self::GetUserNameList { .. }
             | Self::GetClientInfoText { .. }
             | Self::SetClientUserInfo { .. } => Err(CommandError::Invariant(
                 "presence command should be handled before execute",

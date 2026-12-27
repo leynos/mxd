@@ -274,7 +274,7 @@ fn build_app(context: AppBuildContext<'_>) -> wireframe::app::Result<HotlineApp>
         Some(tokio::runtime::Handle::current()),
     ));
     let outbound_messaging = WireframeOutboundMessaging::new(Arc::clone(&outbound_connection));
-    let router = WireframeRouter::new(Arc::clone(&compat), client_compat);
+    let router = WireframeRouter::new(Arc::clone(argon2), Arc::clone(&compat), client_compat);
     let protocol = HotlineProtocol::new(
         pool.clone(),
         Arc::clone(argon2),

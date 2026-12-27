@@ -53,6 +53,7 @@ fn setup_middleware_test(
     let messaging = Arc::new(NoopOutboundMessaging);
     let presence = Arc::new(PresenceRegistry::default());
     let router = WireframeRouter::new(
+        Arc::new(argon2::Argon2::default()),
         Arc::new(XorCompatibility::disabled()),
         Arc::new(ClientCompatibility::from_handshake(
             &HandshakeMetadata::default(),

@@ -169,6 +169,7 @@ fn error_transaction_sets_reply_flag() {
 
 fn test_router() -> WireframeRouter {
     WireframeRouter::new(
+        Arc::new(argon2::Argon2::default()),
         Arc::new(XorCompatibility::disabled()),
         Arc::new(ClientCompatibility::from_handshake(
             &HandshakeMetadata::default(),

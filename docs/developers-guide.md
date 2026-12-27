@@ -973,6 +973,15 @@ Diesel joinables are defined for bundle, category, and article relationships so
 query code can traverse `news_bundles`, `news_categories`, and `news_articles`
 without relying on ad-hoc SQL joins for the common schema edges.
 
+## Login verifier ownership
+
+The legacy handler passes its configured `Arc<Argon2>` in the required
+`ProcessContext::argon2` field. Wireframe callers pass the same shared verifier
+as the first argument of `WireframeRouter::new`. Both paths forward it through
+the command context. The stored password hash supplies the verification cost
+parameters. Changing the server defaults for newly created hashes does not
+rewrite existing hashes or change their encoded costs.
+
 ## Wireframe adapter context handoff
 
 The Wireframe adapter carries Hotline handshake metadata from the asynchronous

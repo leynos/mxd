@@ -71,6 +71,7 @@ impl GuardrailWorld {
 
     fn build_router(xor: XorCompatibility, handshake: &HandshakeMetadata) -> WireframeRouter {
         WireframeRouter::new(
+            Arc::new(argon2::Argon2::default()),
             Arc::new(xor),
             Arc::new(ClientCompatibility::from_handshake(handshake)),
         )

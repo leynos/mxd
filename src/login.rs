@@ -1,14 +1,10 @@
 //! Implementation of the login transaction.
 //!
 //! Validates user credentials against the database and updates session state
-//! on success. Login attempts are logged and rejected with appropriate error
+//! on success. Login attempts are logged by the command handler and rejected with appropriate error
 //! codes when validation fails.
 
 #![expect(clippy::big_endian_bytes, reason = "network protocol uses big-endian")]
-
-use std::net::SocketAddr;
-
-use tracing::{info, warn};
 
 use crate::{
     commands::CommandError,
@@ -37,15 +33,15 @@ pub struct LoginRequest {
 /// Returns an error if database access fails or credentials are invalid.
 #[must_use = "handle the result"]
 pub(crate) async fn handle_login(
-    peer: SocketAddr,
     session: &mut crate::handler::Session,
     pool: DbPool,
     req: LoginRequest,
+    argon2: &argon2::Argon2<'_>,
 ) -> Result<Transaction, CommandError> {
     let mut conn = pool.get().await?;
     let user = get_user_by_name(&mut conn, &req.username).await?;
     let (error, payload) = if let Some(u) = user {
-        if verify_password(&u.password, &req.password) {
+        if verify_password(argon2, &u.password, &req.password) {
             // Apply the current server policy until account-level privilege
             // persistence exists.
             let privileges = Privileges::default_user() | Privileges::NO_AGREEMENT;
@@ -65,19 +61,12 @@ pub(crate) async fn handle_login(
         header: reply_header(&req.header, error, payload.len()),
         payload,
     };
-    if error == 0 {
-        info!(%peer, username = %req.username, "authenticated");
-    } else {
-        warn!(%peer, username = %req.username, "authentication failed");
-    }
     Ok(reply)
 }
 
 #[cfg(test)]
 mod tests {
     //! Behavioural coverage for login edge cases.
-
-    use std::net::SocketAddr;
 
     use anyhow::anyhow;
     use test_util::{AnyError, DatabaseUrl, build_test_db, with_db};
@@ -112,7 +101,6 @@ mod tests {
             return Ok(());
         };
         let mut session = Session::default();
-        let peer: SocketAddr = "127.0.0.1:12345".parse()?;
         let req = LoginRequest {
             username: "alice".to_string(),
             password: "secret".to_string(),
@@ -127,7 +115,12 @@ mod tests {
             },
         };
 
-        let reply = rt.block_on(handle_login(peer, &mut session, db.pool(), req))?;
+        let reply = rt.block_on(handle_login(
+            &mut session,
+            db.pool(),
+            req,
+            &argon2::Argon2::default(),
+        ))?;
 
         if reply.header.error != 1 {
             return Err(anyhow!(

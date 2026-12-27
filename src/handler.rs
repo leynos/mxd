@@ -259,6 +259,7 @@ pub async fn handle_request(
     let tx = parse_transaction(frame)?;
     let cmd = Command::from_transaction(tx)?;
     cmd.process(ProcessContext {
+        argon2: Arc::clone(&ctx.argon2),
         peer: ctx.peer,
         pool: ctx.pool.clone(),
         session,

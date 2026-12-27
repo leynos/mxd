@@ -248,6 +248,7 @@ mod tests {
         let messaging = NoopOutboundMessaging;
         let presence = PresenceRegistry::default();
         let context = CommandContext {
+            argon2: std::sync::Arc::new(argon2::Argon2::default()),
             peer: match "127.0.0.1:12345".parse() {
                 Ok(peer) => peer,
                 Err(err) => panic!("valid loopback socket: {err}"),
