@@ -71,6 +71,9 @@ use diesel_cte_ext::{
     cte::{RecursiveBackend, WithRecursive},
 };
 
+/// Maximum number of recursive steps accepted from a file path.
+const MAX_FILE_DEPTH: usize = 256;
+
 /// Normalize a slash-delimited path string for use as a recursive-CTE parameter.
 ///
 /// Trims leading and trailing `/` characters, splits the remainder on `/`,
@@ -81,15 +84,15 @@ use diesel_cte_ext::{
 /// # Errors
 ///
 /// Returns [`FileNodeLookupError::InvalidPath`] if the path contains an empty
-/// interior segment. Returns [`FileNodeLookupError::Serde`] if JSON
+/// interior segment or exceeds 256 segments. Returns [`FileNodeLookupError::Serde`] if JSON
 /// serialization of the path segments fails.
 pub(crate) fn prepare_path(path: &str) -> Result<Option<(String, usize)>, FileNodeLookupError> {
     let trimmed = path.trim_matches('/');
     if trimmed.is_empty() {
         return Ok(None);
     }
-    let parts: Vec<&str> = trimmed.split('/').collect();
-    if parts.iter().any(|part| part.is_empty()) {
+    let parts: Vec<&str> = trimmed.split('/').take(MAX_FILE_DEPTH + 1).collect();
+    if parts.len() > MAX_FILE_DEPTH || parts.iter().any(|part| part.is_empty()) {
         return Err(FileNodeLookupError::InvalidPath);
     }
     let len = parts.len();
@@ -191,5 +194,25 @@ mod tests {
         let parsed: Vec<String> =
             serde_json::from_str(&json).expect("path JSON should parse as strings");
         assert_eq!(parsed.len(), len);
+    }
+
+    #[rstest]
+    #[case(256, true)]
+    #[case(257, false)]
+    #[case(100_000, false)]
+    fn bounded_recursion(#[case] depth: usize, #[case] accepted: bool) {
+        let path = "/a".repeat(depth);
+        let result = prepare_path(&path);
+        if accepted {
+            assert!(
+                matches!(result, Ok(Some((_,len))) if len == depth),
+                "exact depth should be accepted"
+            );
+        } else {
+            assert!(
+                matches!(result, Err(super::FileNodeLookupError::InvalidPath)),
+                "excessive depth should be refused"
+            );
+        }
     }
 }

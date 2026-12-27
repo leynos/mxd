@@ -328,3 +328,9 @@ invariants without changing runtime behaviour. Presence validation now also
 includes `rstest` routing coverage for `300/303/304`, a router-level
 `rstest-bdd` scenario for join/update/delete flows, and a direct unit test of
 the wireframe disconnect hook that emits `302`.
+
+### File path depth
+
+File-node lookup accepts at most 256 path segments. Leading and trailing
+slashes do not count. Shorten deeper paths before lookup. Empty interior
+segments remain invalid. News paths are unaffected.

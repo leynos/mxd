@@ -1177,7 +1177,7 @@ Symbols:
   trailing slashes, and serializes segments as a JSON array alongside the
   segment count. Returns `None` for root-only paths. Returns
   `FileNodeLookupError::InvalidPath` for paths containing empty interior
-  segments, such as `/Docs//guide.txt`.
+  segments, such as `/Docs//guide.txt`, or more than 256 segments.
 - `build_path_cte` (function): constructs the full
   `WITH RECURSIVE tree ...` query from seed, step, and body fragments.
 - `build_path_cte_with_conn` (function): convenience wrapper that infers the
@@ -1197,7 +1197,11 @@ The following functions are re-exported from `src/db/mod.rs`:
 - `list_child_file_nodes`: lists all direct children of a folder node.
 - `list_visible_root_file_nodes_for_user`: returns root nodes visible to a
   user via direct or group `resource_permissions`, merged with legacy `files`
-  and `file_acl` rows.
+  and `file_acl` rows. The visibility adapter uses one `UNION ALL` statement so
+  both grant sources share one snapshot. It compares borrowed names and kinds
+  in Rust string order and prefers visible modern rows for equal keys. Hidden
+  modern rows cannot suppress a legacy grant. Statement counts guard listing
+  and path traversal independently of host load.
 - `resolve_file_node_path`: walks a slash-delimited path through the CTE and
   returns the terminal node.
 - `resolve_alias_target`: follows an alias node to its target file node.

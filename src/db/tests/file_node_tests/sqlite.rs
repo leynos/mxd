@@ -145,10 +145,12 @@ pub(crate) async fn visible_root_files_merge_body(conn: &mut DbConnection) -> Re
         .await?
         .ok_or_else(|| anyhow::anyhow!("merge-user missing"))?;
 
-    let node_id = create_modern_file_node(conn, merge_user.id).await?;
-    let legacy_id = insert_legacy_file(conn).await?;
+    let (node_id, legacy_id) = distinct_source_ids(conn, merge_user.id).await?;
     let visible_before_grants = list_visible_root_file_nodes_for_user(conn, merge_user.id).await?;
-    assert_eq!(visible_before_grants.len(), 0);
+    assert!(
+        visible_before_grants.is_empty(),
+        "ungranted roots must be hidden"
+    );
 
     grant_modern_and_legacy_access(conn, merge_user.id, node_id, legacy_id).await?;
 
@@ -157,7 +159,54 @@ pub(crate) async fn visible_root_files_merge_body(conn: &mut DbConnection) -> Re
         .into_iter()
         .map(|node| node.name)
         .collect::<Vec<_>>();
-    assert_eq!(visible_names, vec!["legacy.txt", "modern.txt"]);
+    assert_eq!(
+        visible_names,
+        vec!["legacy.txt", "modern.txt"],
+        "distinct names must be ordered"
+    );
+    verify_collision(conn, merge_user.id, node_id, legacy_id).await
+}
+
+/// Offset the legacy sequence to make the source of a merged row observable.
+async fn distinct_source_ids(
+    conn: &mut DbConnection,
+    user_id: i32,
+) -> Result<(i32, i32), AnyError> {
+    let node_id = create_modern_file_node(conn, user_id).await?;
+    diesel::insert_into(legacy_files::files)
+        .values((
+            legacy_files::name.eq("hidden.txt"),
+            legacy_files::object_key.eq("objects/hidden.txt"),
+            legacy_files::size.eq(0_i64),
+        ))
+        .execute(conn)
+        .await?;
+    let legacy_id = insert_legacy_file(conn).await?;
+    anyhow::ensure!(
+        node_id != legacy_id,
+        "collision fixture must distinguish source IDs"
+    );
+    Ok((node_id, legacy_id))
+}
+
+/// Identical names must preserve the modern identity in a single query.
+async fn verify_collision(
+    conn: &mut DbConnection,
+    user_id: i32,
+    node_id: i32,
+    legacy_id: i32,
+) -> Result<(), AnyError> {
+    // Make the keys collide but keep IDs distinct so the winning source is observable.
+    diesel::update(legacy_files::files.find(legacy_id))
+        .set(legacy_files::name.eq("modern.txt"))
+        .execute(conn)
+        .await?;
+    check_query_counts(conn, user_id).await?;
+    let merged = list_visible_root_file_nodes_for_user(conn, user_id).await?;
+    anyhow::ensure!(
+        matches!(merged.as_slice(), [node] if node.id == node_id && node.name == "modern.txt"),
+        "expected one modern row: {merged:?}"
+    );
     Ok(())
 }
 
@@ -234,4 +283,44 @@ async fn test_audit_features(#[future] migrated_conn: Result<DbConnection, AnyEr
     audit_sqlite_features(&mut conn)
         .await
         .expect("sqlite feature audit failed");
+}
+
+/// Count statements rather than timing the shared test host.
+async fn check_query_counts(conn: &mut DbConnection, user_id: i32) -> Result<(), AnyError> {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    use diesel::connection::InstrumentationEvent;
+    use diesel_async::AsyncConnection;
+
+    let queries = Arc::new(AtomicUsize::new(0));
+    let observed = Arc::clone(&queries);
+    conn.set_instrumentation(move |event: InstrumentationEvent<'_>| {
+        if matches!(event, InstrumentationEvent::StartQuery { .. }) {
+            observed.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+    let _visible = list_visible_root_file_nodes_for_user(conn, user_id).await?;
+    assert_eq!(
+        queries.swap(0, Ordering::Relaxed),
+        1,
+        "root listing must use a single statement"
+    );
+    let resolved = crate::db::resolve_file_node_path(conn, "modern.txt").await?;
+    assert!(resolved.is_some(), "expected an existing path");
+    assert_eq!(
+        queries.swap(0, Ordering::Relaxed),
+        2,
+        "resolve with one CTE and one lookup"
+    );
+    let absent = crate::db::resolve_file_node_path(conn, &"/absent".repeat(256)).await?;
+    assert!(absent.is_none(), "unexpected deep path match");
+    assert_eq!(
+        queries.as_ref().load(Ordering::Relaxed),
+        1,
+        "missing path must not query per segment"
+    );
+    Ok(())
 }
