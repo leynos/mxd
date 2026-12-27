@@ -68,6 +68,11 @@ reviewed targets. An invalid level or a second subscriber installation stops
 startup. The command still reports the underlying audit error and exits
 unsuccessfully when warnings are filtered.
 
+At `info`, permission grants include the resource identifier. At `debug`,
+visibility queries include user identifiers and result counts, and lookups
+report path depth without exposing path components. Invalid paths produce
+warnings and database failures produce errors.
+
 ## Launching the legacy server
 
 - Build the sqlite variant with `make sqlite` or the postgres variant with
