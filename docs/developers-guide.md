@@ -973,6 +973,18 @@ Diesel joinables are defined for bundle, category, and article relationships so
 query code can traverse `news_bundles`, `news_categories`, and `news_articles`
 without relying on ad-hoc SQL joins for the common schema edges.
 
+## Production tracing
+
+Both binary entry points use `src/bin/support/mod.rs` to install a
+`tracing-subscriber` text formatter before runtime construction. The initial
+target list admits `mxd::server::audit_report` only. Review event fields before
+adding targets. The filter ignores `RUST_LOG` and accepts a single
+`MXD_LOG_LEVEL` threshold. Verify the default warning and its bounded
+`capability` label with
+`cargo test --features "sqlite test-support" --test sqlite_audit_rejection`.
+The failure injection exists only with test support. No metrics exporter is
+installed by this path.
+
 ## Wireframe adapter context handoff
 
 The Wireframe adapter carries Hotline handshake metadata from the asynchronous

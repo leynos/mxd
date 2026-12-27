@@ -79,7 +79,8 @@ fn create_user_reports_rejection(#[case] capability: &str, #[case] expected: &st
     let temp_dir = TempDir::new().context("create temporary directory")?;
     let database = temp_dir.path().join("rejected.mxd.db");
 
-    let output = run_create_user(&database, capability)?;
+    let output = run_create_user(&database, capability, "warn")?;
+    assert_warning(&output, capability)?;
     assert_audit_rejected(&output, expected)?;
 
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -160,6 +161,7 @@ fn assert_server_fails_before_binding(run: &ServerRun) -> Result<()> {
         .with_context(|| format!("run {}", run.server.name()))?;
     drop(occupied);
 
+    assert_warning(&output, run.capability)?;
     assert_audit_rejected(&output, run.expected)?;
     ensure!(
         !stderr(&output).contains(run.bind_error),
@@ -252,12 +254,13 @@ async fn table_names(database: &Path) -> Result<Vec<String>> {
 ///
 /// The Argon2 costs are lowered because the password is hashed before the
 /// audit runs; this test is about the audit's ordering, not key stretching.
-fn run_create_user(database: &Path, capability: &str) -> Result<Output> {
+fn run_create_user(database: &Path, capability: &str, level: &str) -> Result<Output> {
     let environment = TempDir::new().context("create isolated configuration root")?;
     stage_discovery_directories(environment.path())?;
 
     Command::new(env!("CARGO_BIN_EXE_mxd-wireframe-server"))
         .env_clear()
+        .env("MXD_LOG_LEVEL", level)
         .env("HOME", environment.path().join("home"))
         .env("XDG_CONFIG_HOME", environment.path().join("xdg-home"))
         .env("XDG_CONFIG_DIRS", environment.path().join("xdg-dirs"))
@@ -309,9 +312,7 @@ fn occupy_local_port() -> Result<(TcpListener, String)> {
 
 /// Assert the process failed the way a rejected audit requires.
 ///
-/// The capability is asserted by its operator-facing description, `expected`,
-/// rather than its label, because the description is what reaches standard
-/// error; the label is covered by the in-process event tests.
+/// Check the command diagnostic separately from the structured warning.
 fn assert_audit_rejected(output: &Output, expected: &str) -> Result<()> {
     ensure!(
         !output.status.success(),
@@ -337,3 +338,29 @@ fn stderr(output: &Output) -> String { String::from_utf8_lossy(&output.stderr).i
 
 /// Decode the subprocess's standard output for assertion messages.
 fn stdout(output: &Output) -> String { String::from_utf8_lossy(&output.stdout).into_owned() }
+
+fn assert_warning(output: &Output, capability: &str) -> Result<()> {
+    let log = stderr(output);
+    let mut warnings = log
+        .lines()
+        .filter(|line| line.contains("WARN") && line.contains(AUDIT_CONTEXT));
+    let event = warnings.next().context("missing production audit event")?;
+    ensure!(
+        event.contains(&format!("capability=\"{capability}\"")),
+        "unexpected capability: {event}"
+    );
+    ensure!(warnings.next().is_none(), "duplicate audit warning");
+    Ok(())
+}
+
+#[test]
+fn filtering_keeps_command_failure() -> Result<()> {
+    let directory = TempDir::new()?;
+    let output = run_create_user(&directory.path().join("filtered.db"), "version", "error")?;
+    assert_audit_rejected(&output, "sqlite version")?;
+    ensure!(
+        !stderr(&output).contains("capability="),
+        "warning should be filtered"
+    );
+    Ok(())
+}
