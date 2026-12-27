@@ -212,19 +212,16 @@ interrogate: ## Enforce complete Python docstring coverage
 	    exit 1; \
 	  fi
 
-lint: interrogate lint-postgres lint-sqlite lint-wireframe-only ## Run Clippy and Whitaker for all feature sets
+lint: interrogate lint-postgres lint-sqlite lint-wireframe-only ## Check documentation and lint all feature sets
 
-lint-postgres: ## Run Clippy and Whitaker with the postgres backend
-	$(CARGO) clippy $(TEST_POSTGRES_FEATURES) $(CLIPPY_FLAGS)
-	env -u CARGO_ENCODED_RUSTFLAGS RUSTFLAGS="-D warnings" CARGO_UNSTABLE_CODEGEN_BACKEND=true CARGO_PROFILE_DEV_CODEGEN_BACKEND=llvm $(WHITAKER) --all -- --workspace $(TEST_POSTGRES_FEATURES) --all-targets
+lint-postgres: private LANE_FLAGS := $(TEST_POSTGRES_FEATURES)
+lint-sqlite: private LANE_FLAGS := $(TEST_SQLITE_FEATURES)
+lint-wireframe-only: private LANE_FLAGS := $(WIREFRAME_ONLY_FEATURES)
 
-lint-sqlite: ## Run Clippy and Whitaker with the sqlite backend
-	$(CARGO) clippy $(TEST_SQLITE_FEATURES) $(CLIPPY_FLAGS)
-	env -u CARGO_ENCODED_RUSTFLAGS RUSTFLAGS="-D warnings" CARGO_UNSTABLE_CODEGEN_BACKEND=true CARGO_PROFILE_DEV_CODEGEN_BACKEND=llvm $(WHITAKER) --all -- --workspace $(TEST_SQLITE_FEATURES) --all-targets
-
-lint-wireframe-only: ## Run Clippy and Whitaker with legacy networking disabled
-	$(CARGO) clippy $(WIREFRAME_ONLY_FEATURES) $(CLIPPY_FLAGS)
-	env -u CARGO_ENCODED_RUSTFLAGS RUSTFLAGS="-D warnings" CARGO_UNSTABLE_CODEGEN_BACKEND=true CARGO_PROFILE_DEV_CODEGEN_BACKEND=llvm $(WHITAKER) --all -- --workspace $(WIREFRAME_ONLY_FEATURES) --all-targets
+lint-postgres lint-sqlite lint-wireframe-only: ## Run rustdoc, Clippy and Whitaker for one lane
+	env -u CARGO_ENCODED_RUSTDOCFLAGS RUSTDOCFLAGS="$${RUSTDOCFLAGS:+$$RUSTDOCFLAGS }-D warnings" $(CARGO) doc --workspace --no-deps $(LANE_FLAGS)
+	$(CARGO) clippy $(LANE_FLAGS) $(CLIPPY_FLAGS)
+	env -u CARGO_ENCODED_RUSTFLAGS RUSTFLAGS="-D warnings" CARGO_UNSTABLE_CODEGEN_BACKEND=true CARGO_PROFILE_DEV_CODEGEN_BACKEND=llvm $(WHITAKER) --all -- --workspace $(LANE_FLAGS) --all-targets
 
 markdownlint: spelling ## Lint Markdown files and enforce spelling
 	$(MDLINT) "**/*.md" "#.uv-cache" "#.uv-tools"
