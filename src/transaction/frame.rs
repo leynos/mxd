@@ -20,6 +20,7 @@ use super::{
     params::validate_payload,
 };
 
+/// Apply one deadline to the complete asynchronous frame operation.
 async fn io_with_timeout<F, T>(timeout_dur: Duration, operation: F) -> Result<T, TransactionError>
 where
     F: std::future::Future<Output = std::io::Result<T>>,
@@ -30,6 +31,7 @@ where
         .map_err(Into::into)
 }
 
+/// Read exactly the requested bytes before the per-operation deadline.
 async fn read_timeout_exact<R: AsyncRead + Unpin>(
     r: &mut R,
     buf: &mut [u8],
@@ -40,6 +42,7 @@ async fn read_timeout_exact<R: AsyncRead + Unpin>(
         .map(|_| ())
 }
 
+/// Write all frame bytes before the per-operation deadline.
 async fn write_timeout_all<W: AsyncWrite + Unpin>(
     w: &mut W,
     buf: &[u8],
@@ -211,6 +214,7 @@ impl Transaction {
     }
 }
 
+/// Read and validate one physical frame from the transaction stream.
 pub(super) async fn read_frame<R: AsyncRead + Unpin>(
     rdr: &mut R,
     timeout_dur: Duration,
@@ -230,6 +234,7 @@ pub(super) async fn read_frame<R: AsyncRead + Unpin>(
     Ok((hdr, data))
 }
 
+/// Write a frame with its encoded header and payload.
 pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
     wtr: &mut W,
     mut hdr: FrameHeader,
@@ -243,6 +248,7 @@ pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
     write_timeout_all(wtr, chunk, timeout_dur).await
 }
 
+/// Read the next bounded chunk while preserving stream timeout semantics.
 pub(super) async fn read_stream_chunk<R: AsyncRead + Unpin>(
     rdr: &mut R,
     buf: &mut [u8],
@@ -251,4 +257,5 @@ pub(super) async fn read_stream_chunk<R: AsyncRead + Unpin>(
     read_timeout_exact(rdr, buf, timeout_dur).await
 }
 
+/// Default timeout shared by transaction stream operations.
 pub(super) const fn default_timeout() -> Duration { IO_TIMEOUT }

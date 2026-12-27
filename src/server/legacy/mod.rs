@@ -73,7 +73,9 @@ struct ServerResources {
 
 /// An accepted TCP connection with its peer address.
 struct AcceptedConnection {
+    /// Socket retained while the legacy connection is being served.
     socket: TcpStream,
+    /// Remote address associated with the accepted socket.
     peer: SocketAddr,
 }
 
@@ -132,6 +134,7 @@ fn is_postgres_url(s: &str) -> bool {
 #[cfg(any(test, feature = "test-support"))]
 mod test_helpers;
 
+/// Create a connection pool for the selected database URL.
 async fn create_pool(database: &str) -> Result<DbPool, PoolError> {
     #[cfg(all(feature = "postgres", not(feature = "sqlite")))]
     if is_postgres_url(database) {
@@ -169,6 +172,7 @@ async fn setup_database(database: &str, migration_timeout_secs: Option<u64>) -> 
     Ok(pool)
 }
 
+/// Accept clients while completed handlers are reaped.
 async fn accept_connections(
     listener: TcpListener,
     pool: DbPool,
@@ -218,6 +222,7 @@ fn handle_accept_result(
     }
 }
 
+/// Start a handler task for one newly accepted legacy connection.
 fn spawn_client_handler(
     conn: AcceptedConnection,
     resources: ServerResources,
@@ -237,6 +242,7 @@ fn spawn_client_handler(
     });
 }
 
+/// Wait for every client task to finish during shutdown.
 async fn await_spawned_tasks(join_set: &mut JoinSet<()>) {
     while let Some(res) = join_set.join_next().await {
         if let Err(e) = res {
@@ -282,6 +288,7 @@ async fn handle_client(
     Ok(())
 }
 
+/// Read and answer the legacy handshake before client routing.
 async fn perform_handshake<R, W>(reader: &mut R, writer: &mut W) -> Result<()>
 where
     R: tokio::io::AsyncRead + Unpin,
@@ -342,6 +349,7 @@ async fn shutdown_signal() {
     }
 }
 
+/// Wait for the process shutdown signal.
 async fn wait_for_ctrl_c() {
     if let Err(err) = tokio::signal::ctrl_c().await {
         eprintln!("failed to listen for Ctrl-C: {err}");

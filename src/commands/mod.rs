@@ -211,6 +211,7 @@ impl Command {
         }
     }
 
+    /// Dispatch presence commands using the request's authenticated session.
     async fn process_presence_command(
         self,
         context: CommandContext<'_>,
@@ -231,6 +232,7 @@ impl Command {
         }
     }
 
+    /// Validate a decoded request and hand it to its feature-specific handler.
     async fn execute(
         self,
         peer: SocketAddr,

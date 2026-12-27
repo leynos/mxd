@@ -36,6 +36,7 @@ use crate::{
 };
 
 impl Command {
+    /// Authenticate a login request and return its protocol response.
     pub(super) async fn process_login(
         peer: SocketAddr,
         pool: DbPool,
@@ -45,6 +46,7 @@ impl Command {
         handle_login(peer, session, pool, req).await
     }
 
+    /// Resolve visible file roots and encode their names for the requesting session.
     pub(super) async fn process_get_file_name_list(
         pool: DbPool,
         session: &mut crate::handler::Session,
@@ -80,6 +82,7 @@ impl Command {
         .await
     }
 
+    /// Authenticate a peer and register its session before publishing presence.
     pub(super) async fn process_login_with_presence(
         context: CommandContext<'_>,
         req: LoginRequest,
@@ -116,6 +119,7 @@ impl Command {
         Ok(())
     }
 
+    /// Build the online-user roster with the caller’s privilege-filtered fields.
     pub(super) fn process_get_user_name_list(
         context: CommandContext<'_>,
         header: &FrameHeader,
@@ -138,6 +142,7 @@ impl Command {
         Ok(())
     }
 
+    /// Return the requested client's display information after access checks.
     pub(super) async fn process_get_client_info_text(
         context: CommandContext<'_>,
         header: FrameHeader,
@@ -176,6 +181,7 @@ impl Command {
         Ok(())
     }
 
+    /// Apply an authorized client profile update and notify affected peers.
     pub(super) async fn process_set_client_user_info(
         context: CommandContext<'_>,
         header: FrameHeader,
@@ -223,6 +229,7 @@ impl Command {
         Ok(())
     }
 
+    /// Reject malformed payloads without dispatching their command.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "signature required by Command.process dispatch"
@@ -234,6 +241,7 @@ impl Command {
         }
     }
 
+    /// Translate an unknown command into the protocol error reply.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "signature required by Command.process dispatch"
@@ -243,6 +251,7 @@ impl Command {
     }
 }
 
+/// Log an unknown command and retain its request correlation in the reply.
 fn handle_unknown(peer: SocketAddr, header: &FrameHeader) -> Transaction {
     tracing::warn!(%peer, ty = %header.ty, "unknown transaction");
     Transaction {
@@ -251,6 +260,7 @@ fn handle_unknown(peer: SocketAddr, header: &FrameHeader) -> Transaction {
     }
 }
 
+/// Construct a successful reply with no parameter payload.
 fn empty_success_reply(header: &FrameHeader) -> Transaction {
     Transaction {
         header: reply_header(header, 0, 0),
@@ -258,6 +268,7 @@ fn empty_success_reply(header: &FrameHeader) -> Transaction {
     }
 }
 
+/// Update only profile fields supplied by the request.
 fn apply_user_info_update(session: &mut crate::handler::Session, update: UserInfoUpdate) {
     if let Some(display_name) = update.display_name {
         session.display_name = display_name;
@@ -278,6 +289,7 @@ fn apply_user_info_update(session: &mut crate::handler::Session, update: UserInf
     }
 }
 
+/// Retry a presence notification for each peer while preserving delivery order.
 async fn push_with_retry_to_peers(
     messaging: &dyn OutboundMessaging,
     connection_ids: &[crate::server::outbound::OutboundConnectionId],
@@ -288,6 +300,7 @@ async fn push_with_retry_to_peers(
     }
 }
 
+/// Retry one peer notification within the configured attempt budget.
 async fn push_with_retry_to_peer(
     messaging: &dyn OutboundMessaging,
     connection_id: crate::server::outbound::OutboundConnectionId,
@@ -302,6 +315,7 @@ async fn push_with_retry_to_peer(
     }
 }
 
+/// Apply bounded delays between failed outbound notification attempts.
 async fn push_with_retry(
     messaging: &dyn OutboundMessaging,
     connection_id: crate::server::outbound::OutboundConnectionId,
@@ -329,12 +343,18 @@ async fn push_with_retry(
     Err(crate::server::outbound::OutboundError::TargetUnavailable)
 }
 
+/// Dependencies required to publish a presence change from a command.
 pub(super) struct PresenceContext<'a> {
+    /// Transport used to write the resulting protocol response.
     pub(super) transport: &'a mut dyn OutboundTransport,
+    /// Messaging port for publishing updates to connected peers.
     pub(super) messaging: &'a dyn OutboundMessaging,
+    /// Registry used to resolve the current connected sessions.
     pub(super) presence: &'a PresenceRegistry,
 }
 
+/// Maximum attempts for one presence notification.
 const PRESENCE_PUSH_RETRY_ATTEMPTS: usize = 5;
 
+/// Delay between unsuccessful presence notification attempts.
 const PRESENCE_PUSH_RETRY_DELAY: Duration = Duration::from_millis(50);

@@ -47,8 +47,11 @@ pub(crate) const fn headers_match(first: &FrameHeader, next: &FrameHeader) -> bo
 /// [`read_streaming_transaction`](Self::read_streaming_transaction) to obtain
 /// a [`StreamingTransaction`] that yields fragments incrementally.
 pub struct TransactionReader<R> {
+    /// Reader state for buffered transactions and their configured limits.
     reader: R,
+    /// Underlying asynchronous byte source.
     timeout: Duration,
+    /// Maximum accepted transaction payload size.
     max_payload: usize,
 }
 

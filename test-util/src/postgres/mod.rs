@@ -30,6 +30,7 @@ use embedded::{
 pub struct PostgresTestDb {
     /// The connection URL for the test database.
     pub url: DatabaseUrl,
+    /// Retain the embedded server for the database pool lifetime.
     _embedded: EmbeddedPg,
 }
 

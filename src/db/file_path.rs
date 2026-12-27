@@ -6,6 +6,7 @@
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "postgres")] {
+        /// Match the next file name at the one-based JSON segment position.
         macro_rules! step_sql {
             () => {
                 concat!(
@@ -25,6 +26,7 @@ cfg_if::cfg_if! {
         /// matches the path segment count, passed as Postgres bind parameter `$2`.
         pub(crate) const FILE_NODE_BODY_SQL: &str = "SELECT id FROM tree WHERE idx = $2";
     } else {
+        /// Build one recursive SQL step for walking a file path.
         macro_rules! step_sql {
             () => {
                 concat!(

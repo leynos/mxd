@@ -22,9 +22,12 @@ pub type SetupFn = fn(DatabaseUrl) -> Result<(), AnyError>;
 
 /// Holds a database pool and the guard needed to keep the database alive.
 pub struct TestDb {
+    /// The pool keeps the fixture database available to callers.
     pool: DbPool,
+    /// The guard keeps the SQLite file alive for the pool lifetime.
     #[cfg(feature = "sqlite")]
     _temp_dir: TempDir,
+    /// Keep the PostgreSQL database alive for the lifetime of the pool.
     #[cfg(feature = "postgres")]
     _postgres: PostgresTestDb,
 }
@@ -35,6 +38,7 @@ impl TestDb {
     pub fn pool(&self) -> DbPool { self.pool.clone() }
 }
 
+/// Create an isolated SQLite file and its connection URL.
 #[cfg(all(feature = "sqlite", not(feature = "postgres")))]
 fn sqlite_temp_dir_and_url() -> Result<(TempDir, DatabaseUrl), AnyError> {
     let temp_dir = TempDir::new()?;
@@ -46,6 +50,7 @@ fn sqlite_temp_dir_and_url() -> Result<(TempDir, DatabaseUrl), AnyError> {
     Ok((temp_dir, db_url))
 }
 
+/// Wrap the pool with the guard that owns the database file.
 #[cfg(all(feature = "sqlite", not(feature = "postgres")))]
 const fn sqlite_test_db(pool: DbPool, temp_dir: TempDir) -> TestDb {
     TestDb {
@@ -54,6 +59,7 @@ const fn sqlite_test_db(pool: DbPool, temp_dir: TempDir) -> TestDb {
     }
 }
 
+/// Pair a pool with its PostgreSQL database guard.
 #[cfg(all(feature = "postgres", not(feature = "sqlite")))]
 const fn postgres_test_db(pool: DbPool, db: PostgresTestDb) -> TestDb {
     TestDb {
@@ -62,6 +68,7 @@ const fn postgres_test_db(pool: DbPool, db: PostgresTestDb) -> TestDb {
     }
 }
 
+/// Convert supported panic payloads to readable text for setup failures.
 fn panic_payload_to_string(payload: &(dyn Any + Send)) -> String {
     if let Some(message) = payload.downcast_ref::<String>() {
         return message.clone();
@@ -72,6 +79,7 @@ fn panic_payload_to_string(payload: &(dyn Any + Send)) -> String {
     "non-string panic payload".to_owned()
 }
 
+/// Run database setup on a helper thread when the caller already has a runtime.
 async fn run_setup_fn(
     setup: SetupFn,
     db_url: DatabaseUrl,
@@ -105,8 +113,11 @@ async fn run_setup_fn(
 /// Failure messages naming the backend a test database was built on.
 #[cfg(any(feature = "sqlite", feature = "postgres"))]
 struct BackendContext {
+    /// Carry backend-specific context for fixture and pool failures.
     setup: &'static str,
+    /// Describe failure to execute the database setup callback.
     join: &'static str,
+    /// Describe failure to receive setup from the helper thread.
     pool: &'static str,
 }
 
@@ -126,6 +137,7 @@ async fn prepare_pool(
     establish_pool(db_url.as_str()).await.context(context.pool)
 }
 
+/// Messages attach backend identity to setup and pool errors.
 #[cfg(all(feature = "sqlite", not(feature = "postgres")))]
 const SQLITE: BackendContext = BackendContext {
     setup: "failed to run SQLite test database setup",
@@ -133,6 +145,7 @@ const SQLITE: BackendContext = BackendContext {
     pool: "failed to establish SQLite connection pool",
 };
 
+/// Use these messages when preparing a PostgreSQL-backed fixture.
 #[cfg(all(feature = "postgres", not(feature = "sqlite")))]
 const POSTGRES: BackendContext = BackendContext {
     setup: "failed to run Postgres test database setup",
@@ -140,6 +153,7 @@ const POSTGRES: BackendContext = BackendContext {
     pool: "failed to establish Postgres connection pool",
 };
 
+/// Run setup outside an active runtime before opening the pool.
 #[cfg(all(feature = "sqlite", not(feature = "postgres")))]
 async fn build_sqlite_test_db_async(setup: SetupFn) -> Result<Option<TestDb>, AnyError> {
     let (temp_dir, db_url) = sqlite_temp_dir_and_url()?;
@@ -147,6 +161,7 @@ async fn build_sqlite_test_db_async(setup: SetupFn) -> Result<Option<TestDb>, An
     Ok(Some(sqlite_test_db(pool, temp_dir)))
 }
 
+/// Create the pool while retaining ownership of the PostgreSQL fixture.
 #[cfg(all(feature = "postgres", not(feature = "sqlite")))]
 async fn build_postgres_test_db_async(setup: SetupFn) -> Result<Option<TestDb>, AnyError> {
     let db = PostgresTestDb::new_async().await?;
@@ -154,6 +169,7 @@ async fn build_postgres_test_db_async(setup: SetupFn) -> Result<Option<TestDb>, 
     Ok(Some(postgres_test_db(pool, db)))
 }
 
+/// Select the fixture constructor for the compiled database backend.
 macro_rules! dispatch_by_backend {
     ($sqlite_expr:expr, $postgres_expr:expr, $fallback:block) => {{
         #[cfg(all(feature = "sqlite", not(feature = "postgres")))]

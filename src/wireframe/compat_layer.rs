@@ -34,7 +34,9 @@ const ERR_INTERNAL: u32 = 3;
 /// - [`on_reply`](Self::on_reply) — augments the reply with client-specific extras (e.g. banner
 ///   fields for Hotline 1.9).
 pub(crate) struct CompatibilityLayer<'a> {
+    /// Chooses authentication behaviour from the classified client.
     auth_strategy: &'a dyn AuthStrategy,
+    /// Adds negotiated compatibility fields to successful login replies.
     login_reply_augmenter: &'a dyn LoginReplyAugmenter,
 }
 
@@ -78,7 +80,9 @@ impl<'a> CompatibilityLayer<'a> {
 
 /// Request-side compatibility hooks evaluated before auth strategy selection.
 pub(crate) struct RequestCompatibility<'a> {
+    /// Applies request-side XOR and client classification before routing.
     xor: &'a XorCompatibility,
+    /// Supplies the handshake and login details used for client classification.
     client: &'a ClientCompatibility,
 }
 

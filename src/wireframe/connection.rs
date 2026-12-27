@@ -1,14 +1,6 @@
-//! Connection-scoped state for the Wireframe adapter.
-//!
-//! The Wireframe runtime executes each accepted TCP connection inside its own
-//! Tokio task. During the Hotline handshake we need to retain the negotiated
-//! metadata (sub-protocol ID and sub-version) so later routing and
-//! compatibility shims can branch on the client's capabilities. This module
-//! keeps handshake metadata and peer information in Tokio task-local storage so
-//! connection setup can seed the app factory with the negotiated context even
-//! when Tokio migrates the task across worker threads. Wireframe's synchronous
-//! app factory runs after the handshake future resolves, so this module also
-//! mirrors the scoped value in a task-ID keyed registry for that hand-off.
+//! Keep peer and handshake data in Tokio task-local storage across thread
+//! changes. The synchronous app factory retrieves the negotiated metadata by
+//! task ID after the handshake future resolves.
 
 #![expect(clippy::big_endian_bytes, reason = "network protocol uses big-endian")]
 
@@ -69,7 +61,9 @@ impl From<&Handshake> for HandshakeMetadata {
 /// Connection-scoped handshake and peer metadata.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConnectionContext {
+    /// Handshake values shared by routing and login policy.
     handshake: HandshakeMetadata,
+    /// Transport peer address used for session and audit context.
     peer: Option<SocketAddr>,
 }
 
@@ -119,19 +113,23 @@ fn registry() -> &'static ContextRegistry<Id, ConnectionContext> {
     CONNECTION_CONTEXT_REGISTRY.get_or_init(ContextRegistry::default)
 }
 
+/// Returns the current Tokio task identifier when called in a runtime.
 fn current_task_id() -> Option<Id> { task::try_id() }
 
+/// Associates connection metadata with the current task for nested handlers.
 fn store_registry_context(context: &ConnectionContext) {
     if let Some(task_id) = current_task_id() {
         registry().store(task_id, context.clone());
     }
 }
 
+/// Reads metadata previously associated with the current task.
 fn registry_context() -> Option<ConnectionContext> {
     let task_id = current_task_id()?;
     registry().get(&task_id)
 }
 
+/// Removes and returns task metadata when a connection finishes.
 fn take_registry_context() -> Option<ConnectionContext> {
     let task_id = current_task_id()?;
     registry().take(&task_id)

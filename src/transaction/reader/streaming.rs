@@ -17,10 +17,15 @@ use crate::transaction::{
 
 /// Initialization data for constructing a `StreamingTransaction`.
 pub(super) struct StreamingTransactionInit {
+    /// State needed to continue a transaction after its first frame.
     pub first_hdr: FrameHeader,
+    /// Validated header from the first physical frame.
     pub first_chunk: Vec<u8>,
+    /// Bytes already read after the first frame header.
     pub remaining: u32,
+    /// Declared payload bytes still to arrive.
     pub timeout: Duration,
+    /// Maximum aggregate payload size for this stream.
     pub max_total: usize,
 }
 
@@ -93,12 +98,19 @@ pub struct TransactionFragment {
 /// [`next_fragment`](Self::next_fragment) repeatedly to consume the payload
 /// without buffering the entire content in memory.
 pub struct StreamingTransaction<'a, R> {
+    /// Borrowing stream that yields one bounded transaction at a time.
     reader: &'a mut R,
+    /// Source retained for continuation-frame reads.
     first_header: FrameHeader,
+    /// Header whose identity and declared size govern continuation frames.
     timeout: Duration,
+    /// Remaining payload bytes declared by the transaction.
     remaining: u32,
+    /// Payload offset used to validate continuation positions.
     offset: u32,
+    /// First-frame bytes pending delivery to the consumer.
     pending_first: Option<Vec<u8>>,
+    /// Aggregate payload ceiling enforced before bytes are yielded.
     max_total: usize,
 }
 
@@ -156,8 +168,11 @@ where
 /// yielding payload fragments without buffering the full message. Suitable for
 /// file transfers and other large payloads.
 pub struct TransactionStreamReader<R> {
+    /// Owned reader that creates bounded streaming transaction views.
     reader: R,
+    /// Asynchronous source used to read transaction frames.
     timeout: Duration,
+    /// Maximum accepted aggregate payload size.
     max_total: usize,
 }
 

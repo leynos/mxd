@@ -13,6 +13,7 @@ use tracing::info;
 
 use super::connection::{DbConnection, MIGRATIONS};
 
+/// Retains the underlying migration failure for the caller.
 #[derive(Debug)]
 struct MigrationHarnessError(Box<dyn StdError + Send + Sync>);
 
@@ -26,6 +27,7 @@ impl StdError for MigrationHarnessError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> { Some(&*self.0) }
 }
 
+/// Retain a failed worker join separately from migration SQL failures.
 #[cfg(all(feature = "postgres", not(feature = "sqlite")))]
 #[derive(Debug)]
 struct MigrationExecutorError(tokio::task::JoinError);
@@ -42,6 +44,7 @@ impl StdError for MigrationExecutorError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> { Some(&self.0) }
 }
 
+/// Preserve the connection failure that prevented migrations from starting.
 #[cfg(all(feature = "postgres", not(feature = "sqlite")))]
 #[derive(Debug)]
 struct MigrationConnectionError(ConnectionError);
@@ -58,6 +61,7 @@ impl StdError for MigrationConnectionError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> { Some(&self.0) }
 }
 
+/// Marks a migration that exceeded its configured deadline.
 #[derive(Debug, Clone, Copy)]
 struct MigrationTimeoutError(Duration);
 
@@ -69,6 +73,7 @@ impl fmt::Display for MigrationTimeoutError {
 
 impl StdError for MigrationTimeoutError {}
 
+/// Signals that migration work was cancelled during shutdown.
 #[derive(Debug)]
 struct MigrationCancelledError;
 
@@ -84,7 +89,9 @@ impl StdError for MigrationCancelledError {}
 // five-second cap becomes flaky under nextest's parallel SQLite database
 // creation. Keep the watchdog, but give embedded migrations enough headroom to
 // finish deterministically on loaded CI and developer machines.
+/// Maximum time allowed for one migration operation by default.
 const DEFAULT_MIGRATION_TIMEOUT: Duration = Duration::from_secs(15);
+/// Time allowed for a timed-out migration to stop cleanly.
 const MIGRATION_CANCEL_GRACE_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Wrap a migration harness error in a Diesel error.
@@ -97,16 +104,19 @@ fn wrap_timeout_error(duration: Duration) -> DieselError {
     DieselError::SerializationError(Box::new(MigrationTimeoutError(duration)))
 }
 
+/// Wrap cancellation as the Diesel error returned by migration APIs.
 fn wrap_cancellation_error() -> DieselError {
     DieselError::SerializationError(Box::new(MigrationCancelledError))
 }
 
+/// Select the configured timeout, falling back to the safe default.
 fn migration_timeout(timeout_secs: Option<u64>) -> Duration {
     timeout_secs
         .filter(|seconds| *seconds > 0)
         .map_or(DEFAULT_MIGRATION_TIMEOUT, Duration::from_secs)
 }
 
+/// Record a migration that finished during its cancellation grace period.
 fn log_migration_completed_within_cancellation_grace() {
     info!(
         grace_timeout_secs = MIGRATION_CANCEL_GRACE_TIMEOUT.as_secs(),
@@ -114,6 +124,7 @@ fn log_migration_completed_within_cancellation_grace() {
     );
 }
 
+/// Record that migration work outlasted the cancellation grace period.
 fn log_migration_overran_cancellation_grace() {
     info!(
         grace_timeout_secs = MIGRATION_CANCEL_GRACE_TIMEOUT.as_secs(),
@@ -121,6 +132,7 @@ fn log_migration_overran_cancellation_grace() {
     );
 }
 
+/// Observe whether pending work completes within the shutdown grace period.
 async fn migration_completed_within_cancellation_grace<F, T>(pending_migration: F) -> bool
 where
     F: Future<Output = T>,
@@ -130,6 +142,7 @@ where
         .is_ok()
 }
 
+/// Report completion or overrun after the grace-period observation.
 async fn log_cancellation_grace_result<F, T>(pending_migration: F)
 where
     F: Future<Output = T>,
@@ -141,6 +154,7 @@ where
     }
 }
 
+/// Cancel timed-out migration work and wait for bounded cleanup.
 async fn cancel_timed_out_migration<F, T>(
     duration: Duration,
     token: CancellationToken,
@@ -158,6 +172,7 @@ where
     Err(wrap_timeout_error(duration))
 }
 
+/// Run migration work with a deadline and cancellation handling.
 async fn run_with_migration_timeout<F, T>(
     duration: Duration,
     token: CancellationToken,
@@ -202,12 +217,14 @@ fn ensure_migrations_not_cancelled(token: &CancellationToken) -> QueryResult<()>
     }
 }
 
+/// Recognize Diesel's outcome when no migration is pending.
 fn is_no_migration_run_error(error: &(dyn StdError + Send + Sync + 'static)) -> bool {
     error
         .downcast_ref::<MigrationError>()
         .is_some_and(|inner| matches!(inner, MigrationError::NoMigrationRun))
 }
 
+/// Apply pending migrations while observing the shutdown token.
 fn apply_pending_migrations<C>(conn: &mut C, token: &CancellationToken) -> QueryResult<()>
 where
     C: MigrationHarness<super::connection::Backend>,

@@ -14,6 +14,7 @@ pub(crate) trait LoginReplyAugmenter: Send + Sync {
 
 /// Default login reply augmenter backed by [`ClientCompatibility`].
 pub(crate) struct ClientCompatibilityLoginReplyAugmenter<'a> {
+    /// Reads the classified client version when adding compatible login fields.
     client: &'a ClientCompatibility,
 }
 

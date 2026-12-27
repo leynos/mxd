@@ -51,6 +51,7 @@ pub(crate) const fn auth_strategy_label(client_kind: ClientKind) -> &'static str
     }
 }
 
+/// Shared fallback used when no client-specific authentication strategy is selected.
 static DEFAULT_AUTH_STRATEGY: DefaultAuthStrategy = DefaultAuthStrategy;
 
 /// Select the default login auth strategy for a classified client.

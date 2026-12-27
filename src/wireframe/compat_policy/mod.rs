@@ -25,11 +25,17 @@ use crate::{
 #[cfg(kani)]
 mod kani;
 
+/// Sentinel used before a login version has been observed.
 const UNKNOWN_LOGIN_VERSION: u32 = u32::MAX;
+/// Sub-version advertised by the `SynHX` handshake adapter.
 const SYNHX_SUB_VERSION: u16 = 2;
+/// Minimum client version receiving Hotline 8.5 behaviour.
 const HOTLINE_85_MIN_VERSION: u16 = 151;
+/// Minimum client version receiving Hotline 1.9 behaviour.
 const HOTLINE_19_MIN_VERSION: u16 = 190;
+/// Banner identifier used when configuration provides none.
 const DEFAULT_BANNER_ID: i32 = 0;
+/// Server name used when configuration provides none.
 const DEFAULT_SERVER_NAME: &str = "mxd";
 
 /// Classification of clients for compatibility decisions.
@@ -48,7 +54,9 @@ pub enum ClientKind {
 /// Mutable compatibility state for a single connection.
 #[derive(Debug)]
 pub struct ClientCompatibility {
+    /// Handshake sub-version retained for later compatibility decisions.
     handshake_sub_version: u16,
+    /// Login version observed after the client authenticates.
     login_version: AtomicU32,
 }
 
@@ -149,6 +157,7 @@ impl ClientCompatibility {
     }
 }
 
+/// Accepts only successful login replies when recording client version.
 fn is_successful_login_reply(reply: &Transaction) -> bool {
     let is_reply = reply.header.is_reply != 0;
     let is_successful_login =
@@ -156,6 +165,7 @@ fn is_successful_login_reply(reply: &Transaction) -> bool {
     is_reply && is_successful_login
 }
 
+/// Reads the login version field while tolerating absent optional fields.
 fn extract_login_version(payload: &[u8]) -> Result<Option<u16>, TransactionError> {
     let params = decode_params(payload)?;
     for (field, data) in params {
@@ -166,6 +176,7 @@ fn extract_login_version(payload: &[u8]) -> Result<Option<u16>, TransactionError
     Ok(None)
 }
 
+/// Accepts the wire encodings supported for login version values.
 fn parse_login_version(data: &[u8]) -> Option<u16> {
     match data.len() {
         2 => read_u16(data).ok(),

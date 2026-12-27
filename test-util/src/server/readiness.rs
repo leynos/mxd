@@ -13,8 +13,11 @@ use wait_timeout::ChildExt;
 
 use crate::{AnyError, protocol::handshake};
 
+/// Bound the whole server startup readiness check.
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
+/// Limit each connection attempt while polling startup.
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(200);
+/// Pause briefly between unsuccessful readiness probes.
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Wait for a spawned server to accept connections on the provided address.
@@ -35,6 +38,7 @@ pub(super) fn wait_for_server(child: &mut Child, addr: SocketAddr) -> Result<(),
     }
 }
 
+/// Reject child exit before its protocol endpoint is ready.
 fn check_child_alive(child: &mut Child) -> Result<(), AnyError> {
     if let Some(status) = child.wait_timeout(Duration::ZERO)? {
         return Err(anyhow::anyhow!("server exited before readiness ({status})"));
@@ -42,11 +46,13 @@ fn check_child_alive(child: &mut Child) -> Result<(), AnyError> {
     Ok(())
 }
 
+/// Recheck the child after the protocol probe succeeds.
 fn verify_ready_server(child: &mut Child) -> Result<(), AnyError> {
     check_child_alive(child)?;
     Ok(())
 }
 
+/// Report the address when protocol readiness exceeds its deadline.
 fn check_timeout(start: &Instant, addr: SocketAddr) -> Result<(), AnyError> {
     if start.elapsed() >= STARTUP_TIMEOUT {
         warn!(
@@ -58,6 +64,7 @@ fn check_timeout(start: &Instant, addr: SocketAddr) -> Result<(), AnyError> {
     Ok(())
 }
 
+/// Fail promptly when the server exits between readiness probes.
 fn wait_or_fail_if_exited(child: &mut Child) -> Result<(), AnyError> {
     if let Some(status) = child.wait_timeout(POLL_INTERVAL)? {
         return Err(anyhow::anyhow!("server exited before readiness ({status})"));
@@ -70,6 +77,7 @@ fn is_listening(addr: SocketAddr) -> bool {
     TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT).is_ok()
 }
 
+/// Open a bounded connection and complete the client handshake.
 fn is_protocol_ready(addr: SocketAddr) -> bool {
     let Ok(mut stream) = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) else {
         return false;

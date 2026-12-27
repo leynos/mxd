@@ -44,7 +44,9 @@ use crate::{
 /// set to `total_size` to reflect the fully-assembled payload length.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HotlineTransaction {
+    /// Original request metadata is retained for response correlation.
     header: FrameHeader,
+    /// Encoded parameter bytes carried by this transaction.
     payload: Vec<u8>,
 }
 
@@ -105,6 +107,7 @@ impl HotlineTransaction {
         )
     }
 
+    /// Encodes parameters and updates the header with the resulting wire size.
     fn from_params<T: AsRef<[u8]>>(
         mut header: FrameHeader,
         params: &[(FieldId, T)],

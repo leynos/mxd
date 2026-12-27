@@ -37,6 +37,7 @@ pub fn reply_header(
 #[cold]
 fn payload_len_overflow(_payload_len: usize) -> ! { std::process::abort() }
 
+/// Create the protocol error for a payload length outside the wire range.
 #[cfg(not(kani))]
 #[cold]
 fn payload_len_overflow(payload_len: usize) -> ! {

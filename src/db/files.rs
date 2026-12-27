@@ -2,6 +2,9 @@
 #[path = "file_legacy_visibility.rs"]
 mod legacy_visibility;
 
+#[path = "file_inserts.rs"]
+mod file_inserts;
+
 use cfg_if::cfg_if;
 use diesel::{
     OptionalExtension,
@@ -12,6 +15,7 @@ use diesel::{
     sql_types::{Integer, Nullable, Text},
 };
 use diesel_async::RunQueryDsl;
+use file_inserts::{insert_or_get_id, insert_returning_id};
 use legacy_visibility::list_legacy_visible_root_files_for_user;
 use thiserror::Error;
 use tracing::{debug, info};
@@ -31,66 +35,18 @@ use crate::models::{
     NewUserGroup,
     VisibleFileNode,
 };
+/// Database discriminator for file-node resources.
 const RESOURCE_TYPE_FILE_NODE: &str = "file_node";
+/// Database discriminator for individual-user principals.
 const PRINCIPAL_USER: &str = "user";
+/// Database discriminator for group principals.
 const PRINCIPAL_GROUP: &str = "group";
+/// Permission catalogue value shared by listing and download.
 const DOWNLOAD_FILE_PERMISSION_CODE: i32 = 2;
+/// Stable permission name used when locating the download grant.
 const DOWNLOAD_FILE_PERMISSION_NAME: &str = "download_file";
+/// Human-readable meaning stored with the permission catalogue entry.
 const DOWNLOAD_FILE_PERMISSION_DESCRIPTION: &str = "List or download a file node";
-
-macro_rules! insert_or_get_id {
-    (
-        conn =
-        $conn:expr,table =
-        $table:expr,values =
-        $values:expr,conflict_col =
-        $conflict_col:expr,conflict_val =
-        $conflict_val:expr,id_col =
-        $id_col:expr $(,)?
-    ) => {{
-        diesel::insert_into($table)
-            .values($values)
-            .on_conflict($conflict_col)
-            .do_nothing()
-            .execute($conn)
-            .await?;
-
-        $table
-            .filter($conflict_col.eq($conflict_val))
-            .select($id_col)
-            .first($conn)
-            .await
-    }};
-}
-macro_rules! insert_returning_id {
-    (conn = $conn:expr,table = $table:expr,values = $values:expr,id_col = $id_col:expr $(,)?) => {{
-        cfg_if! {
-            if #[cfg(any(
-                feature = "postgres",
-                feature = "returning_clauses_for_sqlite_3_35"
-            ))] {
-                diesel::insert_into($table)
-                    .values($values)
-                    .returning($id_col)
-                    .get_result($conn)
-                    .await
-            } else if #[cfg(all(
-                feature = "sqlite",
-                not(feature = "returning_clauses_for_sqlite_3_35")
-            ))] {
-                diesel::insert_into($table)
-                    .values($values)
-                    .execute($conn)
-                    .await?;
-                fetch_last_insert_rowid($conn).await
-            } else {
-                compile_error!(
-                    "Either 'sqlite' or 'postgres' feature must be enabled"
-                );
-            }
-        }
-    }};
-}
 
 /// Errors that can occur when resolving file-node paths.
 #[derive(Debug, Error)]
@@ -220,6 +176,7 @@ pub async fn grant_resource_permission(
     Ok(inserted)
 }
 
+/// Resolve a file-node identifier from a bounded hierarchical path.
 async fn file_node_id_from_path(
     conn: &mut DbConnection,
     path: &str,
@@ -242,6 +199,7 @@ async fn file_node_id_from_path(
     Ok(result.and_then(|row| row.id))
 }
 
+/// Record the requested path and whether the lookup found a node.
 fn log_file_node_path_resolution(path: &str, node: Option<&FileNode>) {
     debug!(
         path,

@@ -12,6 +12,7 @@
 // `tree.idx` to the bundle name.
 cfg_if::cfg_if! {
     if #[cfg(feature = "postgres")] {
+        /// Follow a bundle edge using the one-based ordinality of the JSON segment.
         macro_rules! step_sql {
             ($jt:literal) => {
                 concat!(
@@ -26,13 +27,16 @@ cfg_if::cfg_if! {
             };
         }
 
+        /// Select the bundle at the exact requested depth.
         pub(crate) const BUNDLE_BODY_SQL: &str = "SELECT id FROM tree WHERE idx = $2";
+        /// Match the terminal category with null-safe comparison for a root bundle.
         pub(crate) const CATEGORY_BODY_SQL: &str = concat!(
             "SELECT c.id AS id \n",
             "FROM news_categories c \n",
             "WHERE c.name = $2 AND c.bundle_id IS NOT DISTINCT FROM (SELECT id FROM tree WHERE idx = $3)"
         );
     } else {
+        /// Build one recursive SQL step for resolving a news path.
         macro_rules! step_sql {
             ($jt:literal) => {
                 concat!(
@@ -46,7 +50,9 @@ cfg_if::cfg_if! {
             };
         }
 
+        /// Select the bundle row matching the current path segment.
         pub(crate) const BUNDLE_BODY_SQL: &str = "SELECT id FROM tree WHERE idx = ?";
+        /// Select a category row matching the current path segment.
         pub(crate) const CATEGORY_BODY_SQL: &str = concat!(
             "SELECT c.id AS id \n",
             "FROM news_categories c \n",
@@ -55,10 +61,14 @@ cfg_if::cfg_if! {
     }
 }
 
+/// Seed recursive path traversal at the root segment.
 pub(crate) const CTE_SEED_SQL: &str = "SELECT 0 AS idx, CAST(NULL AS INTEGER) AS id";
+/// Join the next bundle segment during recursive traversal.
 pub(crate) const BUNDLE_STEP_SQL: &str = step_sql!("JOIN");
+/// Join the next category segment during recursive traversal.
 pub(crate) const CATEGORY_STEP_SQL: &str = step_sql!("LEFT JOIN");
 
+/// Validate and split a path into its JSON-encoded segments.
 pub(crate) fn prepare_path(path: &str) -> Result<Option<(String, usize)>, serde_json::Error> {
     let trimmed = path.trim_matches('/');
     if trimmed.is_empty() {

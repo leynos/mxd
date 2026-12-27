@@ -61,6 +61,7 @@ where
         .preamble_timeout(timeout)
 }
 
+/// Builds the success callback that writes the negotiated preamble.
 fn success_handler()
 -> impl for<'a> Fn(&'a HotlinePreamble, &'a mut TcpStream) -> BoxFuture<'a, io::Result<()>> + Send + Sync
 {
@@ -85,6 +86,7 @@ fn success_handler()
     }
 }
 
+/// Builds the failure callback that maps decode errors to protocol replies.
 fn failure_handler()
 -> impl for<'a> Fn(&'a DecodeError, &'a mut TcpStream) -> BoxFuture<'a, io::Result<()>> + Send + Sync
 {
@@ -99,6 +101,7 @@ fn failure_handler()
     }
 }
 
+/// Maps recognized handshake failures to Hotline error codes.
 fn error_code_for_decode(err: &DecodeError) -> Option<u32> {
     match err {
         DecodeError::OtherString(text) => error_code_from_str(text),
@@ -110,12 +113,15 @@ fn error_code_for_decode(err: &DecodeError) -> Option<u32> {
     }
 }
 
+/// Recognizes the invalid-protocol token emitted by the decoder.
 fn is_invalid_protocol(text: &str) -> bool { text.starts_with(HANDSHAKE_INVALID_PROTOCOL_TOKEN) }
 
+/// Recognizes the unsupported-version token emitted by the decoder.
 fn is_unsupported_version(text: &str) -> bool {
     text.starts_with(HANDSHAKE_UNSUPPORTED_VERSION_TOKEN)
 }
 
+/// Maps stable decoder text tokens to protocol error codes.
 fn error_code_from_str(text: &str) -> Option<u32> {
     if is_invalid_protocol(text) {
         Some(HANDSHAKE_ERR_INVALID)

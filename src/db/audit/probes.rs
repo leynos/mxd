@@ -54,8 +54,10 @@ pub(super) const EXPECTED_RECURSIVE_CTE_ROWS: [i32; 3] = [1, 2, 3];
 /// One row of the `json_each` result, in the shape the probe query selects.
 #[derive(QueryableByName)]
 struct JsonEachRow {
+    /// Expected integer keys returned by the JSON table probe.
     #[diesel(sql_type = Integer)]
     key: i32,
+    /// Observed string values returned by the JSON table probe.
     #[diesel(sql_type = Text)]
     value: String,
 }
@@ -63,6 +65,7 @@ struct JsonEachRow {
 /// One row of the recursive CTE result.
 #[derive(QueryableByName)]
 struct RecursiveCteRow {
+    /// Integer returned by a recursive query row.
     #[diesel(sql_type = Integer)]
     x: i32,
 }

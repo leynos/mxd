@@ -23,18 +23,28 @@ use mxd::{
 
 use crate::{AnyError, DatabaseUrl, SetupFn, TestServer, protocol::handshake_with_sub_version};
 
+/// Use this timeout for ordinary wireframe socket I/O.
 const DEFAULT_IO_TIMEOUT: Duration = Duration::from_secs(10);
+/// Keep each reconnect attempt from blocking for too long.
 const MIN_CONNECT_TIMEOUT: Duration = Duration::from_millis(25);
+/// Bound each connection attempt while reconnecting the BDD client.
 const RECONNECT_CONNECT_TIMEOUT: Duration = Duration::from_millis(200);
+/// Pause between retry attempts to avoid a tight connection loop.
 const RECONNECT_RETRY_INTERVAL: Duration = Duration::from_millis(50);
+/// Name the optional timeout override captured for test processes.
 const IO_TIMEOUT_ENV_VAR: &str = "TEST_IO_TIMEOUT_SECS";
 
 /// Shared BDD world backing for binary transport scenarios.
 pub struct WireframeBddWorld {
+    /// Keep the live server process attached to the scenario.
     server: RefCell<Option<TestServer>>,
+    /// Reuse one TCP stream for the scenario’s request and reply steps.
     stream: RefCell<Option<TcpStream>>,
+    /// Store either the last parsed reply or its transport failure.
     reply: RefCell<Option<Result<Transaction, String>>>,
+    /// Use this timeout for socket reads and writes unless overridden.
     io_timeout: Cell<Duration>,
+    /// Carry the sub-version sent during the client handshake.
     handshake_sub_version: Cell<u16>,
     /// The prebuilt server binary to launch, when the scenario names one.
     server_binary: Option<PathBuf>,
@@ -120,6 +130,7 @@ impl WireframeBddWorld {
         }
     }
 
+    /// Retry connection and handshake until the configured deadline.
     fn reconnect(&self) -> Result<(), AnyError> {
         let server_addr = self
             .server
@@ -157,6 +168,7 @@ impl WireframeBddWorld {
         )))
     }
 
+    /// Connect to the server and complete the configured handshake.
     fn connect_and_handshake(
         server_addr: SocketAddr,
         io_timeout: Duration,
@@ -172,6 +184,7 @@ impl WireframeBddWorld {
         Ok(stream)
     }
 
+    /// Prefer the process override, falling back to this world’s value.
     fn io_timeout(&self) -> Duration {
         Self::io_timeout_from_env().unwrap_or_else(|| self.io_timeout.get())
     }
@@ -181,6 +194,7 @@ impl WireframeBddWorld {
     #[must_use]
     pub fn get_io_timeout(&self) -> Duration { self.io_timeout() }
 
+    /// Parse a positive whole-second test timeout override.
     fn io_timeout_from_env() -> Option<Duration> {
         std::env::var(IO_TIMEOUT_ENV_VAR)
             .ok()?
@@ -199,6 +213,7 @@ impl WireframeBddWorld {
             && continuation.total_size == original.total_size
     }
 
+    /// Read a reply while enforcing frame and aggregate payload limits.
     fn read_reply(stream: &mut TcpStream) -> Result<Transaction, AnyError> {
         let mut header_buf = [0u8; HEADER_LEN];
         stream.read_exact(&mut header_buf)?;
@@ -220,6 +235,7 @@ impl WireframeBddWorld {
         Ok(Transaction { header, payload })
     }
 
+    /// Reject reply headers that exceed framing or payload bounds.
     fn validate_initial_header(header: &FrameHeader) -> Result<(usize, usize), AnyError> {
         let total_size = header.total_size as usize;
         let first_data_size = header.data_size as usize;
@@ -246,6 +262,7 @@ impl WireframeBddWorld {
         Ok((total_size, first_data_size))
     }
 
+    /// Check continuation metadata before appending its payload.
     fn read_continuation_frame(
         stream: &mut TcpStream,
         header: &FrameHeader,
@@ -282,6 +299,7 @@ impl WireframeBddWorld {
         Ok(continuation_payload)
     }
 
+    /// Send a frame and retain either the parsed reply or transport error.
     fn send_frame(&self, frame: &[u8]) -> Result<Transaction, AnyError> {
         let mut stream_ref = self.stream.borrow_mut();
         let stream = stream_ref
@@ -291,6 +309,7 @@ impl WireframeBddWorld {
         Self::read_reply(stream)
     }
 
+    /// Build and send a login frame using the supplied credentials.
     fn send_login_with_credentials(
         &self,
         username: &[u8],

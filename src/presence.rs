@@ -61,6 +61,7 @@ impl PresenceSnapshot {
         Ok(payload)
     }
 
+    /// Encode the four fields carried by a user-change notification.
     #[expect(clippy::big_endian_bytes, reason = "network protocol uses big-endian")]
     fn notify_change_fields(&self) -> [(FieldId, Vec<u8>); 4] {
         [
@@ -108,6 +109,7 @@ impl PresenceEntry for PresenceSnapshot {
 /// protocol's ordering and error mapping.
 #[derive(Debug, Default)]
 pub struct PresenceRegistry {
+    /// Tracks authenticated presence snapshots under connection identities.
     table: PresenceTable<PresenceSnapshot>,
 }
 
@@ -234,6 +236,7 @@ pub fn build_client_info_text_reply(
     })
 }
 
+/// Wrap notification payload bytes in a server transaction.
 fn server_notification(transaction_type: TransactionType, payload: Vec<u8>) -> Transaction {
     let payload_len = u32::try_from(payload.len()).unwrap_or(u32::MAX);
     Transaction {
@@ -250,16 +253,19 @@ fn server_notification(transaction_type: TransactionType, payload: Vec<u8>) -> T
     }
 }
 
+/// Sort snapshots by connection identity for stable reporting.
 fn sorted_snapshots(mut snapshots: Vec<PresenceSnapshot>) -> Vec<PresenceSnapshot> {
     snapshots.sort_by_key(|snapshot| (snapshot.user_id, snapshot.connection_id.as_u64()));
     snapshots
 }
 
+/// Sort peer identifiers before publishing a presence update.
 fn sorted_peer_ids(mut peer_ids: Vec<OutboundConnectionId>) -> Vec<OutboundConnectionId> {
     peer_ids.sort_by_key(|connection_id| connection_id.as_u64());
     peer_ids
 }
 
+/// Find the active presence snapshot for a user identifier.
 fn snapshot_for_user_id(
     snapshots: &HashMap<OutboundConnectionId, PresenceSnapshot>,
     user_id: i32,
@@ -271,14 +277,17 @@ fn snapshot_for_user_id(
         .cloned()
 }
 
+/// Construct the typed error for an unrepresentable field-300 value.
 const fn invalid_field_300() -> TransactionError {
     TransactionError::InvalidParamValue(FieldId::UserNameWithInfo)
 }
 
+/// Check that a user identifier fits the field-300 integer format.
 fn field_300_user_id(value: i32) -> Result<u16, TransactionError> {
     u16::try_from(value).map_err(|_| invalid_field_300())
 }
 
+/// Check the UTF-8 byte length against field-300 value capacity.
 fn field_300_name_len(value: usize) -> Result<u16, TransactionError> {
     u16::try_from(value).map_err(|_| invalid_field_300())
 }

@@ -1,9 +1,5 @@
-//! Configuration for validator feature selection.
-//!
-//! Implemented validator flows such as login and XOR/news validation always
-//! run. Pending flows can be enabled selectively from a configuration file or
-//! environment variables so parallel feature branches can opt into the checks
-//! before the main branch can satisfy them.
+//! Login and XOR/news validation always run. Configuration files and
+//! environment overrides opt pending flows into validation.
 
 use std::{
     env,
@@ -32,6 +28,7 @@ pub enum PendingValidator {
 }
 
 impl PendingValidator {
+    /// Map each pending flow to its TOML key.
     const fn config_key(self) -> &'static str {
         match self {
             Self::Chat => "chat",
@@ -39,6 +36,7 @@ impl PendingValidator {
         }
     }
 
+    /// Map each pending flow to its environment override.
     const fn env_var(self) -> &'static str {
         match self {
             Self::Chat => VALIDATOR_ENABLE_CHAT_ENV_VAR,
@@ -56,7 +54,9 @@ impl std::fmt::Display for PendingValidator {
 /// Effective validator configuration after merging file and environment inputs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ValidatorConfig {
+    /// Store whether the chat flow is enabled.
     chat: bool,
+    /// Store whether file-download validation is enabled.
     file_download: bool,
 }
 
@@ -83,11 +83,13 @@ impl ValidatorConfig {
         }
     }
 
+    /// Load file settings and apply environment overrides.
     fn load_with_env(env_source: &impl EnvSource) -> Result<Self, ValidatorConfigError> {
         let override_path = env_source.var(VALIDATOR_CONFIG_ENV_VAR).map(PathBuf::from);
         Self::load_from_sources(override_path.as_deref(), env_source)
     }
 
+    /// Merge an optional config file with injected environment values.
     fn load_from_sources(
         override_path: Option<&Path>,
         env_source: &impl EnvSource,
@@ -107,10 +109,12 @@ impl ValidatorConfig {
         Ok(config)
     }
 
+    /// Resolve the standard configuration path beneath the user configuration directory.
     fn default_config_path() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("validator.toml")
     }
 
+    /// Read and deserialize the selected TOML file.
     fn from_file(path: &Path) -> Result<Self, ValidatorConfigError> {
         let contents = read_to_string(path).map_err(|source| ValidatorConfigError::ReadConfig {
             path: path.to_path_buf(),
@@ -127,6 +131,7 @@ impl ValidatorConfig {
         })
     }
 
+    /// Let environment values override the selected file settings.
     fn apply_env(&mut self, env_source: &impl EnvSource) -> Result<(), ValidatorConfigError> {
         if let Some(value) = env_source.var(VALIDATOR_ENABLE_CHAT_ENV_VAR) {
             self.chat = parse_bool_env(VALIDATOR_ENABLE_CHAT_ENV_VAR, &value)?;
@@ -191,28 +196,37 @@ pub fn pending_validator_unimplemented_message(validator: PendingValidator) -> S
     )
 }
 
+/// Optional flow switches decoded from the TOML document.
 #[derive(Debug, Default, Deserialize)]
 struct FileConfig {
+    /// Enable chat validation when the file contains a value.
     #[serde(default)]
     validators: FileValidators,
 }
 
+/// Optional settings nested beneath the validators table.
 #[derive(Debug, Default, Deserialize)]
 struct FileValidators {
+    /// Enable chat validation when specified in the file.
     chat: Option<bool>,
+    /// Enable file-download validation when specified in the file.
     file_download: Option<bool>,
 }
 
+/// Read one environment value for configuration composition.
 trait EnvSource {
+    /// Return the requested value when the environment provides it.
     fn var(&self, key: &str) -> Option<String>;
 }
 
+/// Adapter that supplies values from the process environment.
 struct RealEnv;
 
 impl EnvSource for RealEnv {
     fn var(&self, key: &str) -> Option<String> { env::var(key).ok() }
 }
 
+/// Convert a boolean override or retain its variable name and value.
 fn parse_bool_env(env_var: &'static str, value: &str) -> Result<bool, ValidatorConfigError> {
     value
         .parse::<bool>()

@@ -127,10 +127,15 @@ pub(super) fn start_with_verifier(
     .ok_or_else(|| EmbeddedPgError::BootstrapFailed("synchronous retry suspended".to_owned()))?
 }
 
+/// Own the embedded server connection and cleanup guard.
 pub(crate) struct EmbeddedPg {
+    /// Connect to the isolated database created for this fixture.
     pub(crate) url: DatabaseUrl,
+    /// Identify the database that cleanup must remove.
     pub(crate) db_name: DatabaseName,
+    /// Use the administrative connection for database lifecycle operations.
     admin_url: DatabaseUrl,
+    /// Keep the cluster alive until database work is complete.
     _guard: Option<ClusterGuard>,
 }
 

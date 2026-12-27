@@ -13,6 +13,7 @@ use crate::sync::{Mutex, lock};
 /// Connection contexts keyed by the task that owns them.
 #[derive(Debug)]
 pub struct ContextRegistry<Id, C> {
+    /// Pending handoffs are removed atomically by their owning task.
     entries: Mutex<HashMap<Id, C>>,
 }
 

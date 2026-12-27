@@ -11,12 +11,16 @@ use crate::{
     transaction::{FrameHeader, HEADER_LEN, Transaction},
 };
 
+/// Builds correlated error replies while recording safe diagnostics.
 #[derive(Debug, Clone)]
 pub(crate) struct ReplyBuilder {
+    /// Peer address attached to structured failure events.
     peer: SocketAddr,
+    /// Parsed request header when framing reached that stage.
     header: Option<FrameHeader>,
 }
 
+/// Defines structured logging methods for reply construction failures.
 macro_rules! log_method {
     ($name:ident, $level:ident, with_error) => {
         fn $name<E: Display>(&self, err: E, error_code: u32, message: &'static str) {
@@ -46,6 +50,7 @@ macro_rules! log_method {
 }
 
 impl ReplyBuilder {
+    /// Creates a builder from bytes, retaining a header when parsing succeeds.
     pub(crate) fn from_frame(peer: SocketAddr, frame: &[u8]) -> Self {
         let header = frame
             .get(..HEADER_LEN)
@@ -54,6 +59,7 @@ impl ReplyBuilder {
         Self { peer, header }
     }
 
+    /// Creates a builder from an already decoded request header.
     pub(crate) fn from_header(peer: SocketAddr, header: &FrameHeader) -> Self {
         Self {
             peer,
@@ -61,26 +67,31 @@ impl ReplyBuilder {
         }
     }
 
+    /// Logs a transaction parse failure and returns a protocol error payload.
     pub(crate) fn parse_error<E: Display>(&self, err: E, error_code: u32) -> Vec<u8> {
         self.log_warn_with_error(err, error_code, "failed to parse transaction from bytes");
         self.error_bytes(error_code)
     }
 
+    /// Logs a command parse failure and returns a protocol error payload.
     pub(crate) fn command_parse_error<E: Display>(&self, err: E, error_code: u32) -> Vec<u8> {
         self.log_warn_with_error(err, error_code, "failed to parse command from transaction");
         self.error_bytes(error_code)
     }
 
+    /// Logs handler failure and returns the mapped protocol error.
     pub(crate) fn process_error<E: Display>(&self, err: E, error_code: u32) -> Vec<u8> {
         self.log_error_with_error(err, error_code, "command processing failed");
         self.error_bytes(error_code)
     }
 
+    /// Reports a handler that completed without producing its required reply.
     pub(crate) fn missing_reply(&self, error_code: u32) -> Vec<u8> {
         self.log_error_without_error(error_code, "command processing did not emit a reply");
         self.error_bytes(error_code)
     }
 
+    /// Builds a transaction while preserving request correlation where available.
     pub(crate) fn error_transaction(&self, error_code: u32) -> Transaction {
         let request_header = self.request_header_or_default();
         Transaction {
@@ -89,6 +100,7 @@ impl ReplyBuilder {
         }
     }
 
+    /// Serializes the mapped error transaction for the wire.
     fn error_bytes(&self, error_code: u32) -> Vec<u8> {
         self.error_transaction(error_code).to_bytes()
     }
@@ -97,18 +109,21 @@ impl ReplyBuilder {
     log_method!(log_error_with_error, error, with_error);
     log_method!(log_error_without_error, error, without_error);
 
+    /// Returns request type and identifier for structured diagnostics.
     fn header_ids(&self) -> (Option<u16>, Option<u32>) {
         self.header
             .as_ref()
             .map_or((None, None), |hdr| (Some(hdr.ty), Some(hdr.id)))
     }
 
+    /// Uses the request header or a neutral header when parsing failed.
     fn request_header_or_default(&self) -> FrameHeader {
         self.header
             .clone()
             .unwrap_or_else(Self::default_request_header)
     }
 
+    /// Creates the neutral header used when no request header is available.
     const fn default_request_header() -> FrameHeader {
         FrameHeader {
             flags: 0,

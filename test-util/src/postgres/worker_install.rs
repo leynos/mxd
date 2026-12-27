@@ -45,13 +45,18 @@ fn publish(source: &Path, directory: &Path) -> io::Result<PathBuf> {
 
 /// Inputs captured at the process boundary. Tests can supply a private root.
 pub(in crate::postgres) struct WorkerInputs {
+    /// Verified source worker copied into the managed cache.
     source: PathBuf,
+    /// Private base directory where the versioned worker is installed.
     base: PathBuf,
+    /// Record whether privileged ownership rules apply to the cache.
     privileged: bool,
+    /// Validated limits and options passed to worker setup.
     config: TestBootstrapConfig,
 }
 
 impl WorkerInputs {
+    /// Capture and validate process inputs before provisioning begins.
     pub(in crate::postgres) fn from_process() -> anyhow::Result<Self> {
         validate_backend(env::var_os("PG_TEST_BACKEND").as_deref())?;
         let source = process_worker_path()?;
@@ -80,13 +85,18 @@ impl WorkerInputs {
 
 /// A snapshot of the selected paths, never a cached verification result.
 struct WorkerPlan {
+    /// Snapshot validated process inputs for this provisioning attempt.
     inputs: WorkerInputs,
+    /// Select the release whose checksum covers the worker archive.
     release: super::PinnedRelease,
+    /// Choose the archive target matching the current platform.
     target: &'static str,
+    /// Destination directory for the versioned executable.
     directory: PathBuf,
 }
 
 impl WorkerPlan {
+    /// Plan a private destination for the selected worker release.
     fn new(inputs: WorkerInputs, release: super::PinnedRelease, target: &'static str) -> Self {
         let prefix = if inputs.privileged {
             "mxd-pgtestkit"

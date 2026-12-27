@@ -16,6 +16,7 @@ use super::embedded::{
     telemetry,
 };
 
+/// Cache the process-wide fallback cluster startup result.
 static FALLBACK_CLUSTER: OnceLock<Result<ClusterHandle, String>> = OnceLock::new();
 
 /// Initialize the shared cluster, falling back if the upstream singleton lost a slot race.

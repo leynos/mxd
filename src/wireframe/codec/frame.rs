@@ -130,6 +130,7 @@ const SERIES_TIMEOUT: Duration = crate::transaction::IO_TIMEOUT;
 
 /// Tracker for one in-progress multi-fragment Hotline series.
 struct InboundSeriesTracker {
+    /// Retains the first-frame metadata until the fragment series completes or is rejected.
     state: Option<InboundSeriesState>,
 }
 

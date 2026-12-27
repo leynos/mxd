@@ -76,6 +76,7 @@ pub(super) fn parse_command(tx: Transaction) -> Result<Command, TransactionError
     }
 }
 
+/// Decode the category-list path from the request parameter sequence.
 fn parse_news_category_name_list_params(
     payload: &[u8],
     header: FrameHeader,
@@ -85,6 +86,7 @@ fn parse_news_category_name_list_params(
     Ok(Command::GetNewsCategoryNameList { path, header })
 }
 
+/// Decode the article-list path and category identifier from the request.
 fn parse_news_article_name_list_params(
     payload: &[u8],
     header: FrameHeader,
@@ -94,6 +96,7 @@ fn parse_news_article_name_list_params(
     Ok(Command::GetNewsArticleNameList { path, header })
 }
 
+/// Decode the article path and identifier while rejecting missing fields.
 fn parse_news_article_data_params(
     payload: &[u8],
     header: FrameHeader,
@@ -108,6 +111,7 @@ fn parse_news_article_data_params(
     })
 }
 
+/// Decode the user identifier requested by a client-info lookup.
 fn parse_get_client_info_text_params(
     payload: &[u8],
     header: FrameHeader,
@@ -121,6 +125,7 @@ fn parse_get_client_info_text_params(
     })
 }
 
+/// Decode optional profile fields while preserving omitted values.
 fn parse_set_client_user_info_params(
     payload: &[u8],
     header: FrameHeader,
@@ -148,6 +153,7 @@ fn parse_set_client_user_info_params(
     })
 }
 
+/// Decode the fields required to publish a news article.
 fn parse_post_news_article_params(
     payload: &[u8],
     header: FrameHeader,

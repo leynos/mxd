@@ -4,7 +4,12 @@
 //! 16-bit [`FieldId`]. This module validates and serializes that parameter
 //! structure.
 
+#[path = "unsigned_parameter.rs"]
+mod unsigned_parameter;
+
 use std::collections::{HashMap, HashSet};
+
+use unsigned_parameter::parse_protocol_u32;
 
 use super::{FrameHeader, Transaction, errors::TransactionError, read_u16};
 use crate::{field_id::FieldId, transaction_type::TransactionType};
@@ -18,16 +23,20 @@ const fn duplicate_allowed(fid: FieldId, context: DuplicateContext) -> bool {
     }
 }
 
+/// Policy controlling the repeated user-name field in roster replies.
 #[derive(Clone, Copy)]
 struct DuplicateContext {
+    /// Allow the legacy duplicate roster field only where the response permits it.
     allows_repeated_user_name_with_info: bool,
 }
 
 impl DuplicateContext {
+    /// Compatibility policy used when decoding fields without a request header.
     const DECODE_ONLY: Self = Self {
         allows_repeated_user_name_with_info: true,
     };
 
+    /// Select duplicate-field policy from the request type and direction.
     const fn from_header(header: &FrameHeader) -> Self {
         Self {
             allows_repeated_user_name_with_info: header.is_reply != 0
@@ -36,6 +45,7 @@ impl DuplicateContext {
     }
 }
 
+/// Reject repeated identifiers unless the selected compatibility policy allows them.
 fn check_duplicate(
     fid: FieldId,
     seen: &mut HashSet<u16>,
@@ -48,6 +58,7 @@ fn check_duplicate(
     Ok(())
 }
 
+/// Iterate over length-prefixed fields and retain malformed-input errors.
 #[expect(
     clippy::indexing_slicing,
     reason = "bounds are validated before each slice"
@@ -82,11 +93,17 @@ fn iter_params(
 
 /// Iterator over parameter entries in a buffer.
 struct ParamIter<'a> {
+    /// Original parameter bytes borrowed for zero-copy field slices.
     buf: &'a [u8],
+    /// Byte offset of the next parameter header.
     offset: usize,
+    /// Number of declared parameters still to decode.
     remaining: usize,
+    /// Field identifiers already encountered in this payload.
     seen: HashSet<u16>,
+    /// First parsing failure retained for iterator termination.
     error: Option<TransactionError>,
+    /// Duplicate-field policy selected for this payload.
     duplicate_context: DuplicateContext,
 }
 
@@ -372,28 +389,4 @@ pub fn first_param_u32<S: std::hash::BuildHasher>(
         Some(bytes) => Ok(Some(parse_protocol_u32(bytes, field)?)),
         None => Ok(None),
     }
-}
-
-fn parse_protocol_u32(bytes: &[u8], field: FieldId) -> Result<u32, TransactionError> {
-    match bytes.len() {
-        2 => parse_protocol_u16(bytes, field).map(u32::from),
-        4 => parse_protocol_u32_exact(bytes, field),
-        _ => Err(TransactionError::InvalidParamValue(field)),
-    }
-}
-
-#[expect(clippy::big_endian_bytes, reason = "network protocol uses big-endian")]
-fn parse_protocol_u16(bytes: &[u8], field: FieldId) -> Result<u16, TransactionError> {
-    let arr: [u8; 2] = bytes
-        .try_into()
-        .map_err(|_| TransactionError::InvalidParamValue(field))?;
-    Ok(u16::from_be_bytes(arr))
-}
-
-#[expect(clippy::big_endian_bytes, reason = "network protocol uses big-endian")]
-fn parse_protocol_u32_exact(bytes: &[u8], field: FieldId) -> Result<u32, TransactionError> {
-    let arr: [u8; 4] = bytes
-        .try_into()
-        .map_err(|_| TransactionError::InvalidParamValue(field))?;
-    Ok(u32::from_be_bytes(arr))
 }

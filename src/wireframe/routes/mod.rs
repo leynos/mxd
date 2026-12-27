@@ -160,12 +160,19 @@ fn error_reply(
 /// `HandlerService` expected by the middleware pipeline.
 #[derive(Clone)]
 pub(crate) struct TransactionMiddleware {
+    /// Router that applies negotiated compatibility before command dispatch.
     router: WireframeRouter,
+    /// Database pool passed to transaction handlers.
     pool: DbPool,
+    /// Session state shared across requests for this connection.
     session: Arc<tokio::sync::Mutex<crate::handler::Session>>,
+    /// Peer address used in command context and diagnostics.
     peer: SocketAddr,
+    /// Transport adapter for sending replies and notifications.
     messaging: Arc<dyn OutboundMessaging>,
+    /// Registry tracking this client’s presence.
     presence: Arc<PresenceRegistry>,
+    /// Identifier linking this transport to its presence record.
     presence_connection_id: OutboundConnectionId,
 }
 
@@ -205,13 +212,21 @@ impl TransactionMiddleware {
 
 /// Inner service that processes transactions via [`WireframeRouter`].
 struct TransactionHandler {
+    /// Wireframe service that decodes and dispatches envelopes.
     inner: HandlerService<Envelope>,
+    /// Applies the connection compatibility policy to each request.
     router: WireframeRouter,
+    /// Database pool used by routed command handlers.
     pool: DbPool,
+    /// Authentication and privilege state shared by requests.
     session: Arc<tokio::sync::Mutex<crate::handler::Session>>,
+    /// Peer address copied into each command context.
     peer: SocketAddr,
+    /// Outbound channel for replies and notifications.
     messaging: Arc<dyn OutboundMessaging>,
+    /// Presence registry used to update connection lifecycle.
     presence: Arc<PresenceRegistry>,
+    /// Presence identity removed when the transport closes.
     presence_connection_id: OutboundConnectionId,
 }
 

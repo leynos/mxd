@@ -30,7 +30,9 @@ use crate::{
 
 /// Shared registry for mapping outbound connection identifiers to push handles.
 pub struct WireframeOutboundRegistry {
+    /// Allocates stable identifiers for registered outbound connections.
     next_id: AtomicU64,
+    /// Tracks push handles by connection identifier for notifications.
     sessions: SessionRegistry<Vec<u8>>,
 }
 
@@ -51,18 +53,22 @@ impl WireframeOutboundRegistry {
         OutboundConnectionId::new(id)
     }
 
+    /// Registers the push handle used for this connection.
     fn insert(&self, id: OutboundConnectionId, handle: &PushHandle<Vec<u8>>) {
         self.sessions.insert(ConnectionId::new(id.as_u64()), handle);
     }
 
+    /// Stops routing new messages to a disconnected connection.
     fn remove(&self, id: OutboundConnectionId) {
         self.sessions.remove(&ConnectionId::new(id.as_u64()));
     }
 
+    /// Looks up a live push handle by connection identifier.
     fn handle_for(&self, id: OutboundConnectionId) -> Option<PushHandle<Vec<u8>>> {
         self.sessions.get(&ConnectionId::new(id.as_u64()))
     }
 
+    /// Returns the handles that can still receive outbound messages.
     fn active_handles(&self) -> Vec<PushHandle<Vec<u8>>> {
         self.sessions
             .active_handles()
@@ -74,10 +80,15 @@ impl WireframeOutboundRegistry {
 
 /// Per-connection outbound state for wireframe messaging.
 pub struct WireframeOutboundConnection {
+    /// Identity used to route notifications and remove presence.
     id: OutboundConnectionId,
+    /// Shared registry used to find recipients for pushes.
     registry: Arc<WireframeOutboundRegistry>,
+    /// Presence state updated when this connection disconnects.
     presence: Arc<PresenceRegistry>,
+    /// Runtime used to send notifications when construction occurs outside a runtime.
     runtime_handle: Option<tokio::runtime::Handle>,
+    /// Handle installed after the Wireframe connection is ready.
     handle: OnceLock<PushHandle<Vec<u8>>>,
 }
 
@@ -127,10 +138,13 @@ impl WireframeOutboundConnection {
         self.registry.insert(self.id, handle);
     }
 
+    /// Returns the installed handle once connection setup completes.
     fn handle(&self) -> Option<PushHandle<Vec<u8>>> { self.handle.get().cloned() }
 
+    /// Registry shared by this outbound connection.
     fn registry(&self) -> &WireframeOutboundRegistry { &self.registry }
 
+    /// Removes this peer and returns recipients plus the encoded notice.
     fn take_disconnect_notification(&self) -> Option<(i32, Vec<OutboundConnectionId>, Vec<u8>)> {
         let removal_result = self.presence.remove(self.id);
         self.registry.remove(self.id);
@@ -143,6 +157,7 @@ impl WireframeOutboundConnection {
         Some((user_id, removal.remaining_peer_ids, message.to_bytes()))
     }
 
+    /// Starts notification delivery after disconnect state is recorded.
     fn spawn_disconnect_notification(
         &self,
         registry: Arc<WireframeOutboundRegistry>,
@@ -169,6 +184,7 @@ impl Drop for WireframeOutboundConnection {
     }
 }
 
+/// Sends a disconnect notice to each remaining peer.
 async fn push_disconnect_notifications(
     registry: Arc<WireframeOutboundRegistry>,
     peer_ids: Vec<OutboundConnectionId>,
@@ -179,6 +195,7 @@ async fn push_disconnect_notifications(
     }
 }
 
+/// Pushes one encoded disconnect notice to a registered connection.
 async fn push_disconnect_notification(
     registry: &WireframeOutboundRegistry,
     connection_id: OutboundConnectionId,
@@ -199,6 +216,7 @@ async fn push_disconnect_notification(
 /// Wireframe implementation of outbound messaging.
 #[derive(Clone)]
 pub struct WireframeOutboundMessaging {
+    /// Keeps connection state alive for each messaging adapter clone.
     connection: Arc<WireframeOutboundConnection>,
 }
 
@@ -211,6 +229,7 @@ impl WireframeOutboundMessaging {
     #[must_use]
     pub fn connection_id(&self) -> OutboundConnectionId { self.connection.id() }
 
+    /// Sends bytes through the connection push handle.
     async fn push_bytes(
         handle: &PushHandle<Vec<u8>>,
         bytes: Vec<u8>,
@@ -259,6 +278,7 @@ impl OutboundMessaging for WireframeOutboundMessaging {
     }
 }
 
+/// Converts Wireframe queue failures into stable application errors.
 const fn map_push_error(error: PushError) -> OutboundError {
     match error {
         PushError::QueueFull => OutboundError::QueueFull,

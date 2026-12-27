@@ -16,6 +16,7 @@ use super::{
     state::{Effect, SystemState},
 };
 
+/// Look for this client’s authentication strictly before the chosen effect.
 #[must_use]
 fn has_prior_authentication(state: &SystemState, client: usize, before_index: usize) -> bool {
     state
@@ -25,6 +26,7 @@ fn has_prior_authentication(state: &SystemState, client: usize, before_index: us
         .any(|e| matches!(e, Effect::Authenticated { client: c, .. } if *c == client))
 }
 
+/// Locate the earliest operation that needs an authenticated principal.
 #[must_use]
 fn first_privileged_index(state: &SystemState, client: usize) -> Option<usize> {
     state.effects.iter().position(|e| {
@@ -35,6 +37,7 @@ fn first_privileged_index(state: &SystemState, client: usize) -> Option<usize> {
     })
 }
 
+/// Clients without a privileged effect satisfy the ordering condition vacuously.
 #[must_use]
 fn auth_precedes_first_privileged_effect(state: &SystemState, client: usize) -> bool {
     let Some(priv_idx) = first_privileged_index(state, client) else {
@@ -46,6 +49,7 @@ fn auth_precedes_first_privileged_effect(state: &SystemState, client: usize) -> 
     auth_idx < priv_idx
 }
 
+/// Check each client independently so one login cannot justify another client’s effect.
 #[must_use]
 fn auth_precedes_privileged_effects(state: &SystemState) -> bool {
     for client_idx in 0..state.sessions.len() {
@@ -116,18 +120,22 @@ pub fn authentication_precedes_privileged_effect() -> Property<SessionModel> {
     )
 }
 
+/// Search the recorded history for a witness to a reachability property.
 fn state_has_effect(state: &SystemState, predicate: fn(&Effect) -> bool) -> bool {
     state.effects.iter().any(predicate)
 }
 
+/// Identify rejections caused by the absence of a session.
 const fn is_rejected_unauthenticated(effect: &Effect) -> bool {
     matches!(effect, Effect::RejectedUnauthenticated { .. })
 }
 
+/// Count completed privileged work as evidence that the success path is reachable.
 const fn is_privileged_effect(effect: &Effect) -> bool {
     matches!(effect, Effect::PrivilegedEffectCompleted { .. })
 }
 
+/// Distinguish a missing grant from an absent login.
 const fn is_rejected_insufficient_privilege(effect: &Effect) -> bool {
     matches!(effect, Effect::RejectedInsufficientPrivilege { .. })
 }
@@ -144,14 +152,17 @@ pub const CAN_REJECT_INSUFFICIENT_PRIVILEGE_NAME: &str = "can reject insufficien
 /// Reachability property name: observe multiple queued messages.
 pub const CAN_DELIVER_OUT_OF_ORDER_NAME: &str = "can have multiple queued messages";
 
+/// Require a trace that actually exercises the unauthenticated rejection path.
 fn rejected_unauthenticated_condition(_model: &SessionModel, state: &SystemState) -> bool {
     state_has_effect(state, is_rejected_unauthenticated)
 }
 
+/// Guard against a model that satisfies safety by denying every request.
 fn privileged_operation_condition(_model: &SessionModel, state: &SystemState) -> bool {
     state_has_effect(state, is_privileged_effect)
 }
 
+/// Require a witness for rejection after the authentication check.
 fn rejected_insufficient_privilege_condition(_model: &SessionModel, state: &SystemState) -> bool {
     state_has_effect(state, is_rejected_insufficient_privilege)
 }
