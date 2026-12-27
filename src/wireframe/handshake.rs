@@ -28,12 +28,7 @@ use crate::{
         HANDSHAKE_UNSUPPORTED_VERSION_TOKEN,
         write_handshake_reply,
     },
-    wireframe::connection::{
-        ConnectionContext,
-        HandshakeMetadata,
-        scope_current_context,
-        store_current_context,
-    },
+    wireframe::connection::{ConnectionContext, HandshakeMetadata, store_current_context},
 };
 
 /// Attach Hotline handshake behaviour to a [`WireframeServer`].
@@ -76,13 +71,19 @@ fn success_handler()
             }
         }
 
-        scope_current_context(Some(context.clone()), async move {
-            write_handshake_reply(stream, HANDSHAKE_OK).await?;
-            store_current_context(context);
-            Ok(())
-        })
-        .boxed()
+        finish_handshake(stream, context).boxed()
     }
+}
+
+/// Publish the handoff only once the entire success reply has been written.
+async fn finish_handshake(
+    stream: &mut (impl tokio::io::AsyncWrite + Unpin),
+    context: ConnectionContext,
+) -> io::Result<()> {
+    write_handshake_reply(stream, HANDSHAKE_OK).await?;
+    // No suspension point between publication and returning to the factory.
+    store_current_context(context);
+    Ok(())
 }
 
 fn failure_handler()
@@ -155,6 +156,47 @@ mod tests {
             test_helpers::{preamble_bytes, recv_reply},
         },
     };
+
+    #[tokio::test]
+    async fn publish_only_after_a_complete_reply() {
+        use futures_util::FutureExt as _;
+
+        use super::{ConnectionContext, finish_handshake};
+
+        // Use a real Tokio task ID so the test observes the registry.
+        tokio::spawn(async {
+            let context = ConnectionContext::default();
+            let (mut writer, reader) = tokio::io::duplex(1);
+            let pending = finish_handshake(&mut writer, context.clone()).now_or_never();
+            assert!(pending.is_none(), "one byte cannot hold the full reply");
+            assert!(
+                take_current_context().is_none(),
+                "cancelled reply leaked context"
+            );
+
+            drop(reader);
+            let failed = finish_handshake(&mut writer, context.clone()).await;
+            assert!(failed.is_err(), "closed peer must fail the write");
+            assert!(
+                take_current_context().is_none(),
+                "failed reply leaked context"
+            );
+
+            let mut reply = Vec::new();
+            finish_handshake(&mut reply, context.clone())
+                .await
+                .expect("write success");
+            assert_eq!(reply.len(), crate::protocol::REPLY_LEN, "complete reply");
+            assert_eq!(
+                take_current_context(),
+                Some(context),
+                "factory receives context"
+            );
+            assert!(take_current_context().is_none(), "handoff is single-use");
+        })
+        .await
+        .expect("connection task completes");
+    }
 
     /// Start a handshake server on the caller's runtime.
     ///

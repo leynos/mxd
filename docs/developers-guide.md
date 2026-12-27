@@ -979,6 +979,11 @@ The Wireframe adapter carries Hotline handshake metadata from the asynchronous
 handshake hook into the synchronous app factory through task-local state plus a
 task-ID keyed registry in `src/wireframe/connection.rs`.
 
+The success callback keeps the context private while writing the reply.
+`finish_handshake` publishes it only after the complete write, with no
+intervening await before returning. A failed or cancelled write therefore
+leaves no registry entry. The app factory consumes the successful handoff.
+
 - `scope_current_context(...)` seeds the per-task context for a future and
   mirrors any initial context into the registry so post-handshake app-factory
   code can retrieve it after the scoped future exits.
