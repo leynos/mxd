@@ -120,29 +120,19 @@ fn session_is_authenticated_with_user_id() {
     );
 }
 
-#[test]
-fn session_has_privilege_returns_true_when_present() {
+#[rstest::rstest]
+#[case(Privileges::DOWNLOAD_FILE, true)]
+#[case(Privileges::UPLOAD_FILE, false)]
+fn session_checks_the_requested_privilege(#[case] required: Privileges, #[case] granted: bool) {
     let session = Session {
         user_id: Some(1),
         privileges: Privileges::DOWNLOAD_FILE,
         ..Default::default()
     };
-    assert!(
-        session.has_privilege(Privileges::DOWNLOAD_FILE),
-        "session has privilege returns true when present"
-    );
-}
-
-#[test]
-fn session_has_privilege_returns_false_when_absent() {
-    let session = Session {
-        user_id: Some(1),
-        privileges: Privileges::DOWNLOAD_FILE,
-        ..Default::default()
-    };
-    assert!(
-        !session.has_privilege(Privileges::UPLOAD_FILE),
-        "session has privilege returns false when absent"
+    assert_eq!(
+        session.has_privilege(required),
+        granted,
+        "download-only session checked for {required:?}"
     );
 }
 

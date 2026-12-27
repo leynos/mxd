@@ -37,28 +37,15 @@ fn parse_login_params_both_fields_valid() {
     assert_valid_credentials(&result);
 }
 
-#[test]
-fn parse_login_params_missing_username() {
-    let params: Vec<(FieldId, &[u8])> = vec![(FieldId::Password, b"secret")];
-    let payload = encode_params(&params).expect("payload encodes");
+#[rstest]
+#[case(FieldId::Password, FieldId::Login)]
+#[case(FieldId::Login, FieldId::Password)]
+fn login_requires_both_fields(#[case] supplied: FieldId, #[case] missing: FieldId) {
+    let payload = encode_params(&[(supplied, b"value")]).expect("payload encodes");
     let result = parse_login_params(&payload);
     assert!(
-        matches!(result, Err(TransactionError::MissingField(FieldId::Login))),
-        "parse login params missing username"
-    );
-}
-
-#[test]
-fn parse_login_params_missing_password() {
-    let params: Vec<(FieldId, &[u8])> = vec![(FieldId::Login, b"alice")];
-    let payload = encode_params(&params).expect("payload encodes");
-    let result = parse_login_params(&payload);
-    assert!(
-        matches!(
-            result,
-            Err(TransactionError::MissingField(FieldId::Password))
-        ),
-        "parse login params missing password"
+        matches!(result,Err(TransactionError::MissingField(field)) if field == missing),
+        "login with only {supplied:?} must require {missing:?}"
     );
 }
 

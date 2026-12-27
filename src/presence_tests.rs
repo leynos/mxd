@@ -169,42 +169,24 @@ fn registry_remove_returns_remaining_peers() {
     );
 }
 
-#[test]
-fn notify_change_user_uses_server_initiated_transaction_id() {
+#[rstest::rstest]
+#[case::change(true, 301)]
+#[case::delete(false, 302)]
+fn notifications_are_server_initiated(#[case] change: bool, #[case] expected_type: u16) {
     let mut snapshot = snapshot(1, 7, "alice");
     snapshot.icon_id = 4;
     snapshot.status_flags = 2;
-    let transaction = build_notify_change_user(&snapshot)
-        .unwrap_or_else(|error| panic!("encode notify change user: {error}"));
+    let transaction = if change {
+        build_notify_change_user(&snapshot)
+    } else {
+        build_notify_delete_user(snapshot.user_id)
+    }
+    .expect("encode presence notification");
+    let header = transaction.header;
     assert_eq!(
-        transaction.header.ty, 301,
-        "notify change user uses server initiated transaction id: transaction.header.ty"
-    );
-    assert_eq!(
-        transaction.header.is_reply, 0,
-        "notify change user uses server initiated transaction id: transaction.header.is_reply"
-    );
-    assert_eq!(
-        transaction.header.id, 0,
-        "notify change user uses server initiated transaction id: transaction.header.id"
-    );
-}
-
-#[test]
-fn notify_delete_user_uses_server_initiated_transaction_id() {
-    let transaction = build_notify_delete_user(7)
-        .unwrap_or_else(|error| panic!("encode notify delete user: {error}"));
-    assert_eq!(
-        transaction.header.ty, 302,
-        "notify delete user uses server initiated transaction id: transaction.header.ty"
-    );
-    assert_eq!(
-        transaction.header.is_reply, 0,
-        "notify delete user uses server initiated transaction id: transaction.header.is_reply"
-    );
-    assert_eq!(
-        transaction.header.id, 0,
-        "notify delete user uses server initiated transaction id: transaction.header.id"
+        (header.ty, header.is_reply, header.id),
+        (expected_type, 0, 0),
+        "notifications must carry their own type and no request correlation"
     );
 }
 

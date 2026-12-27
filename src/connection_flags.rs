@@ -80,76 +80,24 @@ mod tests {
         );
     }
 
-    #[test]
-    fn refuses_messages_helper() {
-        let flags = ConnectionFlags::REFUSE_PRIVATE_MESSAGES;
-        assert!(
+    #[rstest]
+    #[case(ConnectionFlags::REFUSE_PRIVATE_MESSAGES, (true,false,false))]
+    #[case(ConnectionFlags::REFUSE_CHAT_INVITES, (false,true,false))]
+    #[case(ConnectionFlags::AUTOMATIC_RESPONSE, (false,false,true))]
+    #[case(ConnectionFlags::REFUSE_PRIVATE_MESSAGES | ConnectionFlags::REFUSE_CHAT_INVITES, (true,true,false))]
+    #[case(ConnectionFlags::from_bits_truncate(0b011), (true,true,false))]
+    fn flags_select_independent_behaviours(
+        #[case] flags: ConnectionFlags,
+        #[case] expected: (bool, bool, bool),
+    ) {
+        let actual = (
             flags.refuses_messages(),
-            "refuses messages helper: expected flags.refuses_messages()"
-        );
-        assert!(
-            !flags.refuses_chat(),
-            "refuses messages helper: expected !flags.refuses_chat()"
-        );
-    }
-
-    #[test]
-    fn refuses_chat_helper() {
-        let flags = ConnectionFlags::REFUSE_CHAT_INVITES;
-        assert!(
-            !flags.refuses_messages(),
-            "refuses chat helper: expected !flags.refuses_messages()"
-        );
-        assert!(
             flags.refuses_chat(),
-            "refuses chat helper: expected flags.refuses_chat()"
-        );
-    }
-
-    #[test]
-    fn auto_response_helper() {
-        let flags = ConnectionFlags::AUTOMATIC_RESPONSE;
-        assert!(
             flags.has_auto_response(),
-            "auto response helper: expected flags.has_auto_response()"
         );
-        assert!(
-            !flags.refuses_messages(),
-            "auto response helper: expected !flags.refuses_messages()"
-        );
-    }
-
-    #[test]
-    fn combined_flags() {
-        let flags = ConnectionFlags::REFUSE_PRIVATE_MESSAGES | ConnectionFlags::REFUSE_CHAT_INVITES;
-        assert!(
-            flags.refuses_messages(),
-            "combined flags: expected flags.refuses_messages()"
-        );
-        assert!(
-            flags.refuses_chat(),
-            "combined flags: expected flags.refuses_chat()"
-        );
-        assert!(
-            !flags.has_auto_response(),
-            "combined flags: expected !flags.has_auto_response()"
-        );
-    }
-
-    #[test]
-    fn from_bits_truncate() {
-        let flags = ConnectionFlags::from_bits_truncate(0b011);
-        assert!(
-            flags.refuses_messages(),
-            "from bits truncate: expected flags.refuses_messages()"
-        );
-        assert!(
-            flags.refuses_chat(),
-            "from bits truncate: expected flags.refuses_chat()"
-        );
-        assert!(
-            !flags.has_auto_response(),
-            "from bits truncate: expected !flags.has_auto_response()"
+        assert_eq!(
+            actual, expected,
+            "message refusal, chat refusal and automatic response for {flags:?}"
         );
     }
 }

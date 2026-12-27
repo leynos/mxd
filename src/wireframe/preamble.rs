@@ -116,34 +116,23 @@ mod tests {
     }
 
     #[rstest]
+    #[case(*b"WRNG", VERSION, 1, "invalid protocol id")]
+    #[case(*PROTOCOL_ID, VERSION + 1, 0, "unsupported version")]
     #[tokio::test]
-    async fn rejects_invalid_protocol() {
-        let bytes = preamble_bytes(*b"WRNG", *b"CHAT", VERSION, 1);
+    async fn rejects_invalid_preamble(
+        #[case] protocol: [u8; 4],
+        #[case] version: u16,
+        #[case] sub_version: u16,
+        #[case] expected: &str,
+    ) {
+        let bytes = preamble_bytes(protocol, *b"CHAT", version, sub_version);
         let mut reader = BufReader::new(Cursor::new(bytes));
-
         let err = read_preamble::<_, HotlinePreamble>(&mut reader)
             .await
             .expect_err("decode must fail");
-
         assert!(
-            err.to_string().contains("invalid protocol id"),
-            "expected detailed message, got {err:?}"
-        );
-    }
-
-    #[rstest]
-    #[tokio::test]
-    async fn rejects_unsupported_version() {
-        let bytes = preamble_bytes(*PROTOCOL_ID, *b"CHAT", VERSION + 1, 0);
-        let mut reader = BufReader::new(Cursor::new(bytes));
-
-        let err = read_preamble::<_, HotlinePreamble>(&mut reader)
-            .await
-            .expect_err("decode must fail");
-
-        assert!(
-            err.to_string().contains("unsupported version"),
-            "expected detailed message, got {err:?}"
+            err.to_string().contains(expected),
+            "expected {expected}, got {err:?}"
         );
     }
 
@@ -190,6 +179,15 @@ mod bdd {
     }
 
     impl HandshakeWorld {
+        /// Read the successful decode shared by the field checks in this scenario.
+        fn decoded(&self) -> HotlinePreamble {
+            let result = self.outcome.borrow();
+            let outcome = result
+                .as_ref()
+                .expect("decode must run before field checks");
+            assert_step_ok!(outcome.as_ref().map_err(ToString::to_string)).clone()
+        }
+
         fn set_bytes(&self, bytes: &[u8]) {
             let mut target = self.bytes.borrow_mut();
             target.clear();
@@ -251,11 +249,7 @@ mod bdd {
 
     #[then("the sub-protocol is \"{tag}\"")]
     fn then_sub_protocol(world: &HandshakeWorld, tag: String) {
-        let outcome_ref = world.outcome.borrow();
-        let Some(outcome) = outcome_ref.as_ref() else {
-            panic!("decode not executed");
-        };
-        let preamble = assert_step_ok!(outcome.as_ref().map_err(ToString::to_string));
+        let preamble = world.decoded();
         let bytes = tag.as_bytes();
         assert_eq!(bytes.len(), 4, "sub-protocol tags must be four bytes");
         let mut buf = [0u8; 4];
@@ -269,11 +263,7 @@ mod bdd {
 
     #[then("the handshake version is {version}")]
     fn then_version(world: &HandshakeWorld, version: u16) {
-        let outcome_ref = world.outcome.borrow();
-        let Some(outcome) = outcome_ref.as_ref() else {
-            panic!("decode not executed");
-        };
-        let preamble = assert_step_ok!(outcome.as_ref().map_err(ToString::to_string));
+        let preamble = world.decoded();
         assert_eq!(
             preamble.handshake.version, version,
             "then version: preamble.handshake.version"
@@ -282,11 +272,7 @@ mod bdd {
 
     #[then("the handshake sub-version is {sub_version}")]
     fn then_sub_version(world: &HandshakeWorld, sub_version: u16) {
-        let outcome_ref = world.outcome.borrow();
-        let Some(outcome) = outcome_ref.as_ref() else {
-            panic!("decode not executed");
-        };
-        let preamble = assert_step_ok!(outcome.as_ref().map_err(ToString::to_string));
+        let preamble = world.decoded();
         assert_eq!(
             preamble.handshake.sub_version, sub_version,
             "then sub version: preamble.handshake.sub_version"
