@@ -213,6 +213,8 @@ jobs:
   # directly is brittle. `always()` makes this job run when a leg fails; without
   # it the job would be skipped, and a skipped required check passes. Every
   # result other than success fails it, skipped and cancelled included.
+      - name: Verify the submitted lockfile is unchanged
+        run: git diff --exit-code HEAD -- Cargo.lock
       # One line per lane in the job summary, so a lane's placement and cache
       # state are readable without opening the log. Queue wait and duration are
       # not knowable from inside the job; the jobs API gives them (started_at
@@ -289,12 +291,16 @@ jobs:
             echo "hx resolves to Helix, not SynHX" >&2
             exit 1
           fi
+      - name: Validate the submitted dependency graph
+        run: make check-locked
       - name: Fetch dependencies
         run: cargo fetch --locked
       - name: Build wireframe server for validator
         run: make validator-sqlite-server
       - name: Run validator harness
         run: make test-validator-sqlite
+      - name: Verify the submitted lockfile is unchanged
+        run: git diff --exit-code HEAD -- Cargo.lock
       # One line per lane in the job summary, so a lane's placement and cache
       # state are readable without opening the log. Queue wait and duration are
       # not knowable from inside the job; the jobs API gives them (started_at
@@ -374,6 +380,8 @@ jobs:
             echo "hx resolves to Helix, not SynHX" >&2
             exit 1
           fi
+      - name: Validate the submitted dependency graph
+        run: make check-locked
       - name: Fetch dependencies
         run: cargo fetch --locked
       - name: Build wireframe server for coverage
@@ -435,6 +443,8 @@ jobs:
           publish-artefact: 'false'
       - name: Merge coverage results
         run: bun x lcov-result-merger 'lcov-*.info' > lcov.info
+      - name: Verify the submitted lockfile is unchanged
+        run: git diff --exit-code HEAD -- Cargo.lock
       # One line per lane in the job summary, so a lane's placement and cache
       # state are readable without opening the log. Queue wait and duration are
       # not knowable from inside the job; the jobs API gives them (started_at

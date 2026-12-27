@@ -79,6 +79,8 @@ jobs:
             echo "hx resolves to Helix, not SynHX" >&2
             exit 1
           fi
+      - name: Validate the submitted dependency graph
+        run: make check-locked
       - name: Fetch dependencies
         run: cargo fetch --locked
       - name: Build wireframe server for coverage
@@ -138,6 +140,8 @@ jobs:
           output-path: lcov-postgres.info
           format: lcov
           artefact-name-suffix: postgres-main
+      - name: Verify the submitted lockfile is unchanged
+        run: git diff --exit-code HEAD -- Cargo.lock
       - name: Merge coverage results
         run: bun x lcov-result-merger 'lcov-*.info' > lcov.info
       # The expression is evaluated before the shell runs, so the token enters
@@ -193,6 +197,8 @@ jobs:
       # written by this job is never read by ci.yml's `coverage` lane. What the
       # lane does read from main is the setup-rust compiler cache and the
       # action's `Linux-llvmcov-*` archive, both written by the steps below.
+      - name: Validate the submitted dependency graph
+        run: make check-locked
       - name: Fetch dependencies
         run: cargo fetch --locked
       - name: Build wireframe server for coverage
@@ -215,3 +221,5 @@ jobs:
           output-path: lcov-postgres.info
           format: lcov
           build-only: 'true'
+      - name: Verify the submitted lockfile is unchanged
+        run: git diff --exit-code HEAD -- Cargo.lock
