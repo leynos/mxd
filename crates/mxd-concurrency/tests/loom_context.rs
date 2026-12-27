@@ -40,9 +40,25 @@ fn loom_connections_see_only_their_own_context() {
         let mine = connection_lifecycle(&registry, 1, "chat");
         let theirs = other.join().expect("the connection thread does not panic");
 
-        assert_eq!(mine, (Some("chat"), Some("chat"), None));
-        assert_eq!(theirs, (Some("files"), Some("files"), None));
-        assert_eq!(registry.get(&3), Some("live"));
-        assert_eq!(registry.count(|_| true), 1);
+        assert_eq!(
+            mine,
+            (Some("chat"), Some("chat"), None),
+            "loom connections see only their own context: mine"
+        );
+        assert_eq!(
+            theirs,
+            (Some("files"), Some("files"), None),
+            "loom connections see only their own context: theirs"
+        );
+        assert_eq!(
+            registry.get(&3),
+            Some("live"),
+            "loom connections see only their own context: registry.get(&3)"
+        );
+        assert_eq!(
+            registry.count(|_| true),
+            1,
+            "loom connections see only their own context"
+        );
     });
 }

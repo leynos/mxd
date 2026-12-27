@@ -132,48 +132,84 @@ mod tests {
     #[test]
     fn default_is_empty() {
         let privs = Privileges::default();
-        assert!(privs.is_empty());
+        assert!(
+            privs.is_empty(),
+            "default is empty: expected privs.is_empty()"
+        );
     }
 
     #[test]
     fn default_user_has_download() {
         let privs = Privileges::default_user();
-        assert!(privs.contains(Privileges::DOWNLOAD_FILE));
+        assert!(
+            privs.contains(Privileges::DOWNLOAD_FILE),
+            "default user has download"
+        );
     }
 
     #[test]
     fn default_user_has_read_chat() {
         let privs = Privileges::default_user();
-        assert!(privs.contains(Privileges::READ_CHAT));
+        assert!(
+            privs.contains(Privileges::READ_CHAT),
+            "default user has read chat"
+        );
     }
 
     #[test]
     fn default_user_has_news_read() {
         let privs = Privileges::default_user();
-        assert!(privs.contains(Privileges::NEWS_READ_ARTICLE));
+        assert!(
+            privs.contains(Privileges::NEWS_READ_ARTICLE),
+            "default user has news read"
+        );
     }
 
     #[test]
     fn default_user_has_news_post() {
         let privs = Privileges::default_user();
-        assert!(privs.contains(Privileges::NEWS_POST_ARTICLE));
+        assert!(
+            privs.contains(Privileges::NEWS_POST_ARTICLE),
+            "default user has news post"
+        );
     }
 
     #[test]
     fn default_user_lacks_admin_privs() {
         let privs = Privileges::default_user();
-        assert!(!privs.contains(Privileges::CREATE_USER));
-        assert!(!privs.contains(Privileges::DELETE_USER));
-        assert!(!privs.contains(Privileges::DISCONNECT_USER));
-        assert!(!privs.contains(Privileges::BROADCAST));
+        assert!(
+            !privs.contains(Privileges::CREATE_USER),
+            "default user lacks admin privs"
+        );
+        assert!(
+            !privs.contains(Privileges::DELETE_USER),
+            "default user lacks admin privs"
+        );
+        assert!(
+            !privs.contains(Privileges::DISCONNECT_USER),
+            "default user lacks admin privs"
+        );
+        assert!(
+            !privs.contains(Privileges::BROADCAST),
+            "default user lacks admin privs"
+        );
     }
 
     #[test]
     fn admin_has_all_privileges() {
         let privs = Privileges::admin();
-        assert!(privs.contains(Privileges::DELETE_FILE));
-        assert!(privs.contains(Privileges::CREATE_USER));
-        assert!(privs.contains(Privileges::NEWS_DELETE_FOLDER));
+        assert!(
+            privs.contains(Privileges::DELETE_FILE),
+            "admin has all privileges"
+        );
+        assert!(
+            privs.contains(Privileges::CREATE_USER),
+            "admin has all privileges"
+        );
+        assert!(
+            privs.contains(Privileges::NEWS_DELETE_FOLDER),
+            "admin has all privileges"
+        );
     }
 
     #[rstest]
@@ -226,17 +262,38 @@ mod tests {
     #[test]
     fn privileges_can_be_combined() {
         let combined = Privileges::DOWNLOAD_FILE | Privileges::UPLOAD_FILE;
-        assert!(combined.contains(Privileges::DOWNLOAD_FILE));
-        assert!(combined.contains(Privileges::UPLOAD_FILE));
-        assert!(!combined.contains(Privileges::DELETE_FILE));
+        assert!(
+            combined.contains(Privileges::DOWNLOAD_FILE),
+            "privileges can be combined"
+        );
+        assert!(
+            combined.contains(Privileges::UPLOAD_FILE),
+            "privileges can be combined"
+        );
+        assert!(
+            !combined.contains(Privileges::DELETE_FILE),
+            "privileges can be combined"
+        );
     }
 
     #[test]
     fn privileges_from_bits_truncate() {
         let privs = Privileges::from_bits_truncate(0b111);
-        assert!(privs.contains(Privileges::DELETE_FILE));
-        assert!(privs.contains(Privileges::UPLOAD_FILE));
-        assert!(privs.contains(Privileges::DOWNLOAD_FILE));
-        assert!(!privs.contains(Privileges::RENAME_FILE));
+        assert!(
+            privs.contains(Privileges::DELETE_FILE),
+            "privileges from bits truncate"
+        );
+        assert!(
+            privs.contains(Privileges::UPLOAD_FILE),
+            "privileges from bits truncate"
+        );
+        assert!(
+            privs.contains(Privileges::DOWNLOAD_FILE),
+            "privileges from bits truncate"
+        );
+        assert!(
+            !privs.contains(Privileges::RENAME_FILE),
+            "privileges from bits truncate"
+        );
     }
 }

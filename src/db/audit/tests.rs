@@ -136,8 +136,12 @@ const CAPABILITY_CONTRACT: &[(Capability, &str, &str)] = &[
 #[test]
 fn capability_contract_is_pinned() {
     for (capability, label, description) in CAPABILITY_CONTRACT {
-        assert_eq!(capability.label(), *label);
-        assert_eq!(capability.describe(), *description);
+        assert_eq!(capability.label(), *label, "stable capability label");
+        assert_eq!(
+            capability.describe(),
+            *description,
+            "stable operator description"
+        );
     }
 }
 

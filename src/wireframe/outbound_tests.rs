@@ -45,7 +45,11 @@ fn push_to_current_requires_handle(reply: Transaction) {
         .block_on(messaging.push(OutboundTarget::Current, reply, OutboundPriority::High))
         .expect_err("missing handle");
 
-    assert_eq!(err, OutboundError::TargetUnavailable);
+    assert_eq!(
+        err,
+        OutboundError::TargetUnavailable,
+        "push to current requires handle: err"
+    );
 }
 
 #[rstest]
@@ -77,9 +81,13 @@ fn push_to_current_enqueues_frame(reply: Transaction) {
     let (priority, frame) = rt
         .block_on(async { queues.recv().await })
         .expect("frame queued");
-    assert_eq!(priority, wireframe::push::PushPriority::High);
+    assert_eq!(
+        priority,
+        wireframe::push::PushPriority::High,
+        "push to current enqueues frame: priority"
+    );
     let parsed = crate::transaction::parse_transaction(&frame).expect("parse reply");
-    assert_eq!(parsed, reply);
+    assert_eq!(parsed, reply, "push to current enqueues frame: parsed");
 }
 
 #[rstest]
@@ -134,14 +142,20 @@ fn dropping_connection_broadcasts_notify_delete_user() {
         tokio::task::yield_now().await;
         let (_, frame) = queues.recv().await.expect("queued disconnect notification");
         let parsed = crate::transaction::parse_transaction(&frame).expect("parse transaction");
-        assert_eq!(parsed.header.ty, 302);
+        assert_eq!(
+            parsed.header.ty, 302,
+            "dropping connection broadcasts notify delete user: parsed.header.ty"
+        );
         let params = decode_params(&parsed.payload).expect("decode params");
         let user_id = params
             .iter()
             .find(|(field_id, _)| *field_id == FieldId::UserId)
             .map(|(_, bytes)| i32::from_be_bytes(bytes.as_slice().try_into().expect("user id")))
             .expect("user id field");
-        assert_eq!(user_id, departing_presence.snapshot.user_id);
+        assert_eq!(
+            user_id, departing_presence.snapshot.user_id,
+            "dropping connection broadcasts notify delete user: user_id"
+        );
     });
 
     drop(remaining);

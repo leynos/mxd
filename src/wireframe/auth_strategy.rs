@@ -76,6 +76,10 @@ mod tests {
         #[case] client_kind: ClientKind,
         #[case] expected: &str,
     ) {
-        assert_eq!(auth_strategy_label(client_kind), expected);
+        assert_eq!(
+            auth_strategy_label(client_kind),
+            expected,
+            "auth strategy label matches client kind: auth_strategy_label(client_kind)"
+        );
     }
 }

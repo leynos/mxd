@@ -60,11 +60,31 @@ fn error_reply_preserves_header_fields(#[case] ty: u16, #[case] id: u32, #[case]
     let reply =
         error_reply(&header, error_code).expect("error_reply should succeed for valid header");
 
-    assert_eq!(reply.header().is_reply, 1);
-    assert_eq!(reply.header().ty, ty);
-    assert_eq!(reply.header().id, id);
-    assert_eq!(reply.header().error, error_code);
-    assert_eq!(reply.payload(), Vec::<u8>::new());
+    assert_eq!(
+        reply.header().is_reply,
+        1,
+        "error reply preserves header fields: reply.header().is_reply"
+    );
+    assert_eq!(
+        reply.header().ty,
+        ty,
+        "error reply preserves header fields: reply.header().ty"
+    );
+    assert_eq!(
+        reply.header().id,
+        id,
+        "error reply preserves header fields: reply.header().id"
+    );
+    assert_eq!(
+        reply.header().error,
+        error_code,
+        "error reply preserves header fields: reply.header().error"
+    );
+    assert_eq!(
+        reply.payload(),
+        Vec::<u8>::new(),
+        "error reply preserves header fields: reply.payload()"
+    );
 }
 
 /// Tests that malformed input returns an error with `ERR_INTERNAL`.
@@ -84,9 +104,18 @@ fn handle_parse_error_returns_internal_error() {
             .try_into()
             .expect("header slice should be exact size"),
     );
-    assert_eq!(reply_header.is_reply, 1);
-    assert_eq!(reply_header.error, ERR_INTERNAL);
-    assert_eq!(reply_header.data_size, 0);
+    assert_eq!(
+        reply_header.is_reply, 1,
+        "handle parse error returns internal error: reply_header.is_reply"
+    );
+    assert_eq!(
+        reply_header.error, ERR_INTERNAL,
+        "handle parse error returns internal error: reply_header.error"
+    );
+    assert_eq!(
+        reply_header.data_size, 0,
+        "handle parse error returns internal error: reply_header.data_size"
+    );
 }
 
 /// Tests that command parse errors preserve the original header fields.
@@ -110,10 +139,22 @@ fn handle_command_parse_error_preserves_id() {
             .try_into()
             .expect("header slice should be exact size"),
     );
-    assert_eq!(reply_header.is_reply, 1);
-    assert_eq!(reply_header.ty, 200);
-    assert_eq!(reply_header.id, 54321);
-    assert_eq!(reply_header.error, ERR_INTERNAL);
+    assert_eq!(
+        reply_header.is_reply, 1,
+        "handle command parse error preserves id: reply_header.is_reply"
+    );
+    assert_eq!(
+        reply_header.ty, 200,
+        "handle command parse error preserves id: reply_header.ty"
+    );
+    assert_eq!(
+        reply_header.id, 54321,
+        "handle command parse error preserves id: reply_header.id"
+    );
+    assert_eq!(
+        reply_header.error, ERR_INTERNAL,
+        "handle command parse error preserves id: reply_header.error"
+    );
 }
 
 /// Tests that `transaction_to_bytes` correctly serializes a transaction.
@@ -134,15 +175,29 @@ fn transaction_to_bytes_roundtrip() {
 
     let bytes = super::super::transaction_to_bytes(&tx);
 
-    assert_eq!(bytes.len(), HEADER_LEN + 5);
+    assert_eq!(
+        bytes.len(),
+        HEADER_LEN + 5,
+        "transaction to bytes roundtrip: bytes.len()"
+    );
     let parsed_header = FrameHeader::from_bytes(
         bytes[..HEADER_LEN]
             .try_into()
             .expect("header slice should be exact size"),
     );
-    assert_eq!(parsed_header.id, 999);
-    assert_eq!(parsed_header.ty, 107);
-    assert_eq!(&bytes[HEADER_LEN..], b"hello");
+    assert_eq!(
+        parsed_header.id, 999,
+        "transaction to bytes roundtrip: parsed_header.id"
+    );
+    assert_eq!(
+        parsed_header.ty, 107,
+        "transaction to bytes roundtrip: parsed_header.ty"
+    );
+    assert_eq!(
+        &bytes[HEADER_LEN..],
+        b"hello",
+        "transaction to bytes roundtrip"
+    );
 }
 
 /// Tests that `error_transaction` produces correct header values.
@@ -160,11 +215,27 @@ fn error_transaction_sets_reply_flag() {
 
     let err_tx = error_transaction(&header, ERR_INTERNAL);
 
-    assert_eq!(err_tx.header.is_reply, 1);
-    assert_eq!(err_tx.header.ty, 370);
-    assert_eq!(err_tx.header.id, 42);
-    assert_eq!(err_tx.header.error, ERR_INTERNAL);
-    assert_eq!(err_tx.payload, Vec::<u8>::new());
+    assert_eq!(
+        err_tx.header.is_reply, 1,
+        "error transaction sets reply flag: err_tx.header.is_reply"
+    );
+    assert_eq!(
+        err_tx.header.ty, 370,
+        "error transaction sets reply flag: err_tx.header.ty"
+    );
+    assert_eq!(
+        err_tx.header.id, 42,
+        "error transaction sets reply flag: err_tx.header.id"
+    );
+    assert_eq!(
+        err_tx.header.error, ERR_INTERNAL,
+        "error transaction sets reply flag: err_tx.header.error"
+    );
+    assert_eq!(
+        err_tx.payload,
+        Vec::<u8>::new(),
+        "error transaction sets reply flag: err_tx.payload"
+    );
 }
 
 fn test_router() -> WireframeRouter {
@@ -204,13 +275,19 @@ async fn process_transaction_bytes_truncated_input() {
         .await;
 
     // Should return an error transaction.
-    assert!(result.len() >= HEADER_LEN);
+    assert!(
+        result.len() >= HEADER_LEN,
+        "process transaction bytes truncated input: expected result.len() >= HEADER_LEN"
+    );
     let reply_header = FrameHeader::from_bytes(
         result[..HEADER_LEN]
             .try_into()
             .expect("header slice should be exact size"),
     );
-    assert_eq!(reply_header.error, ERR_INTERNAL);
+    assert_eq!(
+        reply_header.error, ERR_INTERNAL,
+        "process transaction bytes truncated input: reply_header.error"
+    );
 }
 
 /// Route one transaction and return the reply's header.
@@ -271,9 +348,18 @@ async fn process_transaction_bytes_preserves_id_on_payload_mismatch() -> anyhow:
         data_size: 4,
     };
     let reply_header = assert_error_reply(header, &[]).await?;
-    assert_eq!(reply_header.id, 4242);
-    assert_eq!(reply_header.ty, 200);
-    assert_eq!(reply_header.error, ERR_INTERNAL);
+    assert_eq!(
+        reply_header.id, 4242,
+        "process transaction bytes preserves id on payload mismatch: reply_header.id"
+    );
+    assert_eq!(
+        reply_header.ty, 200,
+        "process transaction bytes preserves id on payload mismatch: reply_header.ty"
+    );
+    assert_eq!(
+        reply_header.error, ERR_INTERNAL,
+        "process transaction bytes preserves id on payload mismatch: reply_header.error"
+    );
     Ok(())
 }
 
@@ -292,8 +378,14 @@ async fn process_transaction_bytes_unknown_type() -> anyhow::Result<()> {
         data_size: 0,
     };
     let reply_header = assert_error_reply(header, &[]).await?;
-    assert_eq!(reply_header.is_reply, 1);
+    assert_eq!(
+        reply_header.is_reply, 1,
+        "process transaction bytes unknown type: reply_header.is_reply"
+    );
     assert_eq!(reply_header.id, 123, "transaction ID should be preserved");
-    assert_eq!(reply_header.error, ERR_UNKNOWN_TYPE);
+    assert_eq!(
+        reply_header.error, ERR_UNKNOWN_TYPE,
+        "process transaction bytes unknown type: reply_header.error"
+    );
     Ok(())
 }

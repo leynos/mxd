@@ -48,22 +48,32 @@ fn retries_nested_slot_errors_with_bounded_backoff(
     )
     .now_or_never()
     .expect("ready callbacks never suspend");
-    assert_eq!(result.is_ok(), succeeds);
+    assert_eq!(
+        result.is_ok(),
+        succeeds,
+        "retries nested slot errors with bounded backoff: result.is_ok()"
+    );
     if !succeeds {
         assert!(
             result
                 .expect_err("retry exhaustion")
                 .to_string()
-                .contains("exhaustion source marker")
+                .contains("exhaustion source marker"),
+            "retries nested slot errors with bounded backoff"
         );
     }
-    assert_eq!(attempts.get(), expected_attempts);
+    assert_eq!(
+        attempts.get(),
+        expected_attempts,
+        "retries nested slot errors with bounded backoff: attempts.get()"
+    );
     assert_eq!(
         *delays.borrow(),
         expected_delays_ms
             .into_iter()
             .map(Duration::from_millis)
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>(),
+        "retries nested slot errors with bounded backoff"
     );
 }
 
@@ -94,12 +104,18 @@ fn unrelated_terminal_failure_preserves_source_after_retries() {
         result
             .expect_err("terminal failure")
             .to_string()
-            .contains("unrelated terminal source marker")
+            .contains("unrelated terminal source marker"),
+        "unrelated terminal failure preserves source after retries"
     );
-    assert_eq!(attempts.get(), 3);
+    assert_eq!(
+        attempts.get(),
+        3,
+        "unrelated terminal failure preserves source after retries: attempts.get()"
+    );
     assert_eq!(
         *delays.borrow(),
-        vec![Duration::from_millis(25), Duration::from_millis(50)]
+        vec![Duration::from_millis(25), Duration::from_millis(50)],
+        "unrelated terminal failure preserves source after retries"
     );
 }
 
@@ -124,9 +140,20 @@ async fn asynchronous_retry_yields_and_recovers_from_nested_slot_error() {
         },
     )
     .await;
-    assert!(result.is_ok());
-    assert_eq!(attempts.get(), 2);
-    assert_eq!(*delays.borrow(), vec![Duration::from_millis(25)]);
+    assert!(
+        result.is_ok(),
+        "asynchronous retry yields and recovers from nested slot error: expected result.is_ok()"
+    );
+    assert_eq!(
+        attempts.get(),
+        2,
+        "asynchronous retry yields and recovers from nested slot error: attempts.get()"
+    );
+    assert_eq!(
+        *delays.borrow(),
+        vec![Duration::from_millis(25)],
+        "asynchronous retry yields and recovers from nested slot error"
+    );
 }
 
 /// Verify the async adapter preserves a terminal cause after a yielded retry.
@@ -155,10 +182,19 @@ async fn asynchronous_retry_reports_nested_terminal_cause() {
         result
             .expect_err("terminal failure")
             .to_string()
-            .contains("async terminal source marker")
+            .contains("async terminal source marker"),
+        "asynchronous retry reports nested terminal cause"
     );
-    assert_eq!(attempts.get(), 2);
-    assert_eq!(*delays.borrow(), vec![Duration::from_millis(25)]);
+    assert_eq!(
+        attempts.get(),
+        2,
+        "asynchronous retry reports nested terminal cause: attempts.get()"
+    );
+    assert_eq!(
+        *delays.borrow(),
+        vec![Duration::from_millis(25)],
+        "asynchronous retry reports nested terminal cause"
+    );
 }
 
 proptest! {

@@ -165,7 +165,11 @@ fn then_success(world: &TransactionWorld) {
 fn then_payload_length(world: &TransactionWorld, len: usize) {
     world.with_outcome(|outcome| {
         let tx = assert_step_ok!(outcome.as_ref().map_err(ToString::to_string));
-        assert_eq!(tx.payload().len(), len);
+        assert_eq!(
+            tx.payload().len(),
+            len,
+            "then payload length: tx.payload().len()"
+        );
     });
 }
 

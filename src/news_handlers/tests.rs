@@ -23,7 +23,10 @@ fn post_article_request_to_db_params_maps_title() {
         ..default_post_article_request()
     };
     let params = req.to_db_params();
-    assert_eq!(params.title, "Hello World");
+    assert_eq!(
+        params.title, "Hello World",
+        "post article request to db params maps title: params.title"
+    );
 }
 
 #[test]
@@ -33,7 +36,10 @@ fn post_article_request_to_db_params_maps_flags() {
         ..default_post_article_request()
     };
     let params = req.to_db_params();
-    assert_eq!(params.flags, 42);
+    assert_eq!(
+        params.flags, 42,
+        "post article request to db params maps flags: params.flags"
+    );
 }
 
 #[test]
@@ -43,7 +49,10 @@ fn post_article_request_to_db_params_maps_data_flavour() {
         ..default_post_article_request()
     };
     let params = req.to_db_params();
-    assert_eq!(params.data_flavor, "text/html");
+    assert_eq!(
+        params.data_flavor, "text/html",
+        "post article request to db params maps data flavour: params.data_flavor"
+    );
 }
 
 #[test]
@@ -53,7 +62,10 @@ fn post_article_request_to_db_params_maps_data() {
         ..default_post_article_request()
     };
     let params = req.to_db_params();
-    assert_eq!(params.data, "Article body content");
+    assert_eq!(
+        params.data, "Article body content",
+        "post article request to db params maps data: params.data"
+    );
 }
 
 #[test]
@@ -65,8 +77,20 @@ fn post_article_request_to_db_params_excludes_path() {
     let params = req.to_db_params();
     // Path is not part of CreateRootArticleParams; it's used separately
     // for the path lookup. Verify the other fields are correctly mapped.
-    assert_eq!(params.title, "Test Article");
-    assert_eq!(params.flags, 0);
-    assert_eq!(params.data_flavor, "text/plain");
-    assert_eq!(params.data, "Test content");
+    assert_eq!(
+        params.title, "Test Article",
+        "post article request to db params excludes path: params.title"
+    );
+    assert_eq!(
+        params.flags, 0,
+        "post article request to db params excludes path: params.flags"
+    );
+    assert_eq!(
+        params.data_flavor, "text/plain",
+        "post article request to db params excludes path: params.data_flavor"
+    );
+    assert_eq!(
+        params.data, "Test content",
+        "post article request to db params excludes path: params.data"
+    );
 }

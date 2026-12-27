@@ -70,8 +70,15 @@ fn download_banner_reject_payload() -> Result<(), AnyError> {
     let mut buf = [0u8; 20];
     stream.read_exact(&mut buf)?;
     let hdr = FrameHeader::from_bytes(&buf);
-    assert_eq!(hdr.error, mxd::commands::ERR_INVALID_PAYLOAD);
-    assert_eq!(hdr.data_size, 0);
+    assert_eq!(
+        hdr.error,
+        mxd::commands::ERR_INVALID_PAYLOAD,
+        "download banner reject payload: hdr.error"
+    );
+    assert_eq!(
+        hdr.data_size, 0,
+        "download banner reject payload: hdr.data_size"
+    );
     Ok(())
 }
 
@@ -101,7 +108,14 @@ fn user_name_list_reject_payload() -> Result<(), AnyError> {
     let mut buf = [0u8; 20];
     stream.read_exact(&mut buf)?;
     let hdr = FrameHeader::from_bytes(&buf);
-    assert_eq!(hdr.error, mxd::commands::ERR_INVALID_PAYLOAD);
-    assert_eq!(hdr.data_size, 0);
+    assert_eq!(
+        hdr.error,
+        mxd::commands::ERR_INVALID_PAYLOAD,
+        "user name list reject payload: hdr.error"
+    );
+    assert_eq!(
+        hdr.data_size, 0,
+        "user name list reject payload: hdr.data_size"
+    );
     Ok(())
 }

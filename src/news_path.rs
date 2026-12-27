@@ -152,25 +152,31 @@ JOIN json_each({source}) seg ON seg.key = tree.idx
     #[fixture]
     fn expected_bundle_step_sql() -> String {
         let sql = expected_step_sql("JOIN");
-        debug_assert_ne!(sql, "");
+        debug_assert_ne!(sql, "", "path lookup requires a non-empty query");
         sql
     }
 
     #[fixture]
     fn expected_category_step_sql() -> String {
         let sql = expected_step_sql("LEFT JOIN");
-        debug_assert_ne!(sql, "");
+        debug_assert_ne!(sql, "", "path lookup requires a non-empty query");
         sql
     }
 
     #[rstest]
     fn bundle_step_sql_matches_expected(expected_bundle_step_sql: String) {
-        assert_eq!(BUNDLE_STEP_SQL, expected_bundle_step_sql);
+        assert_eq!(
+            BUNDLE_STEP_SQL, expected_bundle_step_sql,
+            "bundle step sql matches expected: BUNDLE_STEP_SQL"
+        );
     }
 
     #[rstest]
     fn category_step_sql_matches_expected(expected_category_step_sql: String) {
-        assert_eq!(CATEGORY_STEP_SQL, expected_category_step_sql);
+        assert_eq!(
+            CATEGORY_STEP_SQL, expected_category_step_sql,
+            "category step sql matches expected: CATEGORY_STEP_SQL"
+        );
     }
 
     #[test]
@@ -180,7 +186,10 @@ JOIN json_each({source}) seg ON seg.key = tree.idx
         } else {
             "SELECT id FROM tree WHERE idx = ?"
         };
-        assert_eq!(BUNDLE_BODY_SQL, expected);
+        assert_eq!(
+            BUNDLE_BODY_SQL, expected,
+            "bundle body sql matches expected: BUNDLE_BODY_SQL"
+        );
     }
 
     #[test]
@@ -192,7 +201,10 @@ JOIN json_each({source}) seg ON seg.key = tree.idx
             "SELECT c.id AS id \nFROM news_categories c \nWHERE c.name = ? AND c.bundle_id IS \
              (SELECT id FROM tree WHERE idx = ?)"
         };
-        assert_eq!(CATEGORY_BODY_SQL, expected);
+        assert_eq!(
+            CATEGORY_BODY_SQL, expected,
+            "category body sql matches expected: CATEGORY_BODY_SQL"
+        );
     }
 
     fn normalize_sql(sql: &str) -> String {
@@ -284,11 +296,15 @@ JOIN json_each({source}) seg ON seg.key = tree.idx
 
     #[test]
     fn prepare_path_empty() {
-        assert!(prepare_path("").expect("empty path should parse").is_none());
+        assert!(
+            prepare_path("").expect("empty path should parse").is_none(),
+            "prepare path empty"
+        );
         assert!(
             prepare_path("/")
                 .expect("slash-only path should parse")
-                .is_none()
+                .is_none(),
+            "prepare path empty"
         );
     }
 
@@ -297,8 +313,8 @@ JOIN json_each({source}) seg ON seg.key = tree.idx
         let (json, len) = prepare_path("foo")
             .expect("single segment should parse")
             .expect("single segment should exist");
-        assert_eq!(json, "[\"foo\"]");
-        assert_eq!(len, 1);
+        assert_eq!(json, "[\"foo\"]", "prepare path single segment: json");
+        assert_eq!(len, 1, "prepare path single segment: len");
     }
 
     #[test]
@@ -306,7 +322,7 @@ JOIN json_each({source}) seg ON seg.key = tree.idx
         let (json, len) = prepare_path("foo/")
             .expect("trailing slash path should parse")
             .expect("trailing slash path should exist");
-        assert_eq!(json, "[\"foo\"]");
-        assert_eq!(len, 1);
+        assert_eq!(json, "[\"foo\"]", "prepare path trailing slash: json");
+        assert_eq!(len, 1, "prepare path trailing slash: len");
     }
 }

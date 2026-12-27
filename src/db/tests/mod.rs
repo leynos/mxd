@@ -66,8 +66,14 @@ async fn test_create_and_get_user(#[future] migrated_conn: Result<DbConnection, 
         .await
         .expect("lookup failed")
         .expect("user not found");
-    assert_eq!(fetched.username, "alice");
-    assert_eq!(fetched.password, "hash");
+    assert_eq!(
+        fetched.username, "alice",
+        "create and get user: fetched.username"
+    );
+    assert_eq!(
+        fetched.password, "hash",
+        "create and get user: fetched.password"
+    );
 }
 
 // basic smoke test for migrations and insertion
@@ -137,7 +143,10 @@ async fn test_list_names_invalid_path(#[future] migrated_conn: Result<DbConnecti
     let err = list_names_at_path(&mut conn, Some("/missing"))
         .await
         .expect_err("expected invalid path error");
-    assert!(matches!(err, PathLookupError::InvalidPath));
+    assert!(
+        matches!(err, PathLookupError::InvalidPath),
+        "list names invalid path"
+    );
 }
 
 #[cfg(feature = "sqlite")]
@@ -167,12 +176,22 @@ async fn test_create_root_article_round_trip(
         .await
         .expect("lookup failed")
         .expect("article missing");
-    assert_eq!(fetched.id, article_id);
-    assert_eq!(fetched.title, title);
+    assert_eq!(
+        fetched.id, article_id,
+        "create root article round trip: fetched.id"
+    );
+    assert_eq!(
+        fetched.title, title,
+        "create root article round trip: fetched.title"
+    );
     let titles = list_article_titles(&mut conn, "/General")
         .await
         .expect("failed to list titles");
-    assert_eq!(titles, vec![title]);
+    assert_eq!(
+        titles,
+        vec![title],
+        "create root article round trip: titles"
+    );
 }
 
 #[cfg(feature = "sqlite")]
@@ -213,9 +232,20 @@ async fn test_create_root_article_links_previous_sibling(
         .await
         .expect("lookup failed")
         .expect("second article missing");
-    assert_eq!(first.next_article_id, Some(second_id));
-    assert_eq!(second.prev_article_id, Some(first_id));
-    assert_eq!(second.next_article_id, None);
+    assert_eq!(
+        first.next_article_id,
+        Some(second_id),
+        "create root article links previous sibling: first.next_article_id"
+    );
+    assert_eq!(
+        second.prev_article_id,
+        Some(first_id),
+        "create root article links previous sibling: second.prev_article_id"
+    );
+    assert_eq!(
+        second.next_article_id, None,
+        "create root article links previous sibling: second.next_article_id"
+    );
 }
 
 #[cfg(feature = "sqlite")]
@@ -236,5 +266,8 @@ async fn test_create_root_article_invalid_path(
     let err = create_root_article(&mut conn, "/missing", params)
         .await
         .expect_err("expected invalid path failure");
-    assert!(matches!(err, PathLookupError::InvalidPath));
+    assert!(
+        matches!(err, PathLookupError::InvalidPath),
+        "create root article invalid path"
+    );
 }

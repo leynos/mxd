@@ -97,10 +97,24 @@ fn reports_peers_and_remaining_connections() {
     table.upsert(entry(10)).expect("free IDs");
     let mut peers = table.upsert(entry(20)).expect("free IDs").peers;
     peers.sort_unstable();
-    assert_eq!(peers, [10]);
+    assert_eq!(
+        peers,
+        [10],
+        "reports peers and remaining connections: peers"
+    );
 
     let removed = table.remove(10).expect("connection 10 is active");
-    assert_eq!(removed.departed.key, 10);
-    assert_eq!(removed.remaining, [20]);
-    assert!(table.remove(10).is_none());
+    assert_eq!(
+        removed.departed.key, 10,
+        "reports peers and remaining connections: removed.departed.key"
+    );
+    assert_eq!(
+        removed.remaining,
+        [20],
+        "reports peers and remaining connections: removed.remaining"
+    );
+    assert!(
+        table.remove(10).is_none(),
+        "reports peers and remaining connections: expected table.remove(10).is_none()"
+    );
 }

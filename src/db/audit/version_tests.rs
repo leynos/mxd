@@ -144,8 +144,17 @@ mod version_contract {
     /// assertion rather than at a shrinking strategy.
     #[test]
     fn the_floor_is_accepted() {
-        assert!(ensure_supported_sqlite_version("3.35.0").is_ok());
-        assert!(ensure_supported_sqlite_version("3.34.65535").is_err());
-        assert!(ensure_supported_sqlite_version("2.65535.65535").is_err());
+        assert!(
+            ensure_supported_sqlite_version("3.35.0").is_ok(),
+            "the floor is accepted"
+        );
+        assert!(
+            ensure_supported_sqlite_version("3.34.65535").is_err(),
+            "the floor is accepted"
+        );
+        assert!(
+            ensure_supported_sqlite_version("2.65535.65535").is_err(),
+            "the floor is accepted"
+        );
     }
 }

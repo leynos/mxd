@@ -20,8 +20,14 @@ fn valid_login_payload() -> Vec<u8> {
 
 /// Asserts that credentials match expected valid values.
 fn assert_valid_credentials(creds: &LoginCredentials) {
-    assert_eq!(creds.username, "alice");
-    assert_eq!(creds.password, "secret");
+    assert_eq!(
+        creds.username, "alice",
+        "assert valid credentials: creds.username"
+    );
+    assert_eq!(
+        creds.password, "secret",
+        "assert valid credentials: creds.password"
+    );
 }
 
 #[test]
@@ -36,10 +42,10 @@ fn parse_login_params_missing_username() {
     let params: Vec<(FieldId, &[u8])> = vec![(FieldId::Password, b"secret")];
     let payload = encode_params(&params).expect("payload encodes");
     let result = parse_login_params(&payload);
-    assert!(matches!(
-        result,
-        Err(TransactionError::MissingField(FieldId::Login))
-    ));
+    assert!(
+        matches!(result, Err(TransactionError::MissingField(FieldId::Login))),
+        "parse login params missing username"
+    );
 }
 
 #[test]
@@ -47,10 +53,13 @@ fn parse_login_params_missing_password() {
     let params: Vec<(FieldId, &[u8])> = vec![(FieldId::Login, b"alice")];
     let payload = encode_params(&params).expect("payload encodes");
     let result = parse_login_params(&payload);
-    assert!(matches!(
-        result,
-        Err(TransactionError::MissingField(FieldId::Password))
-    ));
+    assert!(
+        matches!(
+            result,
+            Err(TransactionError::MissingField(FieldId::Password))
+        ),
+        "parse login params missing password"
+    );
 }
 
 #[rstest]
@@ -80,10 +89,13 @@ fn parse_login_params_invalid_utf8(
     ];
     let payload = encode_params(&params).expect("payload encodes");
     let result = parse_login_params(&payload);
-    assert!(matches!(
-        result,
-        Err(TransactionError::InvalidParamValue(field)) if field == expected_error_field
-    ));
+    assert!(
+        matches!(
+            result,
+            Err(TransactionError::InvalidParamValue(field)) if field == expected_error_field
+        ),
+        "parse login params invalid utf8"
+    );
 }
 
 #[test]
@@ -103,7 +115,10 @@ fn parse_login_params_rejects_malformed_payload() {
     // Payload too short to contain the parameter count (needs at least 2 bytes)
     let malformed = &[0x01];
     let result = parse_login_params(malformed);
-    assert!(matches!(result, Err(TransactionError::SizeMismatch)));
+    assert!(
+        matches!(result, Err(TransactionError::SizeMismatch)),
+        "parse login params rejects malformed payload"
+    );
 }
 
 #[test]
@@ -123,5 +138,8 @@ fn get_file_name_list_accepts_client_directory_payload() {
 
     let command = Command::from_transaction(transaction).expect("command should parse");
 
-    assert!(matches!(command, Command::GetFileNameList { .. }));
+    assert!(
+        matches!(command, Command::GetFileNameList { .. }),
+        "get file name list accepts client directory payload"
+    );
 }

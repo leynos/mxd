@@ -22,11 +22,13 @@ fn given_world(world: &mut World) { world.recorded = None; }
 async fn when_records(world: &mut World) { world.recorded = Some(7); }
 
 #[then("the value is recorded")]
-fn then_recorded(world: &World) { assert_eq!(world.recorded, Some(7)); }
+fn then_recorded(world: &World) {
+    assert_eq!(world.recorded, Some(7), "then recorded: world.recorded");
+}
 
 #[scenario(
     path = "../../../../tests/rstest-bdd-ui/tests/ui/mutable_world.feature",
-    name = "async mutable world",
+    name = "async mutable world"
 )]
 #[tokio::test(flavor = "current_thread")]
 async fn async_mutable_world(_world: World) {}

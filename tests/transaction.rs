@@ -38,7 +38,7 @@ async fn roundtrip_single_frame() {
     let mut reader = TransactionReader::new(&mut b);
     writer.write_transaction(&tx).await.unwrap();
     let rx = reader.read_transaction().await.unwrap();
-    assert_eq!(tx, rx);
+    assert_eq!(tx, rx, "roundtrip single frame: tx");
 }
 
 #[rstest]
@@ -69,7 +69,7 @@ async fn roundtrip_multi_frame() {
     let mut reader = TransactionReader::new(&mut b);
     writer.write_transaction(&tx).await.unwrap();
     let rx = reader.read_transaction().await.unwrap();
-    assert_eq!(tx, rx);
+    assert_eq!(tx, rx, "roundtrip multi frame: tx");
 }
 
 #[rstest]
@@ -81,7 +81,10 @@ async fn invalid_flags_error() {
     let (mut a, mut b) = duplex(1024);
     let mut writer = TransactionWriter::new(&mut a);
     let err = writer.write_transaction(&tx).await.unwrap_err();
-    assert!(matches!(err, TransactionError::InvalidFlags));
+    assert!(
+        matches!(err, TransactionError::InvalidFlags),
+        "invalid flags error"
+    );
     let mut buf = [0u8; HEADER_LEN];
     tx.header.write_bytes(&mut buf);
     a.write_all(&buf).await.unwrap();
@@ -131,10 +134,13 @@ async fn duplicate_field_error() {
     tx.header.data_size = tx.header.total_size;
     let (mut a, mut b) = duplex(MAX_PAYLOAD_SIZE * 2);
     let mut writer = TransactionWriter::new(&mut a);
-    assert!(matches!(
-        writer.write_transaction(&tx).await,
-        Err(TransactionError::DuplicateField(1))
-    ));
+    assert!(
+        matches!(
+            writer.write_transaction(&tx).await,
+            Err(TransactionError::DuplicateField(1))
+        ),
+        "duplicate field error"
+    );
     let mut buf = [0u8; HEADER_LEN];
     tx.header.write_bytes(&mut buf);
     a.write_all(&buf).await.unwrap();
@@ -201,7 +207,7 @@ async fn roundtrip_empty_payload() {
     let mut reader = TransactionReader::new(&mut b);
     writer.write_transaction(&tx).await.unwrap();
     let rx = reader.read_transaction().await.unwrap();
-    assert_eq!(tx, rx);
+    assert_eq!(tx, rx, "roundtrip empty payload: tx");
 }
 
 #[rstest]
@@ -228,7 +234,10 @@ async fn oversized_payload() {
 #[test]
 fn short_header_error() {
     let err = FrameHeader::new(&[0u8; 10]).unwrap_err();
-    assert!(matches!(err, TransactionError::ShortBuffer));
+    assert!(
+        matches!(err, TransactionError::ShortBuffer),
+        "short header error"
+    );
 }
 
 #[test]
@@ -266,10 +275,26 @@ fn parse_transaction_rejects_large_frame() {
 fn display_field_and_type() {
     use field_id::FieldId;
     use transaction_type::TransactionType;
-    assert_eq!(FieldId::Login.to_string(), "Login");
-    assert_eq!(FieldId::Other(42).to_string(), "Other(42)");
-    assert_eq!(TransactionType::Login.to_string(), "Login");
-    assert_eq!(TransactionType::Other(99).to_string(), "Other(99)");
+    assert_eq!(
+        FieldId::Login.to_string(),
+        "Login",
+        "display field and type: FieldId::Login.to_string()"
+    );
+    assert_eq!(
+        FieldId::Other(42).to_string(),
+        "Other(42)",
+        "display field and type: FieldId::Other(42).to_string()"
+    );
+    assert_eq!(
+        TransactionType::Login.to_string(),
+        "Login",
+        "display field and type: TransactionType::Login.to_string()"
+    );
+    assert_eq!(
+        TransactionType::Other(99).to_string(),
+        "Other(99)",
+        "display field and type"
+    );
 }
 
 #[test]
@@ -306,5 +331,9 @@ fn duplicate_news_category_fields_allowed() {
             }
         })
         .collect();
-    assert_eq!(names, ["General", "Updates"]);
+    assert_eq!(
+        names,
+        ["General", "Updates"],
+        "duplicate news category fields allowed: names"
+    );
 }

@@ -109,7 +109,7 @@ mod rstest_tests {
         let mut expected = vec!["Bundle", "General", "Updates"];
         expected.sort_unstable();
 
-        assert_eq!(names, expected);
+        assert_eq!(names, expected, "list news categories root: names");
         Ok(())
     }
 
@@ -128,7 +128,7 @@ mod rstest_tests {
         let addr = server.bind_addr();
         let (_, names) = list_categories(addr, Some(path))?;
 
-        assert_eq!(names, vec!["Inside"]);
+        assert_eq!(names, vec!["Inside"], "list news categories nested: names");
         Ok(())
     }
 }
@@ -171,7 +171,10 @@ fn list_news_categories_invalid_path() -> Result<(), AnyError> {
 
     let addr = server.bind_addr();
     let (hdr, _) = list_categories(addr, Some("some/path"))?;
-    assert_eq!(hdr.error, NEWS_ERR_PATH_UNSUPPORTED);
+    assert_eq!(
+        hdr.error, NEWS_ERR_PATH_UNSUPPORTED,
+        "list news categories invalid path: hdr.error"
+    );
     Ok(())
 }
 
@@ -208,6 +211,10 @@ fn list_news_categories_empty() -> Result<(), AnyError> {
 
     let addr = server.bind_addr();
     let (_, names) = list_categories(addr, None)?;
-    assert_eq!(names, Vec::<String>::new());
+    assert_eq!(
+        names,
+        Vec::<String>::new(),
+        "list news categories empty: names"
+    );
     Ok(())
 }

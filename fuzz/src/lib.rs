@@ -95,21 +95,45 @@ mod tests {
 
     #[test]
     fn the_limit_is_a_header_and_a_maximum_payload() {
-        assert_eq!(MAX_INPUT_LEN, HEADER_LEN + MAX_PAYLOAD_SIZE);
-        assert!(!is_oversized(MAX_INPUT_LEN));
-        assert!(is_oversized(MAX_INPUT_LEN + 1));
+        assert_eq!(
+            MAX_INPUT_LEN,
+            HEADER_LEN + MAX_PAYLOAD_SIZE,
+            "the limit is a header and a maximum payload: MAX_INPUT_LEN"
+        );
+        assert!(
+            !is_oversized(MAX_INPUT_LEN),
+            "the limit is a header and a maximum payload: expected !is_oversized(MAX_INPUT_LEN)"
+        );
+        assert!(
+            is_oversized(MAX_INPUT_LEN + 1),
+            "the limit is a header and a maximum payload"
+        );
     }
 
     #[test]
     fn a_valid_frame_is_accepted() {
-        assert!(run_case(&valid_frame()).is_ok());
-        assert_eq!(handle_case(&valid_frame()), Outcome::Accepted);
+        assert!(
+            run_case(&valid_frame()).is_ok(),
+            "a valid frame is accepted: expected run_case(&valid_frame()).is_ok()"
+        );
+        assert_eq!(
+            handle_case(&valid_frame()),
+            Outcome::Accepted,
+            "a valid frame is accepted: handle_case(&valid_frame())"
+        );
     }
 
     #[test]
     fn a_malformed_input_is_rejected_not_a_crash() {
-        assert!(run_case(&[0xff; 3]).is_err());
-        assert_eq!(handle_case(&[0xff; 3]), Outcome::Rejected);
+        assert!(
+            run_case(&[0xff; 3]).is_err(),
+            "a malformed input is rejected not a crash"
+        );
+        assert_eq!(
+            handle_case(&[0xff; 3]),
+            Outcome::Rejected,
+            "a malformed input is rejected not a crash"
+        );
     }
 
     #[test]
@@ -118,13 +142,18 @@ mod tests {
         // distinguishable from a truncate-and-parse.
         assert_eq!(
             handle_case(&vec![0xff; MAX_INPUT_LEN + 1]),
-            Outcome::Skipped
+            Outcome::Skipped,
+            "an oversized input is skipped not truncated"
         );
     }
 
     #[test]
     fn an_input_of_exactly_the_limit_is_parsed() {
-        assert_eq!(handle_case(&vec![0xff; MAX_INPUT_LEN]), Outcome::Rejected);
+        assert_eq!(
+            handle_case(&vec![0xff; MAX_INPUT_LEN]),
+            Outcome::Rejected,
+            "an input of exactly the limit is parsed"
+        );
     }
 
     #[test]
@@ -132,18 +161,34 @@ mod tests {
         let calls = Cell::new(0);
         let parse = |data: &[u8]| {
             calls.set(calls.get() + 1);
-            assert_eq!(data, [1, 2]);
+            assert_eq!(
+                data,
+                [1, 2],
+                "the handler gives the parser the case once and skips it when oversized: data"
+            );
             Ok::<(), ()>(())
         };
-        assert_eq!(handle_with(&[1, 2], parse), Outcome::Accepted);
-        assert_eq!(calls.get(), 1);
+        assert_eq!(
+            handle_with(&[1, 2], parse),
+            Outcome::Accepted,
+            "the handler gives the parser the case once and skips it when oversized"
+        );
+        assert_eq!(
+            calls.get(),
+            1,
+            "the handler gives the parser the case once and skips it when oversized: calls.get()"
+        );
 
         let skipped = Cell::new(false);
         let outcome = handle_with(&vec![0; MAX_INPUT_LEN + 1], |_| {
             skipped.set(true);
             Ok::<(), ()>(())
         });
-        assert_eq!(outcome, Outcome::Skipped);
+        assert_eq!(
+            outcome,
+            Outcome::Skipped,
+            "the handler gives the parser the case once and skips it when oversized: outcome"
+        );
         assert!(!skipped.get(), "an oversized input reached the parser");
     }
 
@@ -151,7 +196,8 @@ mod tests {
     fn a_parser_error_is_an_outcome_not_a_crash() {
         assert_eq!(
             handle_with(&[], |_| Err::<(), &str>("rejected")),
-            Outcome::Rejected
+            Outcome::Rejected,
+            "a parser error is an outcome not a crash"
         );
     }
 

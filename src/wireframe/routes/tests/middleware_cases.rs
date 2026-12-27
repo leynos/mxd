@@ -119,7 +119,11 @@ fn verify_dispatch_records(peer: SocketAddr, calls: &Arc<AtomicUsize>) {
         };
         assert_record_matches_case(record, case, peer);
     }
-    assert_eq!(calls.load(Ordering::SeqCst), cases.len());
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        cases.len(),
+        "verify dispatch records: calls.load(Ordering::SeqCst)"
+    );
 }
 
 fn records_by_id(
@@ -140,7 +144,11 @@ fn records_by_id(
             "duplicate dispatch record for id {record_id}"
         );
     }
-    assert_eq!(records_by_id.len(), expected_count);
+    assert_eq!(
+        records_by_id.len(),
+        expected_count,
+        "records by id: records_by_id.len()"
+    );
     records_by_id
 }
 

@@ -206,11 +206,13 @@ mod tests {
     ) {
         assert_eq!(
             transaction_type.rejects_payload(true),
-            expected_for_empty_payload
+            expected_for_empty_payload,
+            "rejects payload matches expected policy"
         );
         assert_eq!(
             transaction_type.rejects_payload(false),
-            expected_for_non_empty_payload
+            expected_for_non_empty_payload,
+            "rejects payload matches expected policy"
         );
     }
 

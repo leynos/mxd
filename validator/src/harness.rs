@@ -272,8 +272,8 @@ mod tests {
         );
 
         assert_eq!(
-            message,
-            "context: Reached a timeout for expect type of command"
+            message, "context: Reached a timeout for expect type of command",
+            "format expect error omits empty transcript: message"
         );
     }
 
@@ -290,7 +290,8 @@ mod tests {
             concat!(
                 "context: Reached a timeout for expect type of command; pending output: ",
                 "connected to host\\nHX"
-            )
+            ),
+            "format expect error includes transcript: message"
         );
     }
 
@@ -302,7 +303,10 @@ mod tests {
             Some("HX".to_owned()),
         );
 
-        assert!(result.is_ok());
+        assert!(
+            result.is_ok(),
+            "no match timeout is treated as success: expected result.is_ok()"
+        );
     }
 
     #[test]
@@ -317,7 +321,8 @@ mod tests {
         assert_eq!(
             error.to_string(),
             "context: EOF was reached; the read may successed later; pending output: pending \
-             output"
+             output",
+            "no match eof is reported as failure: error.to_string()"
         );
     }
 }

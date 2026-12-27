@@ -99,9 +99,21 @@ mod tests {
             drop(report_sqlite_audit_failure(failure(capability)));
         });
 
-        assert_eq!(event.level(), tracing::Level::WARN);
-        assert_eq!(event.field("capability"), Some(expected_label));
-        assert_eq!(event.message(), Some(SQLITE_AUDIT_CONTEXT));
+        assert_eq!(
+            event.level(),
+            tracing::Level::WARN,
+            "emits a warn event naming the capability: event.level()"
+        );
+        assert_eq!(
+            event.field("capability"),
+            Some(expected_label),
+            "emits a warn event naming the capability"
+        );
+        assert_eq!(
+            event.message(),
+            Some(SQLITE_AUDIT_CONTEXT),
+            "emits a warn event naming the capability: event.message()"
+        );
     }
 
     /// The returned error still displays the audit's message.

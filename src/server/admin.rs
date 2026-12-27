@@ -125,9 +125,21 @@ mod tests {
         let argon2 = argon2_from_config(&cfg).expect("argon2");
 
         let params = argon2.params();
-        assert_eq!(params.m_cost(), cfg.argon2_m_cost);
-        assert_eq!(params.t_cost(), cfg.argon2_t_cost);
-        assert_eq!(params.p_cost(), cfg.argon2_p_cost);
+        assert_eq!(
+            params.m_cost(),
+            cfg.argon2_m_cost,
+            "argon2 respects cli overrides: params.m_cost()"
+        );
+        assert_eq!(
+            params.t_cost(),
+            cfg.argon2_t_cost,
+            "argon2 respects cli overrides: params.t_cost()"
+        );
+        assert_eq!(
+            params.p_cost(),
+            cfg.argon2_p_cost,
+            "argon2 respects cli overrides: params.p_cost()"
+        );
     }
 
     #[rstest]
@@ -148,7 +160,10 @@ mod tests {
             .await
             .expect_err("command must fail");
 
-        assert!(err.to_string().contains(expected));
+        assert!(
+            err.to_string().contains(expected),
+            "run command rejects missing fields: expected err.to_string().contains(expected)"
+        );
     }
 
     /// Count the rows in a table, or return `None` when it does not exist.
@@ -311,7 +326,8 @@ mod tests {
         );
         assert_eq!(
             warning.message(),
-            Some(crate::server::audit_report::SQLITE_AUDIT_CONTEXT)
+            Some(crate::server::audit_report::SQLITE_AUDIT_CONTEXT),
+            "create user reports the failure at its boundary: warning.message()"
         );
     }
 }

@@ -229,6 +229,13 @@ probe allows 300 seconds and shorter probes allow 60 seconds. Direct startup
 records worker preparation errors as terminal failures through the same tracing
 and latency instrumentation as exhausted retries.
 
+The shared lint policy forbids unsafe code, requires assertion messages, and
+denies the methods listed in `clippy.toml`. Keep the persistent AFL loop in
+`afl::fuzz!`. On systems supporting non-reaping observation, the subprocess
+helper uses the safe `rustix` process API for `waitid` with `NOWAIT` and
+`NOHANG`. This preserves the process group during capture on Apple targets
+without a local foreign function call.
+
 `make check-pgtestkit-tools` runs `scripts/verify-pgtestkit-tools.sh`. The
 script checks both digests before running the setup binary. It compares the
 setup binary's `pgtestkit --version` with `Cargo.lock`, requires the manifest

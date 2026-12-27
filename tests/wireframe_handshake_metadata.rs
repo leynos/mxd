@@ -319,7 +319,11 @@ fn then_sub_protocol(world: &MetadataWorld, tag: String) {
     };
     let mut expected = [0u8; 4];
     expected.copy_from_slice(tag.as_bytes());
-    assert_eq!(recorded.sub_protocol_tag(), expected);
+    assert_eq!(
+        recorded.sub_protocol_tag(),
+        expected,
+        "then sub protocol: recorded.sub_protocol_tag()"
+    );
 }
 
 #[then("the recorded handshake sub-version is {sub_version}")]
@@ -327,7 +331,10 @@ fn then_sub_version(world: &MetadataWorld, sub_version: u16) {
     let Some(recorded) = world.recorded() else {
         panic!("handshake not recorded");
     };
-    assert_eq!(recorded.sub_version, sub_version);
+    assert_eq!(
+        recorded.sub_version, sub_version,
+        "then sub version: recorded.sub_version"
+    );
 }
 
 #[then("the handshake registry is cleared after teardown")]
@@ -337,8 +344,14 @@ async fn then_registry_cleared(world: &MetadataWorld) -> Result<(), anyhow::Erro
 
 #[then("no handshake metadata is recorded")]
 fn then_no_metadata(world: &MetadataWorld) {
-    assert!(world.recorded().is_none());
-    assert!(!has_current_context());
+    assert!(
+        world.recorded().is_none(),
+        "then no metadata: expected world.recorded().is_none()"
+    );
+    assert!(
+        !has_current_context(),
+        "then no metadata: expected !has_current_context()"
+    );
 }
 
 #[scenario(

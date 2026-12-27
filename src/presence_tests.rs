@@ -23,11 +23,31 @@ fn field_300_encoding_matches_synhx_layout() {
         .encode_user_name_with_info()
         .unwrap_or_else(|error| panic!("encode field 300: {error}"));
 
-    assert_eq!(&encoded[0..2], &7u16.to_be_bytes());
-    assert_eq!(&encoded[2..4], &9u16.to_be_bytes());
-    assert_eq!(&encoded[4..6], &2u16.to_be_bytes());
-    assert_eq!(&encoded[6..8], &5u16.to_be_bytes());
-    assert_eq!(&encoded[8..], b"alice");
+    assert_eq!(
+        &encoded[0..2],
+        &7u16.to_be_bytes(),
+        "field 300 encoding matches synhx layout"
+    );
+    assert_eq!(
+        &encoded[2..4],
+        &9u16.to_be_bytes(),
+        "field 300 encoding matches synhx layout"
+    );
+    assert_eq!(
+        &encoded[4..6],
+        &2u16.to_be_bytes(),
+        "field 300 encoding matches synhx layout"
+    );
+    assert_eq!(
+        &encoded[6..8],
+        &5u16.to_be_bytes(),
+        "field 300 encoding matches synhx layout"
+    );
+    assert_eq!(
+        &encoded[8..],
+        b"alice",
+        "field 300 encoding matches synhx layout"
+    );
 }
 
 #[test]
@@ -39,10 +59,13 @@ fn field_300_encoding_rejects_oversized_values() {
         let error = snapshot
             .encode_user_name_with_info()
             .expect_err("oversized field-300 value must be rejected");
-        assert!(matches!(
-            error,
-            TransactionError::InvalidParamValue(FieldId::UserNameWithInfo)
-        ));
+        assert!(
+            matches!(
+                error,
+                TransactionError::InvalidParamValue(FieldId::UserNameWithInfo)
+            ),
+            "field 300 encoding rejects oversized values"
+        );
     }
 }
 
@@ -61,9 +84,21 @@ fn registry_returns_sorted_snapshots() {
 
     let snapshots = registry.online_snapshots();
 
-    assert_eq!(snapshots[0].connection_id, OutboundConnectionId::new(3));
-    assert_eq!(snapshots[1].connection_id, OutboundConnectionId::new(1));
-    assert_eq!(snapshots[2].connection_id, OutboundConnectionId::new(2));
+    assert_eq!(
+        snapshots[0].connection_id,
+        OutboundConnectionId::new(3),
+        "registry returns sorted snapshots"
+    );
+    assert_eq!(
+        snapshots[1].connection_id,
+        OutboundConnectionId::new(1),
+        "registry returns sorted snapshots"
+    );
+    assert_eq!(
+        snapshots[2].connection_id,
+        OutboundConnectionId::new(2),
+        "registry returns sorted snapshots"
+    );
 }
 
 fn registry_with_first_alice_upsert() -> Result<(PresenceRegistry, PresenceUpsert), TransactionError>
@@ -80,8 +115,15 @@ fn registry_assigns_unique_presence_ids_for_duplicate_account_logins() {
         .upsert(snapshot(2, 42, "alice"))
         .expect("insert second login");
 
-    assert_ne!(first.snapshot.user_id, second.snapshot.user_id);
-    assert_eq!(registry.online_snapshots().len(), 2);
+    assert_ne!(
+        first.snapshot.user_id, second.snapshot.user_id,
+        "registry assigns unique presence ids for duplicate account logins: first.snapshot.user_id"
+    );
+    assert_eq!(
+        registry.online_snapshots().len(),
+        2,
+        "duplicate login: registry.online_snapshots().len()"
+    );
 }
 
 #[test]
@@ -91,8 +133,14 @@ fn registry_preserves_presence_id_when_session_updates() {
         .upsert(snapshot(1, 42, "Alice A."))
         .expect("update snapshot");
 
-    assert_eq!(first.snapshot.user_id, second.snapshot.user_id);
-    assert_eq!(second.snapshot.display_name, "Alice A.");
+    assert_eq!(
+        first.snapshot.user_id, second.snapshot.user_id,
+        "registry preserves presence id when session updates: first.snapshot.user_id"
+    );
+    assert_eq!(
+        second.snapshot.display_name, "Alice A.",
+        "registry preserves presence id when session updates: second.snapshot.display_name"
+    );
 }
 
 #[test]
@@ -110,10 +158,14 @@ fn registry_remove_returns_remaining_peers() {
         panic!("removed snapshot");
     };
 
-    assert_eq!(removed.departed.user_id, 3);
+    assert_eq!(
+        removed.departed.user_id, 3,
+        "registry remove returns remaining peers: removed.departed.user_id"
+    );
     assert_eq!(
         removed.remaining_peer_ids,
-        vec![OutboundConnectionId::new(1), OutboundConnectionId::new(3)]
+        vec![OutboundConnectionId::new(1), OutboundConnectionId::new(3)],
+        "registry remove returns remaining peers: removed.remaining_peer_ids"
     );
 }
 
@@ -124,18 +176,36 @@ fn notify_change_user_uses_server_initiated_transaction_id() {
     snapshot.status_flags = 2;
     let transaction = build_notify_change_user(&snapshot)
         .unwrap_or_else(|error| panic!("encode notify change user: {error}"));
-    assert_eq!(transaction.header.ty, 301);
-    assert_eq!(transaction.header.is_reply, 0);
-    assert_eq!(transaction.header.id, 0);
+    assert_eq!(
+        transaction.header.ty, 301,
+        "notify change user uses server initiated transaction id: transaction.header.ty"
+    );
+    assert_eq!(
+        transaction.header.is_reply, 0,
+        "notify change user uses server initiated transaction id: transaction.header.is_reply"
+    );
+    assert_eq!(
+        transaction.header.id, 0,
+        "notify change user uses server initiated transaction id: transaction.header.id"
+    );
 }
 
 #[test]
 fn notify_delete_user_uses_server_initiated_transaction_id() {
     let transaction = build_notify_delete_user(7)
         .unwrap_or_else(|error| panic!("encode notify delete user: {error}"));
-    assert_eq!(transaction.header.ty, 302);
-    assert_eq!(transaction.header.is_reply, 0);
-    assert_eq!(transaction.header.id, 0);
+    assert_eq!(
+        transaction.header.ty, 302,
+        "notify delete user uses server initiated transaction id: transaction.header.ty"
+    );
+    assert_eq!(
+        transaction.header.is_reply, 0,
+        "notify delete user uses server initiated transaction id: transaction.header.is_reply"
+    );
+    assert_eq!(
+        transaction.header.id, 0,
+        "notify delete user uses server initiated transaction id: transaction.header.id"
+    );
 }
 
 #[test]
@@ -155,12 +225,23 @@ fn user_name_list_reply_contains_repeated_field_300_entries() {
 
     let params = decode_params(&reply.payload)
         .unwrap_or_else(|error| panic!("decode user list reply: {error}"));
-    assert_eq!(params.len(), 2);
+    assert_eq!(
+        params.len(),
+        2,
+        "user name list reply contains repeated field 300 entries: params.len()"
+    );
     assert!(
         params
             .iter()
-            .all(|(field_id, _)| *field_id == FieldId::UserNameWithInfo)
+            .all(|(field_id, _)| *field_id == FieldId::UserNameWithInfo),
+        "user name list reply contains repeated field 300 entries"
     );
-    assert_eq!(reply.header.is_reply, 1);
-    assert_eq!(reply.header.id, 44);
+    assert_eq!(
+        reply.header.is_reply, 1,
+        "user name list reply contains repeated field 300 entries: reply.header.is_reply"
+    );
+    assert_eq!(
+        reply.header.id, 44,
+        "user name list reply contains repeated field 300 entries: reply.header.id"
+    );
 }

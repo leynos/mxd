@@ -322,7 +322,11 @@ mod tests {
         let config =
             ValidatorConfig::load_from_sources(path.as_deref(), &case.env).expect("load config");
 
-        assert_eq!(config.is_enabled(case.validator), case.expected_enabled);
+        assert_eq!(
+            config.is_enabled(case.validator),
+            case.expected_enabled,
+            "validator enablement follows sources: config.is_enabled(case.validator)"
+        );
     }
 
     #[rstest]
@@ -349,13 +353,16 @@ mod tests {
         let err =
             ValidatorConfig::load_from_sources(None, &env).expect_err("invalid bool should fail");
 
-        assert!(matches!(
-            err,
-            ValidatorConfigError::InvalidBool {
-                env_var: VALIDATOR_ENABLE_CHAT_ENV_VAR,
-                ..
-            }
-        ));
+        assert!(
+            matches!(
+                err,
+                ValidatorConfigError::InvalidBool {
+                    env_var: VALIDATOR_ENABLE_CHAT_ENV_VAR,
+                    ..
+                }
+            ),
+            "invalid env bool is reported"
+        );
     }
 
     #[test]
@@ -368,6 +375,9 @@ mod tests {
 
         let err = ValidatorConfig::load_with_env(&env).expect_err("missing file should fail");
 
-        assert!(matches!(err, ValidatorConfigError::MissingConfigFile(_)));
+        assert!(
+            matches!(err, ValidatorConfigError::MissingConfigFile(_)),
+            "explicit missing config file fails"
+        );
     }
 }

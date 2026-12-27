@@ -60,11 +60,18 @@ mod tests {
         #[case] expected: bool,
     ) {
         let hashed = hash_password(&argon2_instance, plain).expect("hash password");
-        assert_eq!(verify_password(&hashed, candidate), expected);
+        assert_eq!(
+            verify_password(&hashed, candidate),
+            expected,
+            "verify password matches expected"
+        );
     }
 
     #[test]
     fn test_verify_password_rejects_invalid_hash() {
-        assert!(!verify_password("not-a-hash", "secret"));
+        assert!(
+            !verify_password("not-a-hash", "secret"),
+            "verify password rejects invalid hash"
+        );
     }
 }

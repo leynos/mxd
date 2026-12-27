@@ -201,10 +201,13 @@ mod tests {
         let mut seen = 0usize;
         while let Some(fragment) = stream.next_fragment().await.expect("fragment") {
             seen += fragment.payload.len();
-            assert!(fragment.payload.len() <= 32 * 1024);
+            assert!(
+                fragment.payload.len() <= 32 * 1024,
+                "streams large fragmented payload"
+            );
         }
 
-        assert_eq!(seen, total);
+        assert_eq!(seen, total, "streams large fragmented payload: seen");
     }
 
     #[tokio::test]
@@ -223,7 +226,10 @@ mod tests {
             .await
             .expect_err("second fragment should fail");
 
-        assert!(matches!(err, TransactionError::HeaderMismatch));
+        assert!(
+            matches!(err, TransactionError::HeaderMismatch),
+            "rejects mismatched continuation headers"
+        );
     }
 
     #[tokio::test]
@@ -246,6 +252,9 @@ mod tests {
         let result = reader.start_transaction().await;
         assert!(result.is_err(), "limit should be exceeded");
         let err = result.err().expect("error present");
-        assert!(matches!(err, TransactionError::PayloadTooLarge));
+        assert!(
+            matches!(err, TransactionError::PayloadTooLarge),
+            "rejects total exceeding stream limit"
+        );
     }
 }

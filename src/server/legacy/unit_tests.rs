@@ -30,7 +30,11 @@ use crate::{presence::PresenceRegistry, protocol};
 #[case("postgresql://localhost", true)]
 #[case("sqlite://localhost", false)]
 fn postgres_url_detection(#[case] url: &str, #[case] expected: bool) {
-    assert_eq!(super::is_postgres_url(url), expected);
+    assert_eq!(
+        super::is_postgres_url(url),
+        expected,
+        "postgres url detection: super::is_postgres_url(url)"
+    );
 }
 
 #[expect(clippy::panic_in_result_fn, reason = "test assertions")]
@@ -62,7 +66,11 @@ async fn handle_accept_result_shares_argon2_between_clients() -> Result<()> {
     );
 
     // Spawned task receives a clone of resources, adding one more reference.
-    assert_eq!(Arc::strong_count(&argon2), after_resources + 1);
+    assert_eq!(
+        Arc::strong_count(&argon2),
+        after_resources + 1,
+        "handle accept result shares argon2 between clients: Arc::strong_count(&argon2)"
+    );
 
     client.write_all(&test_helpers::handshake_frame()).await?;
     let mut reply = [0u8; protocol::REPLY_LEN];
@@ -78,7 +86,11 @@ async fn handle_accept_result_shares_argon2_between_clients() -> Result<()> {
     }
 
     // After task completes, only the original and resources clone remain.
-    assert_eq!(Arc::strong_count(&argon2), strong_before + 1);
+    assert_eq!(
+        Arc::strong_count(&argon2),
+        strong_before + 1,
+        "handle accept result shares argon2 between clients: Arc::strong_count(&argon2)"
+    );
 
     Ok(())
 }
@@ -291,6 +303,7 @@ fn audit_failure_is_reported_at_the_boundary(
     );
     assert_eq!(
         warning.message(),
-        Some(crate::server::audit_report::SQLITE_AUDIT_CONTEXT)
+        Some(crate::server::audit_report::SQLITE_AUDIT_CONTEXT),
+        "audit failure is reported at the boundary: warning.message()"
     );
 }

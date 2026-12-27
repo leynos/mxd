@@ -16,7 +16,11 @@ fn migration_timeout_maps_configuration_to_duration(
     #[case] input: Option<u64>,
     #[case] expected: Duration,
 ) {
-    assert_eq!(migration_timeout(input), expected);
+    assert_eq!(
+        migration_timeout(input),
+        expected,
+        "migration timeout maps configuration to duration: migration_timeout(input)"
+    );
 }
 
 #[tokio::test]
@@ -29,7 +33,11 @@ async fn migration_watchdog_allows_work_that_finishes_in_time() {
         .await;
 
     let inner = result.expect("watchdog should not trip for completed work");
-    assert_eq!(inner.expect("inner migration work should succeed"), ());
+    assert_eq!(
+        inner.expect("inner migration work should succeed"),
+        (),
+        "migration watchdog allows work that finishes in time"
+    );
 }
 
 #[tokio::test]
@@ -46,5 +54,9 @@ async fn migration_watchdog_cancels_work_and_reports_the_applied_timeout() {
         panic!("timeout should be wrapped as a serialization error");
     };
 
-    assert_eq!(inner.to_string(), "migration execution exceeded 1ms");
+    assert_eq!(
+        inner.to_string(),
+        "migration execution exceeded 1ms",
+        "migration watchdog cancels work and reports the applied timeout: inner.to_string()"
+    );
 }

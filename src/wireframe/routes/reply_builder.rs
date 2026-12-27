@@ -168,7 +168,11 @@ mod tests {
         let expected_id = format!("{:?}", expected.id);
         let expected_error_code = expected.error_code.to_string();
 
-        assert_eq!(event.level(), expected.level);
+        assert_eq!(
+            event.level(),
+            expected.level,
+            "assert event metadata: event.level()"
+        );
         assert_field_value(event, "peer", expected.peer);
         assert_field_value(event, "ty", expected_ty.as_str());
         assert_field_value(event, "id", expected_id.as_str());
@@ -177,7 +181,11 @@ mod tests {
 
     fn assert_event_message(event: &RecordedEvent, expected: Option<&str>) {
         match expected {
-            Some(message) => assert_eq!(event.message(), Some(message)),
+            Some(message) => assert_eq!(
+                event.message(),
+                Some(message),
+                "assert event message: event.message()"
+            ),
             None => assert!(event.message().is_none(), "expected no message field"),
         }
     }
@@ -188,14 +196,18 @@ mod tests {
                 let Some(value) = event.field("err") else {
                     panic!("expected err field");
                 };
-                assert_eq!(value.trim_matches('"'), err);
+                assert_eq!(value.trim_matches('"'), err, "assert event error");
             }
             None => assert!(event.field("err").is_none(), "expected no err field"),
         }
     }
 
     fn assert_field_value(event: &RecordedEvent, field: &str, expected: &str) {
-        assert_eq!(event.field(field), Some(expected));
+        assert_eq!(
+            event.field(field),
+            Some(expected),
+            "assert field value: event.field(field)"
+        );
     }
 
     fn test_header(ty: u16, id: u32) -> FrameHeader {

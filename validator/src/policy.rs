@@ -140,7 +140,10 @@ mod tests {
     fn defaults_to_non_ci_skip_behaviour() {
         let policy = ValidatorRunPolicy::load_with_env(&FakeEnv::default()).expect("load policy");
 
-        assert!(!policy.should_fail_closed());
+        assert!(
+            !policy.should_fail_closed(),
+            "defaults to non ci skip behaviour: expected !policy.should_fail_closed()"
+        );
     }
 
     #[test]
@@ -148,7 +151,10 @@ mod tests {
         let policy = ValidatorRunPolicy::load_with_env(&FakeEnv::default().with("CI", "true"))
             .expect("load policy");
 
-        assert!(policy.should_fail_closed());
+        assert!(
+            policy.should_fail_closed(),
+            "ci defaults to fail closed: expected policy.should_fail_closed()"
+        );
     }
 
     #[rstest]
@@ -160,7 +166,10 @@ mod tests {
         let policy = ValidatorRunPolicy::load_with_env(&FakeEnv::default().with("CI", value))
             .expect("load policy");
 
-        assert!(policy.should_fail_closed());
+        assert!(
+            policy.should_fail_closed(),
+            "common truthy ci values enable fail closed: expected policy.should_fail_closed()"
+        );
     }
 
     #[test]
@@ -172,7 +181,10 @@ mod tests {
         )
         .expect("load policy");
 
-        assert!(!policy.should_fail_closed());
+        assert!(
+            !policy.should_fail_closed(),
+            "explicit override beats ci detection: expected !policy.should_fail_closed()"
+        );
     }
 
     #[test]
@@ -187,7 +199,8 @@ mod tests {
             ValidatorRunPolicyError::InvalidBool {
                 env_var: VALIDATOR_FAIL_CLOSED_ENV_VAR,
                 value: "required".to_owned(),
-            }
+            },
+            "invalid override is reported: err"
         );
     }
 
@@ -196,7 +209,15 @@ mod tests {
         let skip = ValidatorRunPolicy::default().prerequisite_resolution("missing hx");
         let fail = ValidatorRunPolicy { fail_closed: true }.prerequisite_resolution("missing hx");
 
-        assert_eq!(skip, PrerequisiteResolution::Skip("missing hx".to_owned()));
-        assert_eq!(fail, PrerequisiteResolution::Fail("missing hx".to_owned()));
+        assert_eq!(
+            skip,
+            PrerequisiteResolution::Skip("missing hx".to_owned()),
+            "prerequisite resolution reflects policy: skip"
+        );
+        assert_eq!(
+            fail,
+            PrerequisiteResolution::Fail("missing hx".to_owned()),
+            "prerequisite resolution reflects policy: fail"
+        );
     }
 }

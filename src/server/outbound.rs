@@ -233,8 +233,14 @@ mod tests {
 
         buffer.send_reply(reply).expect("store reply");
 
-        assert!(buffer.take_reply().is_some());
-        assert!(buffer.take_reply().is_none());
+        assert!(
+            buffer.take_reply().is_some(),
+            "reply buffer accepts single reply: expected buffer.take_reply().is_some()"
+        );
+        assert!(
+            buffer.take_reply().is_none(),
+            "reply buffer accepts single reply: expected buffer.take_reply().is_none()"
+        );
     }
 
     #[rstest]
@@ -244,7 +250,11 @@ mod tests {
 
         let err = buffer.send_reply(reply).expect_err("second reply");
 
-        assert_eq!(err, OutboundError::ReplyAlreadySent);
+        assert_eq!(
+            err,
+            OutboundError::ReplyAlreadySent,
+            "reply buffer rejects second reply: err"
+        );
     }
 
     #[rstest]
@@ -256,6 +266,10 @@ mod tests {
             .block_on(messaging.push(OutboundTarget::Current, reply, OutboundPriority::Low))
             .expect_err("push should fail");
 
-        assert_eq!(err, OutboundError::MessagingUnavailable);
+        assert_eq!(
+            err,
+            OutboundError::MessagingUnavailable,
+            "noop messaging reports unavailable: err"
+        );
     }
 }

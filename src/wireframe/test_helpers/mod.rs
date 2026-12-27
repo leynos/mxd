@@ -326,20 +326,48 @@ mod tests {
         );
         let payload = &frame[HEADER_LEN..];
 
-        assert_eq!(header.flags, 0);
-        assert_eq!(header.is_reply, 0);
-        assert_eq!(header.ty, u16::from(ty));
-        assert_eq!(header.id, id);
-        assert_eq!(header.error, 0);
-        assert_eq!(header.total_size as usize, payload.len());
-        assert_eq!(header.data_size as usize, payload.len());
+        assert_eq!(
+            header.flags, 0,
+            "build frame sets header and payload: header.flags"
+        );
+        assert_eq!(
+            header.is_reply, 0,
+            "build frame sets header and payload: header.is_reply"
+        );
+        assert_eq!(
+            header.ty,
+            u16::from(ty),
+            "build frame sets header and payload: header.ty"
+        );
+        assert_eq!(
+            header.id, id,
+            "build frame sets header and payload: header.id"
+        );
+        assert_eq!(
+            header.error, 0,
+            "build frame sets header and payload: header.error"
+        );
+        assert_eq!(
+            header.total_size as usize,
+            payload.len(),
+            "build frame sets header and payload: header.total_size as usize"
+        );
+        assert_eq!(
+            header.data_size as usize,
+            payload.len(),
+            "build frame sets header and payload: header.data_size as usize"
+        );
 
         let expected_payload = if params_ref.is_empty() {
             Vec::new()
         } else {
             encode_params(&params_ref).expect("payload")
         };
-        assert_eq!(payload, expected_payload.as_slice());
+        assert_eq!(
+            payload,
+            expected_payload.as_slice(),
+            "build frame sets header and payload: payload"
+        );
     }
 
     #[rstest]
@@ -350,6 +378,9 @@ mod tests {
         let err = build_frame(TransactionType::Login, 1, &params)
             .expect_err("oversized payload should fail");
 
-        assert!(matches!(err, TransactionError::PayloadTooLarge));
+        assert!(
+            matches!(err, TransactionError::PayloadTooLarge),
+            "build frame rejects oversized payload"
+        );
     }
 }

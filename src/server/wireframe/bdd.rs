@@ -59,7 +59,11 @@ fn then_matches_bind(world: &BootstrapWorld, bind: String) {
         panic!("bootstrap not executed");
     };
     let bootstrap = assert_step_ok!(outcome.as_ref().map_err(ToString::to_string));
-    assert_eq!(bootstrap.bind_addr.to_string(), bind);
+    assert_eq!(
+        bootstrap.bind_addr.to_string(),
+        bind,
+        "then matches bind: bootstrap.bind_addr.to_string()"
+    );
 }
 
 #[then("bootstrap fails with message \"{message}\"")]

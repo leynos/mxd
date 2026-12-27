@@ -219,6 +219,10 @@ mod contract {
     #[case("json1")]
     #[case("recursive-cte")]
     fn unknown_labels_resolve_to_none(#[case] label: &str) {
-        assert_eq!(Capability::from_label(label), None);
+        assert_eq!(
+            Capability::from_label(label),
+            None,
+            "unknown labels resolve to none: Capability::from_label(label)"
+        );
     }
 }

@@ -21,7 +21,10 @@ fn prepare_reassembly_buffer(
         Err(err) => panic!("decode should succeed: {err}"),
     };
 
-    assert!(first_result.is_none());
+    assert!(
+        first_result.is_none(),
+        "prepare reassembly buffer: expected first_result.is_none()"
+    );
 
     let mut second_header = header.clone();
     second_header.data_size = match u32::try_from(second_payload.len()) {
@@ -77,9 +80,21 @@ fn decodes_frame(
     let result = codec.decode(&mut buf).expect("decode should succeed");
 
     let decoded = result.expect("should produce transaction");
-    assert_eq!(decoded.header().ty, expected_ty);
-    assert_eq!(decoded.header().is_reply, expected_is_reply);
-    assert_eq!(decoded.payload(), payload.as_slice());
+    assert_eq!(
+        decoded.header().ty,
+        expected_ty,
+        "decodes frame: decoded.header().ty"
+    );
+    assert_eq!(
+        decoded.header().is_reply,
+        expected_is_reply,
+        "decodes frame: decoded.header().is_reply"
+    );
+    assert_eq!(
+        decoded.payload(),
+        payload.as_slice(),
+        "decodes frame: decoded.payload()"
+    );
 }
 
 #[rstest]
@@ -89,9 +104,12 @@ fn returns_none_for_partial_header() {
 
     let result = codec.decode(&mut buf).expect("decode should succeed");
 
-    assert!(result.is_none());
+    assert!(
+        result.is_none(),
+        "returns none for partial header: expected result.is_none()"
+    );
     // Buffer should be unchanged
-    assert_eq!(buf.len(), 10);
+    assert_eq!(buf.len(), 10, "returns none for partial header: buf.len()");
 }
 
 #[rstest]
@@ -112,7 +130,10 @@ fn returns_none_for_partial_payload() {
 
     let result = codec.decode(&mut buf).expect("decode should succeed");
 
-    assert!(result.is_none());
+    assert!(
+        result.is_none(),
+        "returns none for partial payload: expected result.is_none()"
+    );
 }
 
 #[rstest]
@@ -125,14 +146,25 @@ fn encodes_single_frame() {
 
     codec.encode(tx, &mut buf).expect("encode should succeed");
 
-    assert_eq!(buf.len(), HEADER_LEN + payload.len());
+    assert_eq!(
+        buf.len(),
+        HEADER_LEN + payload.len(),
+        "encodes single frame: buf.len()"
+    );
     let decoded_header = FrameHeader::from_bytes(
         buf[..HEADER_LEN]
             .try_into()
             .expect("header slice correct size"),
     );
-    assert_eq!(decoded_header.ty, 107);
-    assert_eq!(&buf[HEADER_LEN..], payload.as_slice());
+    assert_eq!(
+        decoded_header.ty, 107,
+        "encodes single frame: decoded_header.ty"
+    );
+    assert_eq!(
+        &buf[HEADER_LEN..],
+        payload.as_slice(),
+        "encodes single frame"
+    );
 }
 
 #[rstest]
@@ -155,7 +187,7 @@ fn encodes_empty_frame() {
 
     codec.encode(tx, &mut buf).expect("encode should succeed");
 
-    assert_eq!(buf.len(), HEADER_LEN);
+    assert_eq!(buf.len(), HEADER_LEN, "encodes empty frame: buf.len()");
 }
 
 #[rstest]
@@ -174,7 +206,10 @@ fn rejects_invalid_flags() {
 
     let err = codec.decode(&mut buf).expect_err("decode should fail");
 
-    assert!(err.to_string().contains("invalid flags"));
+    assert!(
+        err.to_string().contains("invalid flags"),
+        "rejects invalid flags"
+    );
 }
 
 #[rstest]
@@ -189,13 +224,20 @@ fn reassembles_two_fragments() {
 
     let first = codec.decode(&mut buf).expect("decode should succeed");
 
-    assert!(first.is_none());
+    assert!(
+        first.is_none(),
+        "reassembles two fragments: expected first.is_none()"
+    );
     buf.extend_from_slice(&fragments[1]);
     let decoded = codec
         .decode(&mut buf)
         .expect("decode should succeed")
         .expect("transaction");
-    assert_eq!(decoded.payload(), payload.as_slice());
+    assert_eq!(
+        decoded.payload(),
+        payload.as_slice(),
+        "reassembles two fragments: decoded.payload()"
+    );
 }
 
 #[rstest]
@@ -216,7 +258,8 @@ fn rejects_fragment_exceeding_remaining() {
 
     assert!(
         err.to_string()
-            .contains("fragment exceeds remaining payload size")
+            .contains("fragment exceeds remaining payload size"),
+        "rejects fragment exceeding remaining"
     );
 }
 
@@ -235,8 +278,14 @@ fn rejects_incomplete_reassembly_at_eof() {
     let mut buf = prepare_reassembly_buffer(&mut codec, &header, &[0u8; 4], &[0u8; 4]);
 
     let second_result = codec.decode(&mut buf).expect("decode should succeed");
-    assert!(second_result.is_none());
+    assert!(
+        second_result.is_none(),
+        "rejects incomplete reassembly at eof: expected second_result.is_none()"
+    );
     let err = codec.decode_eof(&mut buf).expect_err("decode should fail");
 
-    assert!(err.to_string().contains("incomplete transaction frame"));
+    assert!(
+        err.to_string().contains("incomplete transaction frame"),
+        "rejects incomplete reassembly at eof"
+    );
 }

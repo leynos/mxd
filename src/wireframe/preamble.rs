@@ -95,13 +95,24 @@ mod tests {
             .await
             .expect("handshake must decode");
 
-        assert_eq!(leftover, Vec::<u8>::new());
+        assert_eq!(
+            leftover,
+            Vec::<u8>::new(),
+            "decodes valid preamble: leftover"
+        );
         assert_eq!(
             preamble.handshake.sub_protocol,
-            u32::from_be_bytes(*b"CHAT")
+            u32::from_be_bytes(*b"CHAT"),
+            "decodes valid preamble: preamble.handshake.sub_protocol"
         );
-        assert_eq!(preamble.handshake.version, VERSION);
-        assert_eq!(preamble.handshake.sub_version, 7);
+        assert_eq!(
+            preamble.handshake.version, VERSION,
+            "decodes valid preamble: preamble.handshake.version"
+        );
+        assert_eq!(
+            preamble.handshake.sub_version, 7,
+            "decodes valid preamble: preamble.handshake.sub_version"
+        );
     }
 
     #[rstest]
@@ -146,10 +157,13 @@ mod tests {
             .await
             .expect_err("decode must fail");
 
-        assert!(matches!(
-            err,
-            DecodeError::UnexpectedEnd { additional: _ } | DecodeError::Io { .. }
-        ));
+        assert!(
+            matches!(
+                err,
+                DecodeError::UnexpectedEnd { additional: _ } | DecodeError::Io { .. }
+            ),
+            "propagates truncated input"
+        );
     }
 }
 
@@ -246,7 +260,11 @@ mod bdd {
         assert_eq!(bytes.len(), 4, "sub-protocol tags must be four bytes");
         let mut buf = [0u8; 4];
         buf.copy_from_slice(bytes);
-        assert_eq!(preamble.handshake.sub_protocol, u32::from_be_bytes(buf));
+        assert_eq!(
+            preamble.handshake.sub_protocol,
+            u32::from_be_bytes(buf),
+            "then sub protocol: preamble.handshake.sub_protocol"
+        );
     }
 
     #[then("the handshake version is {version}")]
@@ -256,7 +274,10 @@ mod bdd {
             panic!("decode not executed");
         };
         let preamble = assert_step_ok!(outcome.as_ref().map_err(ToString::to_string));
-        assert_eq!(preamble.handshake.version, version);
+        assert_eq!(
+            preamble.handshake.version, version,
+            "then version: preamble.handshake.version"
+        );
     }
 
     #[then("the handshake sub-version is {sub_version}")]
@@ -266,7 +287,10 @@ mod bdd {
             panic!("decode not executed");
         };
         let preamble = assert_step_ok!(outcome.as_ref().map_err(ToString::to_string));
-        assert_eq!(preamble.handshake.sub_version, sub_version);
+        assert_eq!(
+            preamble.handshake.sub_version, sub_version,
+            "then sub version: preamble.handshake.sub_version"
+        );
     }
 
     #[then("decoding fails with \"{message}\"")]

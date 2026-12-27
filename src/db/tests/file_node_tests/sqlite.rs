@@ -64,7 +64,11 @@ pub(crate) async fn legacy_file_acl_visibility_fallback_body(
         .first::<i32>(conn)
         .await?;
     let visible_before_acl = list_visible_root_file_nodes_for_user(conn, frank.id).await?;
-    assert_eq!(visible_before_acl.len(), 0);
+    assert_eq!(
+        visible_before_acl.len(),
+        0,
+        "legacy file acl visibility fallback body: visible_before_acl.len()"
+    );
 
     diesel::insert_into(legacy_file_acl::file_acl)
         .values((
@@ -75,9 +79,19 @@ pub(crate) async fn legacy_file_acl_visibility_fallback_body(
         .await?;
 
     let visible = list_visible_root_file_nodes_for_user(conn, frank.id).await?;
-    assert_eq!(visible.len(), 1);
-    assert_eq!(visible[0].name, "legacy.txt");
-    assert_eq!(visible[0].kind, "file");
+    assert_eq!(
+        visible.len(),
+        1,
+        "legacy file acl visibility fallback body: visible.len()"
+    );
+    assert_eq!(
+        visible[0].name, "legacy.txt",
+        "legacy file acl visibility fallback body"
+    );
+    assert_eq!(
+        visible[0].kind, "file",
+        "legacy file acl visibility fallback body"
+    );
     Ok(())
 }
 
@@ -148,7 +162,11 @@ pub(crate) async fn visible_root_files_merge_body(conn: &mut DbConnection) -> Re
     let node_id = create_modern_file_node(conn, merge_user.id).await?;
     let legacy_id = insert_legacy_file(conn).await?;
     let visible_before_grants = list_visible_root_file_nodes_for_user(conn, merge_user.id).await?;
-    assert_eq!(visible_before_grants.len(), 0);
+    assert_eq!(
+        visible_before_grants.len(),
+        0,
+        "visible root files merge body: visible_before_grants.len()"
+    );
 
     grant_modern_and_legacy_access(conn, merge_user.id, node_id, legacy_id).await?;
 
@@ -157,7 +175,11 @@ pub(crate) async fn visible_root_files_merge_body(conn: &mut DbConnection) -> Re
         .into_iter()
         .map(|node| node.name)
         .collect::<Vec<_>>();
-    assert_eq!(visible_names, vec!["legacy.txt", "modern.txt"]);
+    assert_eq!(
+        visible_names,
+        vec!["legacy.txt", "modern.txt"],
+        "visible root files merge body: visible_names"
+    );
     Ok(())
 }
 

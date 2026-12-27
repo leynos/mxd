@@ -121,7 +121,7 @@ fn then_push_fails(world: &OutboundWorld, message: String) {
     let Err(err) = result.as_ref() else {
         panic!("expected error");
     };
-    assert_eq!(err.to_string(), message);
+    assert_eq!(err.to_string(), message, "then push fails: err.to_string()");
 }
 
 #[then("the low priority queue receives the message")]
@@ -138,9 +138,13 @@ async fn then_queue_receives(world: &OutboundWorld) {
     let Some((priority, frame)) = queued else {
         panic!("expected a queued frame but queue was empty");
     };
-    assert_eq!(priority, PushPriority::Low);
+    assert_eq!(priority, PushPriority::Low, "then queue receives: priority");
     let parsed = parse_transaction(&frame).unwrap_or_else(|err| panic_parse_transaction(&err));
-    assert_eq!(parsed, OutboundWorld::message());
+    assert_eq!(
+        parsed,
+        OutboundWorld::message(),
+        "then queue receives: parsed"
+    );
 }
 
 fn panic_parse_transaction(err: &mxd::transaction::TransactionError) -> Transaction {

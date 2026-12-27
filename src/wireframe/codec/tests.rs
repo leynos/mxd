@@ -76,9 +76,21 @@ async fn decodes_valid_single_frame(#[case] total: u32, #[case] data: u32) {
         .await
         .expect("transaction must decode");
 
-    assert_eq!(leftover, Vec::<u8>::new());
-    assert_eq!(tx.header().total_size, total);
-    assert_eq!(tx.payload().len(), total as usize);
+    assert_eq!(
+        leftover,
+        Vec::<u8>::new(),
+        "decodes valid single frame: leftover"
+    );
+    assert_eq!(
+        tx.header().total_size,
+        total,
+        "decodes valid single frame: tx.header().total_size"
+    );
+    assert_eq!(
+        tx.payload().len(),
+        total as usize,
+        "decodes valid single frame: tx.payload().len()"
+    );
 }
 
 #[rstest]
@@ -97,18 +109,41 @@ async fn decodes_opaque_file_list_payload(#[case] is_reply: u8) {
             .await
             .expect("file-list request should decode");
 
-        assert_eq!(leftover, Vec::<u8>::new());
-        assert_eq!(tx.header().ty, header.ty);
-        assert_eq!(tx.header().is_reply, is_reply);
-        assert_eq!(tx.header().id, header.id);
-        assert_eq!(tx.payload(), payload.as_slice());
+        assert_eq!(
+            leftover,
+            Vec::<u8>::new(),
+            "decodes opaque file list payload: leftover"
+        );
+        assert_eq!(
+            tx.header().ty,
+            header.ty,
+            "decodes opaque file list payload: tx.header().ty"
+        );
+        assert_eq!(
+            tx.header().is_reply,
+            is_reply,
+            "decodes opaque file list payload: tx.header().is_reply"
+        );
+        assert_eq!(
+            tx.header().id,
+            header.id,
+            "decodes opaque file list payload: tx.header().id"
+        );
+        assert_eq!(
+            tx.payload(),
+            payload.as_slice(),
+            "decodes opaque file list payload: tx.payload()"
+        );
         return;
     }
 
     let tx = Transaction { header, payload };
     let err = HotlineTransaction::try_from(tx)
         .expect_err("invalid file-list reply payload must be rejected");
-    assert!(err.to_string().contains("size mismatch"));
+    assert!(
+        err.to_string().contains("size mismatch"),
+        "decodes opaque file list payload"
+    );
 }
 
 #[rstest]
@@ -208,7 +243,10 @@ fn encodes_payloads_with_legacy_framing(#[case] payload_len: usize) {
 
     let expected = expected_framing_bytes(&header, &payload);
 
-    assert_eq!(bytes, expected);
+    assert_eq!(
+        bytes, expected,
+        "encodes payloads with legacy framing: bytes"
+    );
 }
 
 /// Construct the expected wire framing for the given header and payload.
@@ -260,10 +298,16 @@ fn fragment_ranges_cover_payload(#[case] total_len: usize, #[case] expected_coun
     let mut expected_offset = 0usize;
 
     for_each_fragment_range(total_len, |offset, len| {
-        assert_eq!(offset, expected_offset);
-        assert!(len > 0);
-        assert!(len <= MAX_FRAME_DATA);
-        assert!(offset + len <= total_len);
+        assert_eq!(
+            offset, expected_offset,
+            "fragment ranges cover payload: offset"
+        );
+        assert!(len > 0, "fragment ranges cover payload: expected len > 0");
+        assert!(
+            len <= MAX_FRAME_DATA,
+            "fragment ranges cover payload: expected len <= MAX_FRAME_DATA"
+        );
+        assert!(offset + len <= total_len, "fragment ranges cover payload");
         sum += len;
         count += 1;
         last_len = len;
@@ -272,12 +316,18 @@ fn fragment_ranges_cover_payload(#[case] total_len: usize, #[case] expected_coun
     })
     .expect("fragment iteration succeeds");
 
-    assert_eq!(sum, total_len);
-    assert_eq!(count, expected_count);
+    assert_eq!(sum, total_len, "fragment ranges cover payload: sum");
+    assert_eq!(
+        count, expected_count,
+        "fragment ranges cover payload: count"
+    );
     if total_len == 0 {
-        assert_eq!(last_len, 0);
+        assert_eq!(last_len, 0, "fragment ranges cover payload: last_len");
     } else {
-        assert!(last_len > 0);
+        assert!(
+            last_len > 0,
+            "fragment ranges cover payload: expected last_len > 0"
+        );
     }
 }
 #[rstest]

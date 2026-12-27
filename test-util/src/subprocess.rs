@@ -201,48 +201,21 @@ fn observe_exit(child: &mut Child, interval: Duration, _reaped: &mut bool) -> an
     }
 }
 
+/// Keep the process identity reserved until both pipes have drained.
 #[cfg(any(
     target_os = "android",
     target_os = "freebsd",
     target_os = "haiku",
+    target_vendor = "apple",
     all(target_os = "linux", not(target_env = "uclibc")),
 ))]
 fn child_has_exited(id: u32) -> anyhow::Result<bool> {
-    use nix::{
-        sys::wait::{Id, WaitPidFlag, WaitStatus, waitid},
-        unistd::Pid,
-    };
-    let pid = Pid::from_raw(i32::try_from(id)?);
-    let status = waitid(
-        Id::Pid(pid),
-        WaitPidFlag::WEXITED | WaitPidFlag::WNOHANG | WaitPidFlag::WNOWAIT,
-    )?;
-    Ok(!matches!(status, WaitStatus::StillAlive))
-}
+    use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
 
-// nix does not expose waitid on Apple targets, although libc provides it.
-#[cfg(target_vendor = "apple")]
-fn child_has_exited(id: u32) -> anyhow::Result<bool> {
-    use nix::libc;
-    // SAFETY: An all-zero siginfo_t is valid storage for waitid to initialize.
-    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-    // SAFETY: info points to writable initialized storage. P_PID restricts this
-    // observation to our own child. WNOWAIT leaves its identity reserved until
-    // capture finishes, while WNOHANG prevents this call from blocking.
-    let result = unsafe {
-        libc::waitid(
-            libc::P_PID,
-            id,
-            &mut info,
-            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
-        )
-    };
-    if result == -1 {
-        return Err(std::io::Error::last_os_error().into());
-    }
-    // SAFETY: waitid succeeded and initializes si_pid, or leaves it zero when
-    // there is no exit notification because WNOHANG was requested.
-    Ok(unsafe { info.si_pid() } != 0)
+    let pid = Pid::from_raw(i32::try_from(id)?)
+        .ok_or_else(|| anyhow::anyhow!("invalid child process identifier"))?;
+    let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+    Ok(waitid(WaitId::Pid(pid), options)?.is_some())
 }
 
 #[cfg(not(any(

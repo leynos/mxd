@@ -61,7 +61,11 @@ impl RoutingWorld {
             let params = assert_step_ok!(decode_params(&tx.payload).map_err(|e| e.to_string()));
             let names =
                 assert_step_ok!(collect_strings(&params, field_id).map_err(|e| e.to_string()));
-            assert_eq!(names, vec![first, second]);
+            assert_eq!(
+                names,
+                vec![first, second],
+                "assert reply contains two strings: names"
+            );
         });
     }
 
@@ -167,21 +171,21 @@ fn when_news_articles(world: &RoutingWorld, path: String) {
 #[then("the reply has error code {code}")]
 fn then_error_code(world: &RoutingWorld, code: u32) {
     world.with_reply(|tx| {
-        assert_eq!(tx.header.error, code);
+        assert_eq!(tx.header.error, code, "then error code: tx.header.error");
     });
 }
 
 #[then("the reply has transaction ID {id}")]
 fn then_transaction_id(world: &RoutingWorld, id: u32) {
     world.with_reply(|tx| {
-        assert_eq!(tx.header.id, id);
+        assert_eq!(tx.header.id, id, "then transaction id: tx.header.id");
     });
 }
 
 #[then("the reply has transaction type {ty}")]
 fn then_transaction_type(world: &RoutingWorld, ty: u16) {
     world.with_reply(|tx| {
-        assert_eq!(tx.header.ty, ty);
+        assert_eq!(tx.header.ty, ty, "then transaction type: tx.header.ty");
     });
 }
 
@@ -214,7 +218,7 @@ fn then_categories(world: &RoutingWorld, one: String, two: String, three: String
         names.sort_unstable();
         let mut expected = vec![one.as_str(), two.as_str(), three.as_str()];
         expected.sort_unstable();
-        assert_eq!(names, expected);
+        assert_eq!(names, expected, "then categories: names");
     });
 }
 
@@ -225,7 +229,7 @@ fn then_single_category(world: &RoutingWorld, name: String) {
         let names = assert_step_ok!(
             collect_strings(&params, FieldId::NewsCategory).map_err(|e| e.to_string())
         );
-        assert_eq!(names, vec![name]);
+        assert_eq!(names, vec![name], "then single category: names");
     });
 }
 
