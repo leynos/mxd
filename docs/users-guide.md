@@ -58,6 +58,19 @@ proof that every probe ran and passed.
 For `create-user`, require the command to exit successfully and print
 `User <name> created`.
 
+## Login limits
+
+Both transports share two login slots per process. Each peer address gets eight
+attempts in a fixed ten-second window. Clients behind the same gateway may
+share an address. Once 4,096 addresses are tracked, new addresses wait for the
+next window. A refused attempt receives the same response as a failed login.
+Allow the window to expire before trying again.
+
+Wireframe checks for an unauthenticated session 30 seconds after connection
+setup. An idle client is disconnected. If a handler owns the session lock, the
+check repeats after another 30 seconds. The legacy transport retains its
+handshake and frame read timeouts.
+
 ## Launching the legacy server
 
 - Build the sqlite variant with `make sqlite` or the postgres variant with

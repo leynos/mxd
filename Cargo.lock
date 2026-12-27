@@ -2418,6 +2418,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serial_test",
+ "socket2",
  "tempfile",
  "test-util",
  "thiserror 2.0.21",

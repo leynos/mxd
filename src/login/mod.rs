@@ -6,6 +6,8 @@
 
 #![expect(clippy::big_endian_bytes, reason = "network protocol uses big-endian")]
 
+mod admission;
+
 use crate::{
     commands::CommandError,
     db::{DbPool, get_user_by_name},
@@ -27,33 +29,56 @@ pub struct LoginRequest {
     pub header: FrameHeader,
 }
 
-/// Handle a user login request.
+/// Server-owned login dependencies and the observed transport peer.
+pub(crate) struct LoginContext {
+    pub(crate) peer: std::net::IpAddr,
+    pub(crate) pool: DbPool,
+    pub(crate) verifier: std::sync::Arc<argon2::Argon2<'static>>,
+}
+
+/// Check credentials without holding the connection during verification.
+async fn authenticate(
+    context: LoginContext,
+    username: &str,
+    password: String,
+) -> Result<Option<(i32, String)>, CommandError> {
+    let Some(permit) = admission::LOGINS.admit(context.peer) else {
+        return Ok(None);
+    };
+    let account = {
+        let mut conn = context.pool.get().await?;
+        get_user_by_name(&mut conn, username).await?
+    };
+    let Some(user) = account else { return Ok(None) };
+    let verified = admission::verify(permit, move || {
+        verify_password(&context.verifier, &user.password, &password)
+    })
+    .await
+    .map_err(|_| CommandError::Invariant("password worker failed"))?;
+    Ok(verified.then_some((user.id, user.username)))
+}
+
+/// Reply identically to incorrect credentials and exhausted capacity.
 ///
 /// # Errors
-/// Returns an error if database access fails or credentials are invalid.
+/// Returns an error for storage, worker or reply encoding failure.
 #[must_use = "handle the result"]
 pub(crate) async fn handle_login(
     session: &mut crate::handler::Session,
-    pool: DbPool,
+    context: LoginContext,
     req: LoginRequest,
-    argon2: &argon2::Argon2<'_>,
 ) -> Result<Transaction, CommandError> {
-    let mut conn = pool.get().await?;
-    let user = get_user_by_name(&mut conn, &req.username).await?;
-    let (error, payload) = if let Some(u) = user {
-        if verify_password(argon2, &u.password, &req.password) {
-            // Apply the current server policy until account-level privilege
-            // persistence exists.
-            let privileges = Privileges::default_user() | Privileges::NO_AGREEMENT;
-            session.apply_login(u.id, &u.username, privileges);
-            let params = encode_params(&[(
-                FieldId::Version,
-                &crate::protocol::CLIENT_VERSION.to_be_bytes(),
-            )])?;
-            (0u32, params)
-        } else {
-            (1u32, Vec::new())
-        }
+    let identity = authenticate(context, &req.username, req.password).await?;
+    let (error, payload) = if let Some((id, name)) = identity {
+        // Apply the current server policy until account-level privilege
+        // persistence exists.
+        let privileges = Privileges::default_user() | Privileges::NO_AGREEMENT;
+        session.apply_login(id, &name, privileges);
+        let params = encode_params(&[(
+            FieldId::Version,
+            &crate::protocol::CLIENT_VERSION.to_be_bytes(),
+        )])?;
+        (0u32, params)
     } else {
         (1u32, Vec::new())
     };
@@ -117,9 +142,12 @@ mod tests {
 
         let reply = rt.block_on(handle_login(
             &mut session,
-            db.pool(),
+            super::LoginContext {
+                peer: std::net::Ipv4Addr::LOCALHOST.into(),
+                pool: db.pool(),
+                verifier: std::sync::Arc::new(argon2::Argon2::default()),
+            },
             req,
-            &argon2::Argon2::default(),
         ))?;
 
         if reply.header.error != 1 {

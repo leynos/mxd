@@ -109,13 +109,15 @@ tokio::task_local! {
     static CONNECTION_CONTEXT: RefCell<Option<ConnectionContext>>;
 }
 
+/// Only the real server handshake hands off a socket for the login deadline.
+pub(crate) type Handoff = (ConnectionContext, Option<std::sync::Arc<socket2::Socket>>);
+
 /// The process-wide registry every connection task mirrors its context into.
 ///
 /// The registry's logic is `mxd_concurrency::context::ContextRegistry`, which
 /// the Loom models in that crate check with concurrent connection tasks.
-fn registry() -> &'static ContextRegistry<Id, ConnectionContext> {
-    static CONNECTION_CONTEXT_REGISTRY: OnceLock<ContextRegistry<Id, ConnectionContext>> =
-        OnceLock::new();
+fn registry() -> &'static ContextRegistry<Id, Handoff> {
+    static CONNECTION_CONTEXT_REGISTRY: OnceLock<ContextRegistry<Id, Handoff>> = OnceLock::new();
     CONNECTION_CONTEXT_REGISTRY.get_or_init(ContextRegistry::default)
 }
 
@@ -123,16 +125,16 @@ fn current_task_id() -> Option<Id> { task::try_id() }
 
 fn store_registry_context(context: &ConnectionContext) {
     if let Some(task_id) = current_task_id() {
-        registry().store(task_id, context.clone());
+        registry().store(task_id, (context.clone(), None));
     }
 }
 
 fn registry_context() -> Option<ConnectionContext> {
     let task_id = current_task_id()?;
-    registry().get(&task_id)
+    registry().get(&task_id).map(|pair| pair.0)
 }
 
-fn take_registry_context() -> Option<ConnectionContext> {
+fn take_registry_context() -> Option<Handoff> {
     let task_id = current_task_id()?;
     registry().take(&task_id)
 }
@@ -180,15 +182,25 @@ pub fn current_context() -> Option<ConnectionContext> {
 
 /// Take the connection context entry for the current Tokio task.
 #[must_use]
-pub fn take_current_context() -> Option<ConnectionContext> {
+pub fn take_current_context() -> Option<ConnectionContext> { take_handoff().map(|pair| pair.0) }
+
+/// Attach the shutdown handle only after the handshake reply succeeds.
+pub(crate) fn handoff_login(context: ConnectionContext, socket: socket2::Socket) {
+    if let Some(task_id) = current_task_id() {
+        registry().store(task_id, (context, Some(std::sync::Arc::new(socket))));
+    }
+}
+
+pub(crate) fn take_handoff() -> Option<Handoff> {
     let from_task_local = CONNECTION_CONTEXT
         .try_with(|cell| cell.borrow_mut().take())
         .ok()
         .flatten();
-    from_task_local.map_or_else(take_registry_context, |context| {
-        let _ = take_registry_context();
-        Some(context)
-    })
+    let stored = take_registry_context();
+    match (from_task_local, stored) {
+        (Some(context), pending) => Some((context, pending.and_then(|pair| pair.1))),
+        (None, pending) => pending,
+    }
 }
 
 /// Report whether a stored connection context entry is visible to this task.
@@ -213,7 +225,7 @@ mod tests {
     }
 
     fn registry_count_for_metadata(metadata: &[HandshakeMetadata]) -> usize {
-        registry().count(|context| metadata.contains(context.handshake()))
+        registry().count(|(context, _)| metadata.contains(context.handshake()))
     }
 
     #[rstest]
