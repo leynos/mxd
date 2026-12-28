@@ -16,14 +16,20 @@ use super::{binary::resolve_server_binary, env::ManifestPath};
 pub(super) struct ServerTarget {
     manifest_path: ManifestPath,
     binary: Option<PathBuf>,
+    pub(super) environment: super::LaunchEnvironment,
 }
 
 impl ServerTarget {
     /// A target that runs `binary` when it names one, and otherwise resolves a
     /// binary from the process environment.
-    pub(super) fn new(manifest_path: ManifestPath, binary: Option<&Path>) -> Self {
+    pub(super) fn new(
+        manifest_path: ManifestPath,
+        binary: Option<&Path>,
+        environment: super::LaunchEnvironment,
+    ) -> Self {
         Self {
             manifest_path,
+            environment,
             binary: binary.map(Path::to_path_buf),
         }
     }
@@ -43,7 +49,10 @@ impl ServerTarget {
             .as_deref()
             .filter(|path| is_binary_file(path))
             .and_then(launchable_path)
-            .or_else(|| resolve_server_binary().and_then(|path| launchable_path(&path)))
+            .or_else(|| {
+                resolve_server_binary(self.environment.binary.as_deref())
+                    .and_then(|path| launchable_path(&path))
+            })
     }
 }
 
@@ -77,12 +86,42 @@ mod tests {
     use crate::server::{DbUrl, ManifestPath, build_server_command};
 
     fn target(binary: Option<&Path>) -> ServerTarget {
-        ServerTarget::new(ManifestPath::from("./Cargo.toml"), binary)
+        ServerTarget::new(
+            ManifestPath::from("./Cargo.toml"),
+            binary,
+            crate::server::LaunchEnvironment {
+                cargo: "cargo".into(),
+                ..Default::default()
+            },
+        )
     }
 
     fn launch_command(target: &ServerTarget) -> std::process::Command {
         let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, 4321));
         build_server_command(target, addr, &DbUrl::from("test.db"))
+    }
+
+    #[rstest]
+    fn captured_fallbacks_survive_repeated_launches() {
+        let directory = TempDir::new().expect("private launch directory");
+        let binary = directory.path().join("prebuilt");
+        crate::fixture_fs::write_file(&binary, b"").expect("stage server");
+        let mut launch = target(None);
+        launch.environment.binary = Some(binary.clone().into_os_string());
+        launch.environment.cargo = "alternate-cargo".into();
+        assert_eq!(
+            launch_command(&launch).get_program(),
+            binary.as_os_str(),
+            "a captured prebuilt binary takes precedence over Cargo"
+        );
+        launch.environment.binary = None;
+        for _ in 0..2 {
+            assert_eq!(
+                launch_command(&launch).get_program(),
+                "alternate-cargo",
+                "retries must use the captured Cargo command"
+            );
+        }
     }
 
     #[rstest]

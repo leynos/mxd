@@ -6,16 +6,15 @@ use tracing::debug;
 
 use super::env::SERVER_BINARY_ENV;
 
-pub(super) fn resolve_server_binary() -> Option<PathBuf> {
-    let resolution =
-        std::env::var_os(SERVER_BINARY_ENV).map_or(ServerBinaryResolution::EnvMissing, |bin| {
-            let path = PathBuf::from(bin);
-            if path.is_file() {
-                ServerBinaryResolution::Found(path)
-            } else {
-                ServerBinaryResolution::Missing(path)
-            }
-        });
+pub(super) fn resolve_server_binary(value: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    let resolution = value.map_or(ServerBinaryResolution::EnvMissing, |bin| {
+        let path = PathBuf::from(bin);
+        if path.is_file() {
+            ServerBinaryResolution::Found(path)
+        } else {
+            ServerBinaryResolution::Missing(path)
+        }
+    });
     resolution.log();
     resolution.into_option()
 }

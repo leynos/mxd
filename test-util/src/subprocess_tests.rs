@@ -111,6 +111,10 @@ fn wait_for_leader(child: &mut std::process::Child, reaped: &mut bool) -> anyhow
     all(target_os = "linux", not(target_env = "uclibc"))
 ))]
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "distinguish the isolated child invocation from its parent test"
+)]
 fn oversized_output_after_exit_cleans_descendant() -> anyhow::Result<()> {
     use std::{
         net::{Ipv4Addr, TcpListener},

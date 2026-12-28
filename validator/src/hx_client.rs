@@ -70,6 +70,10 @@ pub enum HxClientError {
 ///
 /// Returns an error if no `hx` binary can be found or if the resolved binary
 /// is the Helix editor.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "compose the hx override and discovery inputs at validator startup"
+)]
 pub fn resolve_hx_binary() -> Result<PathBuf, HxClientError> {
     resolve_hx_binary_with_env(
         std::env::var_os(VALIDATOR_HX_BINARY_ENV_VAR).as_deref(),

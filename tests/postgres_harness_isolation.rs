@@ -167,6 +167,10 @@ fn start_with_operation(operation: &str) -> std::result::Result<(), PostgresTest
 /// environment untouched.
 #[cfg(feature = "postgres")]
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "distinguish the isolated child invocation from its parent test"
+)]
 fn mismatched_worker_override_is_rejected() -> Result<()> {
     const MISSING: &str = "MXD_TEST_MISSING_WORKER";
     const OPERATION: &str = "MXD_TEST_MISMATCHED_WORKER_OPERATION";
@@ -229,6 +233,10 @@ fn mismatched_worker_override_is_rejected() -> Result<()> {
 /// The explicit shared constructor must preserve ambient backend rejection.
 #[cfg(feature = "postgres")]
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "distinguish the isolated child invocation from its parent test"
+)]
 fn shared_cluster_rejects_an_unsupported_backend() -> Result<()> {
     const CHILD: &str = "MXD_TEST_BACKEND_REJECTION";
     if std::env::var_os(CHILD).is_some() {

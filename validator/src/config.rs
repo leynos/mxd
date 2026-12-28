@@ -210,6 +210,10 @@ trait EnvSource {
 struct RealEnv;
 
 impl EnvSource for RealEnv {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "process adapter for the injected validator configuration source"
+    )]
     fn var(&self, key: &str) -> Option<String> { env::var(key).ok() }
 }
 

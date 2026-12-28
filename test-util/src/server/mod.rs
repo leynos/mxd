@@ -81,7 +81,12 @@ fn build_server_command(target: &ServerTarget, addr: SocketAddr, db_url: &DbUrl)
         return server_binary_command(bin, addr, db_url);
     }
     debug!("falling back to cargo run");
-    cargo_run_command(target.manifest_path(), addr, db_url)
+    cargo_run_command(
+        target.manifest_path(),
+        addr,
+        db_url,
+        &target.environment.cargo,
+    )
 }
 
 /// Builds a command that executes an already-built wireframe server binary bound
@@ -98,8 +103,12 @@ fn server_binary_command(bin: PathBuf, addr: SocketAddr, db_url: &DbUrl) -> Comm
 
 /// Produces a `cargo run` invocation tailored to the active backend, falling
 /// back to this path when no prebuilt binary is available.
-fn cargo_run_command(manifest_path: &ManifestPath, addr: SocketAddr, db_url: &DbUrl) -> Command {
-    let cargo: OsString = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
+fn cargo_run_command(
+    manifest_path: &ManifestPath,
+    addr: SocketAddr,
+    db_url: &DbUrl,
+    cargo: &std::ffi::OsStr,
+) -> Command {
     let mut cmd = Command::new(cargo);
     cmd.arg("run");
     // Always use --no-default-features and explicitly specify required features
@@ -137,9 +146,31 @@ fn cargo_run_command(manifest_path: &ManifestPath, addr: SocketAddr, db_url: &Db
     cmd
 }
 
-fn resolve_bind_host() -> Result<String, AnyError> {
-    let value =
-        std::env::var_os(TEST_BIND_HOST_ENV).unwrap_or_else(|| OsString::from(DEFAULT_BIND_HOST));
+/// Process inputs shared by all retries of a single launch.
+#[derive(Debug, Clone, Default)]
+struct LaunchEnvironment {
+    binary: Option<OsString>,
+    cargo: OsString,
+    bind_host: Option<OsString>,
+}
+
+/// Capture the process inputs when the integration harness starts a server.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "read the server launcher inputs at the process boundary"
+)]
+fn launch_environment() -> LaunchEnvironment {
+    LaunchEnvironment {
+        binary: std::env::var_os(env::SERVER_BINARY_ENV),
+        cargo: std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo")),
+        bind_host: std::env::var_os(TEST_BIND_HOST_ENV),
+    }
+}
+
+fn resolve_bind_host(host: Option<&std::ffi::OsStr>) -> Result<String, AnyError> {
+    let value = host
+        .unwrap_or_else(|| std::ffi::OsStr::new(DEFAULT_BIND_HOST))
+        .to_owned();
     value
         .into_string()
         .map_err(|_| anyhow::anyhow!("{TEST_BIND_HOST_ENV} must be valid UTF-8"))
@@ -209,7 +240,7 @@ impl TestServer {
     where
         F: FnOnce(&DbUrl) -> Result<(), AnyError>,
     {
-        let target = ServerTarget::new(manifest_path.into(), binary);
+        let target = ServerTarget::new(manifest_path.into(), binary, launch_environment());
         Self::start_target(&target, setup)
     }
 
@@ -217,7 +248,7 @@ impl TestServer {
     where
         F: FnOnce(&DbUrl) -> Result<(), AnyError>,
     {
-        let bind_host = resolve_bind_host()?;
+        let bind_host = resolve_bind_host(target.environment.bind_host.as_deref())?;
         ensure_single_backend();
         #[cfg(all(feature = "sqlite", not(feature = "postgres")))]
         {

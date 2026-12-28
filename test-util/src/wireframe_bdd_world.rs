@@ -181,6 +181,10 @@ impl WireframeBddWorld {
     #[must_use]
     pub fn get_io_timeout(&self) -> Duration { self.io_timeout() }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "capture the BDD runner timeout override before socket operations"
+    )]
     fn io_timeout_from_env() -> Option<Duration> {
         std::env::var(IO_TIMEOUT_ENV_VAR)
             .ok()?

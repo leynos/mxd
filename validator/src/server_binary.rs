@@ -81,6 +81,10 @@ pub enum ServerBinaryError {
 ///
 /// Returns an error if an explicit override points at a missing file or if no
 /// candidate path exists.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "compose explicit server overrides at validator startup"
+)]
 pub fn resolve_wireframe_server_binary() -> Result<PathBuf, ServerBinaryError> {
     let workspace_root = default_workspace_root();
     resolve_with_env(
