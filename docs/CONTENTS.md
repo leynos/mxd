@@ -52,10 +52,10 @@ Detailed guides for specific development concerns.
 - [`rstest-bdd-v0-5-0-migration-guide.md`](rstest-bdd-v0-5-0-migration-guide.md)
   — Historical migration to rstest-bdd v0.5.0.
 - [`rstest-bdd-v0-6-0-migration-guide.md`](rstest-bdd-v0-6-0-migration-guide.md)
-  — Immutable upstream v0.6.0 migration guide.
+  — Immutable upstream v0.6.1 migration guide (historical v0.6.0 path).
 - [`rstest-bdd-v0-6-0-provenance.md`](rstest-bdd-v0-6-0-provenance.md)
-  — Verified import provenance, migration evidence, and clickable upstream
-  links for the imported guides' relative references.
+  — Verified v0.6.1 import provenance, migration evidence, and clickable
+  upstream links for the imported guides' relative references.
 - [`rstest-bdd-v0-6-0-link-map.json`](rstest-bdd-v0-6-0-link-map.json)
   — Machine-readable relative-link mapping; Markdown links are in the
   provenance document.

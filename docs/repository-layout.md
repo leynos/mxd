@@ -120,9 +120,10 @@ Documentation is organized by purpose and audience.
 - `rstest-bdd-users-guide.md` — Behaviour-driven testing guide.
 - `rstest-bdd-v0-5-0-migration-guide.md` — Historical migration guide for
   rstest-bdd v0.5.0.
-- `rstest-bdd-v0-6-0-migration-guide.md` — Immutable upstream v0.6.0 guide.
-- `rstest-bdd-v0-6-0-provenance.md` — Import provenance and local migration
-  evidence.
+- `rstest-bdd-v0-6-0-migration-guide.md` — Immutable upstream v0.6.1 guide
+  (historical v0.6.0 path; includes the v0.6.1 upgrade section).
+- `rstest-bdd-v0-6-0-provenance.md` — v0.6.1 import provenance, historical
+  v0.6.0 evidence, and local migration notes.
 - `rstest-bdd-v0-6-0-link-map.json` — Upstream relative-link destinations.
 - `rust-testing-with-rstest-fixtures.md` — Testing patterns with rstest.
 - `rust-doctest-dry-guide.md` — Doctest patterns guide.

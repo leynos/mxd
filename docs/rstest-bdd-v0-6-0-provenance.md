@@ -1,11 +1,157 @@
-# rstest-bdd v0.6.0 migration evidence
+# rstest-bdd v0.6.0/v0.6.1 migration evidence
 
-Status: implemented and locally validated. Local notes are separate from the
-immutable upstream copies. This document records the baseline, applicability,
-decisions, and validation so the migration can be continued from the working
-tree.
+Status: v0.6.1 migration in progress. Local notes are separate from the
+immutable upstream copies. This document records the current v0.6.1 import and
+adoption evidence, and preserves the historical v0.6.0 migration record below.
 
 ## Authoritative imports
+
+The upstream repository is [leynos/rstest-bdd][upstream-v061]. The annotated
+`v0.6.1` tag object `6a5077b30b3b27edf45621d4afd404752a84de9c` was fetched from
+an otherwise clean environment and peeled to commit
+`8af5c213384660dba3ce095386d735974b899d62` ("Prepare nested Cargo fixtures
+before timed tests (#1011) (#1109)"), exactly the commit recorded by the tag.
+Imports were extracted with `git show COMMIT:PATH` and verified with SHA-256.
+
+| Original path                    | Destination                                 | SHA-256 of v0.6.1 import                                           |
+| -------------------------------- | ------------------------------------------- | ------------------------------------------------------------------ |
+| `docs/users-guide.md`            | `docs/rstest-bdd-users-guide.md`            | `456c9c981efd81428d722ec3d5a2a73224bd6930cd7ba07ff64b55c5f9872bd6` |
+| `docs/v0-6-0-migration-guide.md` | `docs/rstest-bdd-v0-6-0-migration-guide.md` | `7791cce3628036ffc59f187fbf5407e413328133e50b3ce59bb49793ec9e22a1` |
+
+*Table 1: Byte-for-byte imports from the verified v0.6.1 commit.*
+
+The previous v0.6.0 import came from tag object
+`0880b4fa1c2797d7d34f537420d9fe75e28a25c4` at commit
+`72fb22635670e456545ca368805ba4c1c9d7bd69`; its hashes were
+`1e9f4d1b6607fdf83df979676f1a682218cd6751381d374cb98b701778b798b2` for the
+users' guide and
+`6e76c10028f9962134f6158732cf1645ae1b0beba3018bccd3bc3e88b2c38985` for the
+migration guide. Those hashes are historical and are superseded by Table 1.
+
+The adjacent [machine-readable link map](rstest-bdd-v0-6-0-link-map.json)
+records all 13 relative targets in the imported v0.6.1 guides. Markdown
+renderers do not apply JSON mappings, so the following links make each
+preserved relative target navigable without changing the upstream text. Every
+link points to the same verified v0.6.1 commit.
+
+From `rstest-bdd-users-guide.md`:
+
+- `v0-6-0-migration-guide.md#migrate-a-stateful-gpui-test` points to the
+  [upstream migration guide][upstream-v061-gpui-migration].
+
+From `rstest-bdd-v0-6-0-migration-guide.md`:
+
+- `adr-006-fallible-scenario-functions.md` points to
+  [ADR 006][upstream-v061-adr-006].
+- `adr-007-harness-context-injection.md` points to
+  [ADR 007][upstream-v061-adr-007].
+- `adr-009-consistent-implicit-fixture-name-normalization.md` points to
+  [ADR 009][upstream-v061-adr-009].
+- `adr-012-guard-based-stepcontext-borrowing.md` points to
+  [ADR 012][upstream-v061-adr-012].
+- `developers-guide.md` points to the
+  [upstream developers' guide][upstream-v061-developers].
+- `rstest-bdd-design.md` and its `#2761`, `#2762`, `#2763`, and `#2765`
+  anchors point to the [upstream design][upstream-v061-design],
+  [borrow-constraint section][upstream-v061-design-2761],
+  [interim GPUI section][upstream-v061-design-2762],
+  [v0.6.0 beta section][upstream-v061-design-2763], and
+  [v0.7.0 redesign section][upstream-v061-design-2765], respectively.
+- `users-guide.md#published-gpui-022-stateful-step-variants` and
+  `users-guide.md#stateful-gpui-scenarios-with-durable-handles` point to the
+  [published GPUI variants][upstream-v061-users-variants] and
+  [durable-handle guidance][upstream-v061-users-handles], respectively.
+
+Links to upstream `main` and `latest` remain part of the untouched text; they
+are not migration authority. For rstest-bdd package API references, select
+version `0.6.1` on docs.rs.
+
+## v0.6.1 baseline and repository inventory
+
+Baseline: `5b86c0c9f1dddd7ae4d3c642955ea3084bce9800`, equal to `origin/main`
+when the branch started. The starting branch was `session/cc83e952`, renamed
+locally to
+`issue-904-adopt-rstest-bdd-v0-6-1-and-retire-the-tokio-harness-workaround` for
+tracking
+`origin/issue-904-adopt-rstest-bdd-v0-6-1-and-retire-the-tokio-harness-workaround`.
+The working tree was clean. No nested `AGENTS.md`, submodule manifest, or
+independent maintained lockfile was found. There is one workspace with eight
+members: root, `cli-defs`, `crates/mxd-concurrency`, `crates/mxd-verification`,
+`fuzz`, `test-util`, `validator`, and `tests/rstest-bdd-ui`. All share the root
+`Cargo.lock`. The root, verification crate, and UI package consume the
+inherited BDD dependencies.
+
+The baseline requirements and resolved packages start at `0.6.0`: `rstest-bdd`,
+`rstest-bdd-macros`, `rstest-bdd-harness`, `rstest-bdd-harness-tokio`,
+`rstest-bdd-patterns`, and `rstest-bdd-policy`. The macro dependency enables
+`compile-time-validation`; its default features remain enabled. There are no
+BDD aliases, Git/path replacements, patches, or strict-validation overrides.
+`rstest` remains the direct workspace requirement at `0.27.0`.
+
+The baseline contains 18 root feature files with 83 `Scenario:` declarations,
+plus the two `tests/rstest-bdd-ui/tests/ui` feature files. There are no
+Scenario Outlines, `Examples:` tables, DocStrings, angle-bracket tokens, or
+`tags =` filters; only `@create-user` tags one feature. Runtime selection
+chooses one of two declarations through `legacy-networking`, and
+`tests/create_user_bdd.rs` is gated on the `sqlite` feature. The only ignored
+Rust test is `crates/mxd-verification/tests/tlc_handshake.rs`, which requires
+Docker. The workaround suites at baseline are `tests/create_user_bdd.rs` (2
+named bindings), `tests/wireframe_handshake_metadata.rs` (3 named bindings) and
+`tests/wireframe_transaction_encoding.rs` plus its `scenarios.rs` child (10
+named bindings), guarded by `tests/bdd_binding_coverage.rs`.
+
+Overlapping GitHub state on 2026-12-28: [PR #401][pr-401] (Wireframe server
+harness design) and [issue #769][issue-769] (custom-harness contract) are open
+and remain separate work; [issue #834][issue-834] (AFL image missing the
+`tests/rstest-bdd-ui` workspace member) is open and separate. No open
+rstest-bdd migration PR was present.
+
+### v0.6.1 compiler policy
+
+The repository pins `nightly-2026-12-01` in `rust-toolchain.toml`, with
+rustfmt, Clippy, llvm-tools-preview, rust-analyzer and the Cranelift component.
+Baseline identities are `rustc 1.102.0-nightly (75a3786af 2026-11-30)`, host
+`x86_64-unknown-linux-gnu`, LLVM 23.1.6; Cargo
+`1.102.0-nightly (39eba940b 2026-11-27)`, rustfmt
+`1.12.0-nightly (75a3786afb 2026-11-30)`, Clippy `0.1.102`, and Whitaker
+`0.4.0`. There is no root `rust-version` or separate stable MSRV policy. All
+six rstest-bdd 0.6.1 packages declare Rust 1.88, equal to the upstream floor;
+the highest declared `rust_version` in the baseline locked graph is 1.91. No
+edition or Polonius policy changes.
+
+### v0.6.1 patch applicability
+
+| Change                           | Evidence and disposition                                                                                                                                                                                                                                                                                                                       |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Underscore fixture normalization | Existing `tests/rstest_bdd_migration.rs` fixture-key cases retain implicit normalization, one-underscore removal, and explicit preservation.                                                                                                                                                                                                   |
+| Aliased step errors and payloads | `tests/rstest_bdd_migration.rs` pins `ConsumerResult<T>` `Err` propagation and successful typed overrides.                                                                                                                                                                                                                                     |
+| Fallible fixtures/results        | No local BDD fixture returns a fallible result; existing fallible `rstest` fixtures are outside BDD and are exercised by their own suites. The migration test retains aliased `Result` coverage; upstream fallible scenario behaviour is retested where applicable.                                                                            |
+| Tokio async step suspension      | `TokioHarness` now awaits async steps to completion; a focused canary proves a controlled-channel suspension mutates borrowed world state, with mixed sync/async, fallible return, error propagation, teardown and runtime-availability checks. The three named-binding workaround suites return to `scenarios!` with explicit `TokioHarness`. |
+| Outline placeholders             | Negative search: no `Scenario Outline`, `Examples:`, or angle-bracket tokens exist in tracked feature files. The literal-token and single-substitution semantics have no current local consumer. A typo in a local feature cannot be a misspelt outline placeholder because no outline exists.                                                 |
+| DocString media types            | Negative search: no `"""` or backtick DocString fences are present in tracked feature files, and no step consumes DocStrings; there is no consumer-side stripping to remove. Significant-whitespace behaviour has no local consumer.                                                                                                           |
+| Outline data tables/empty rows   | Negative search: no Outlines, `Examples:`, data tables, or Background-bearing Outlines exist in tracked feature files. Rows are therefore not skipped or renumbered locally.                                                                                                                                                                   |
+| Punctuated tag filters           | Negative search: no `tags =` filter or colon/full-stop tag exists in tracked `.rs` or `.feature` files; only `@create-user` labels a feature. Exact matching is unaffected locally.                                                                                                                                                            |
+| Private upstream lint macro      | Negative search: no `rstest_bdd_test_macros` or `allow_fixture_expansion_lints` exists in repository code or manifests; the v0.6.1 guides mention the old attribute only in migration advice.                                                                                                                                                  |
+| Synchronous custom adapters      | No custom `HarnessAdapter` is implemented in mxd. The v0.6.1 harness addition is additive: a synchronous adapter keeps calling `run` and is not automatically async; an adapter that drives its own executor can opt in through `request.run_async(context)`. #769 and PR #401 remain separate; local design guidance records this contract.   |
+| Dependency lockstep              | The six published family packages must update together because 0.6.1 macros call the 0.6.1 async runner.                                                                                                                                                                                                                                       |
+
+*Table 2: v0.6.1 changes and repository evidence.*
+
+### v0.6.1 dependency alignment
+
+Pending the targeted dependency update.
+
+### v0.6.1 validation and progress
+
+Pending implementation and sequential gate evidence.
+
+## Historical v0.6.0 migration evidence
+
+The material below records the original adoption of v0.6.0 on 2026-10-02
+through 2026-10-12. It remains historical evidence and is not retrospectively
+rewritten.
+
+### Historical authoritative imports
 
 The upstream repository is [leynos/rstest-bdd][upstream]. A clean-environment
 Git fetch of `refs/tags/v0.6.0` resolved to
@@ -18,46 +164,9 @@ edits. Both guides were read before implementation.
 | `docs/users-guide.md`            | `docs/rstest-bdd-users-guide.md`            | `1e9f4d1b6607fdf83df979676f1a682218cd6751381d374cb98b701778b798b2` |
 | `docs/v0-6-0-migration-guide.md` | `docs/rstest-bdd-v0-6-0-migration-guide.md` | `6e76c10028f9962134f6158732cf1645ae1b0beba3018bccd3bc3e88b2c38985` |
 
-*Table 1: Byte-for-byte imports from the verified v0.6.0 commit.*
+*Table 3: Historical byte-for-byte imports from the verified v0.6.0 commit.*
 
-The adjacent [machine-readable link map](rstest-bdd-v0-6-0-link-map.json)
-records all 13 relative targets in the imported guides. Markdown renderers do
-not apply JSON mappings, so the following links make each preserved relative
-target navigable without changing the upstream text. Every link points to the
-same verified commit.
-
-From `rstest-bdd-users-guide.md`:
-
-- `v0-6-0-migration-guide.md#migrate-a-stateful-gpui-test` points to the
-  [upstream migration guide][upstream-gpui-migration].
-
-From `rstest-bdd-v0-6-0-migration-guide.md`:
-
-- `adr-006-fallible-scenario-functions.md` points to
-  [ADR 006][upstream-adr-006].
-- `adr-007-harness-context-injection.md` points to [ADR 007][upstream-adr-007].
-- `adr-009-consistent-implicit-fixture-name-normalization.md` points to
-  [ADR 009][upstream-adr-009].
-- `adr-012-guard-based-stepcontext-borrowing.md` points to
-  [ADR 012][upstream-adr-012].
-- `developers-guide.md` points to the
-  [upstream developers' guide][upstream-developers].
-- `rstest-bdd-design.md` and its `#2761`, `#2762`, `#2763`, and `#2765`
-  anchors point to the [upstream design][upstream-design],
-  [borrow-constraint section][upstream-design-2761],
-  [interim GPUI section][upstream-design-2762],
-  [v0.6.0 beta section][upstream-design-2763], and
-  [v0.7.0 redesign section][upstream-design-2765], respectively.
-- `users-guide.md#published-gpui-022-stateful-step-variants` and
-  `users-guide.md#stateful-gpui-scenarios-with-durable-handles` point to the
-  [published GPUI variants][upstream-users-variants] and
-  [durable-handle guidance][upstream-users-handles], respectively.
-
-Links to upstream `main` and `latest` remain part of the untouched text; they
-are not migration authority. For rstest-bdd package API references, select
-version `0.6.0` on docs.rs.
-
-## Baseline and repository inventory
+### Historical baseline and repository inventory
 
 Baseline: `b52f971833d666a5a5769386e47ae03e6c680a42`. The starting branch was
 `session/dca659dd`; the working tree was clean. No nested `AGENTS.md`,
@@ -92,7 +201,7 @@ the branch-rename API, which closed the original PR. Its migration commit
 PR, with no duplicate open migration PR. The local branch tracks
 `origin/adopt-rstest-bdd-v0-6-0`.
 
-## Compiler policy
+### Historical compiler policy
 
 At the migration baseline commit, the repository pinned `nightly-2025-11-08`,
 with rustfmt, Clippy, llvm-tools-preview, and rust-analyzer components. The
@@ -131,24 +240,25 @@ Dylint. Its validated identity is
 6.0.1. All three canonical Whitaker feature lanes pass with that existing tool
 selection. No Polonius flag or borrow-checker policy changes.
 
-## Applicability matrix
+### Historical applicability matrix
 
-| Change                             | Evidence and applied action                                                                                                                                                       |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Underscore fixture normalization   | Existing remaps remain exact; three regression cases verify implicit normalization, one underscore removal, and explicit preservation.                                            |
-| Aliased step errors and payloads   | `CommandResult` is stored as workflow state, not a step return. Consumer regressions verify error propagation and successful typed overrides.                                     |
-| Scenario results/fallible fixtures | Existing scenario bodies return unit and fixtures provide owned worlds. No payload or borrowed-result migration is needed.                                                        |
-| Tokio runtime selector             | Five consumers migrated: two ready-step suites select canonical TokioHarness; three suspending suites use external Tokio tests.                                                   |
-| Custom adapters/context/GPUI       | No existing implementation or consumer; design proposals do not authorize new harnesses.                                                                                          |
-| Direct runtime methods             | No direct caller at baseline; new regression tests handle the must-use `InsertOutcome` with `is_inserted()`. No bypass-reporting consumer.                                        |
-| Reporting paths                    | No owned JSON/JUnit snapshots or cargo-bdd consumers. Verification binds a root feature outside its crate manifest; that path remains absolute. No snapshot blessing is required. |
-| Language-server APIs               | No dependency or owned integration; no discovery/indexing migration.                                                                                                              |
-| Feature rebuild inputs             | All bound files share the manifest filesystem root. No hermetic build-input manifest needs changing.                                                                              |
-| Older release migration            | Starting version is 0.5.0, so no intervening pre-0.5 migration is needed.                                                                                                         |
+| Change                             | Evidence and applied action                                                                                                                     |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Underscore fixture normalization   | Existing remaps remain exact; three regression cases verify implicit normalization, one underscore removal, and explicit preservation.          |
+| Aliased step errors and payloads   | `CommandResult` is stored as workflow state, not a step return. Consumer regressions verify error propagation and successful typed overrides.   |
+| Scenario results/fallible fixtures | Existing scenario bodies return unit and fixtures provide owned worlds. No payload or borrowed-result migration is needed.                      |
+| Tokio runtime selector             | Five consumers migrated: two ready-step suites select canonical TokioHarness; three suspending suites use external Tokio tests.                 |
+| Custom adapters/context/GPUI       | No existing implementation or consumer; design proposals do not authorize new harnesses.                                                        |
+| Direct runtime methods             | No direct caller at baseline; new regression tests handle the must-use `InsertOutcome` with `is_inserted()`. No bypass-reporting consumer.      |
+| Reporting paths                    | No owned JSON/JUnit snapshots or cargo-bdd consumers. Verification binds a root feature outside its crate manifest; that path remains absolute. |
+| Language-server APIs               | No dependency or owned integration; no discovery/indexing migration.                                                                            |
+| Feature rebuild inputs             | All bound files share the manifest filesystem root. No hermetic build-input manifest needs changing.                                            |
+| Older release migration            | Starting version is 0.5.0, so no intervening pre-0.5 migration is needed.                                                                       |
 
-*Table 2: Relevant breaking changes and demonstrated inapplicable surfaces.*
+*Table 4: Historical v0.6.0 breaking changes and demonstrated inapplicable
+surfaces.*
 
-## Dependency alignment
+### Historical dependency alignment
 
 The root workspace requirements change from `"0.5.0"` to `"0.6.0"` for runtime
 and macros, preserving `compile-time-validation` and default features. Both
@@ -170,24 +280,26 @@ cargo_metadata 0.23. Redundant cap-std/cap-primitives 3.x and older macro
 support disappear; existing 4.x capability dependencies remain. Unrelated
 package versions and Git revisions are unchanged.
 
-## Documentation and API discrepancies
+### Historical documentation and API discrepancies
 
-The imported text labels the harness-context marker as v0.6.1 beta and
-concurrent fixture guards/lifecycle guidance as v0.7.0. These labels are not
+The imported v0.6.0 text labels the harness-context marker as v0.6.1 beta and
+concurrent fixture guards/lifecycle guidance as v0.7.0. These labels were not
 instructions to adopt later-release APIs. The published runtime and macro
 packages' `.cargo_vcs_info.json` both identify the verified commit. Inspection
 of that immutable source and the registry packages shows `borrow_mut(&self)`,
 `try_borrow_mut`, and macro marker classification already present. Existing
-consumers do not need those APIs; retain `#[from(...)]` spelling and existing
+consumers did not need those APIs; retain `#[from(...)]` spelling and existing
 scenario isolation without assuming additional lifecycle guarantees.
 
-The user guide says async steps are unsupported under TokioHarness, whereas its
-migration guide and published wrapper implementation permit a single immediate
-poll. Published `rstest-bdd-macros/src/codegen/wrapper/emit/mod.rs` explicitly
-fails on `Poll::Pending` with the harness-runtime error. Suspending steps must
-use an async scenario under an external current-thread Tokio test attribute.
+The v0.6.0 user guide said async steps were unsupported under TokioHarness,
+whereas its migration guide and published wrapper implementation permitted a
+single immediate poll. Published
+`rstest-bdd-macros/src/codegen/wrapper/emit/mod.rs` explicitly failed on
+`Poll::Pending` with the harness-runtime error. Suspending steps therefore used
+an async scenario under an external current-thread Tokio test attribute until
+v0.6.1 replaced that wrapper path.
 
-## Validation and progress
+### Historical validation and progress
 
 - 2026-10-02: skills loaded, clean baseline inspected, existing PR discovered,
   tag verified, guides imported/read, and relative-link map recorded.
@@ -216,7 +328,8 @@ use an async scenario under an external current-thread Tokio test attribute.
 | SQLite + default features + test support           | 493      | 502      | 0     |
 | SQLite + TOML + test support, no legacy networking | 491      | 500      | 0     |
 
-*Table 3: Passed root test lanes; each adds the same nine regressions.*
+*Table 5: Historical passed root test lanes; each adds the same nine
+regressions.*
 
 The additions are two alias-result tests, three fixture-key cases, one
 suspending scenario, and three feature-binding coverage cases. Existing feature
@@ -225,7 +338,7 @@ and six step definitions (145 to 151). Fifteen existing async scenarios retain
 their feature names and step bodies but acquire explicit Rust test names; ten
 bindings move into the encoding test's child module.
 
-The complete sequential validation passed:
+The historical sequential validation passed:
 
 - `make fmt`, `make check-fmt`, `make check-locked`, `make typecheck`, and
   `make lint`, including all three Clippy and Whitaker configurations.
@@ -242,34 +355,9 @@ The complete sequential validation passed:
   installed by the repository script with its published checksum verification.
 - `make audit`: passed with the existing warnings detailed below.
 
-Initial formatting checks used CI's trusted mdtablefix 0.6.0 binary. The
-post-turn hook uses the host's 0.6.1 version and exposed three existing
-formatting differences in owned historical/design documents. A follow-up
-repairs their Markdown structure and wrapping so both versions accept the same
-text. The immutable guides remain excluded and checksum-verified. Every logged
-pipeline preserves the command's exit status. Logs reside at
-`/tmp/mxd-migration-<target>.out`; baseline evidence is at
-`/tmp/mxd-baseline-test.out`. Compiler identities, final metadata, and the
-three nextest inventories are stored under `/tmp/mxd-migration-*`.
+#### Historical rebased candidate validation (2026-10-11)
 
-The nextest ID comparison maps every removed generated ID to its explicit
-replacement: 13 for PostgreSQL and 15 for each SQLite lane. The only unmatched
-additions are the nine new tests above. No existing scenario or step body is
-removed. No stale BDD version, prerelease, alias, or patch remains in the final
-workspace graph or lockfile. No old BDD dependency chain remains.
-
-The dependency audit passes with four existing allowed warnings: bincode 2.0.1
-(`RUSTSEC-2025-0141`, direct and via wireframe), paste 1.0.15
-(`RUSTSEC-2024-0436`, direct), event-listener 5.4.1 (`RUSTSEC-2026-0221`, via
-sqlx-core and the PostgreSQL test stack), and yanked chacha20 0.10.1 (via rand
-0.10.3 and PostgreSQL dependencies). Those versions already occur in the
-baseline lockfile and are unchanged. No audit suppression is introduced. The
-audit scans the complete root workspace lockfile; its six skipped manifests
-have no independent adjacent lockfile.
-
-### Rebased candidate validation (2026-10-11)
-
-The current main base is `65eb8ca39214dbbc4ef4651c5b7ee6c8f2d23542`. All 17
+The current main base was `65eb8ca39214dbbc4ef4651c5b7ee6c8f2d23542`. All 17
 assigned local targets passed sequentially on the rebased candidate:
 `make check-fmt`, `make lint`, `make typecheck`, `make test`,
 `make -o spelling markdownlint`, `make nixie`, `make check-locked`,
@@ -297,39 +385,24 @@ macros, harness, patterns, and policy packages, and records dependencies for
 passed with that lockfile. The duplicate `rstest` 0.26.1 is only a dependency of
 `pg-embed-setup-unpriv` 0.5.2; the workspace's direct `rstest` remains 0.27.0.
 No duplicate rstest-bdd runtime or macro versions remain. The audit reported
-the same four allowed warnings listed above. The managed sccache service was
-unreachable during compilation, so the build-limits wrapper compiled directly;
-compiler admission remained available and no gate failed.
+the same four allowed warnings listed above.
 
-## Delivery boundaries
-
-The table formatter, Markdown linter, and local spelling policy exclude exactly
-the two immutable imports. Their upstream prose is never rewritten. The
-spelling gate regenerates `typos.toml`, including the current estate rules;
-generated output is retained rather than hand-edited. Checksums remain
-unchanged. BDD remains a test dependency; domain and application adapters are
-unchanged.
-
-The original candidate had no local migration blocker. TLC was not run
-separately because Docker is unavailable; its existing ignored integration test
-remains visible. The rebased candidate's configured local gates passed; hosted
-CI and current-head review remain separate evidence. The requested tracking
-branch is `adopt-rstest-bdd-v0-6-0`. The user authorized a squash merge once
-the exact PR head reaches review and CI equilibrium; no release publication is
-authorized.
-
+[upstream-v061]: https://github.com/leynos/rstest-bdd/tree/8af5c213384660dba3ce095386d735974b899d62
+[upstream-v061-gpui-migration]: https://github.com/leynos/rstest-bdd/blob/8af5c213384660dba3ce095386d735974b899d62/docs/v0-6-0-migration-guide.md#migrate-a-stateful-gpui-test
+[upstream-v061-adr-006]: https://github.com/leynos/rstest-bdd/blob/8af5c213384660dba3ce095386d735974b899d62/docs/adr-006-fallible-scenario-functions.md
+[upstream-v061-adr-007]: https://github.com/leynos/rstest-bdd/blob/8af5c213384660dba3ce095386d735974b899d62/docs/adr-007-harness-context-injection.md
+[upstream-v061-adr-009]: https://github.com/leynos/rstest-bdd/blob/8af5c213384660dba3ce095386d735974b899d62/docs/adr-009-consistent-implicit-fixture-name-normalization.md
+[upstream-v061-adr-012]: https://github.com/leynos/rstest-bdd/blob/8af5c213384660dba3ce095386d735974b899d62/docs/adr-012-guard-based-stepcontext-borrowing.md
+[upstream-v061-developers]: https://github.com/leynos/rstest-bdd/blob/8af5c213384660dba3ce095386d735974b899d62/docs/developers-guide.md
+[upstream-v061-design]: https://github.com/leynos/rstest-bdd/blob/8af5c213384660dba3ce095386d735974b899d62/docs/rstest-bdd-design.md
+[upstream-v061-design-2761]: https://github.com/leynos/rstest-bdd/blob/8af5c213384660dba3ce095386d735974b899d62/docs/rstest-bdd-design.md#2761-borrow-constraint-exposed-by-gpui-adoption
+[upstream-v061-design-2762]: https://github.com/leynos/rstest-bdd/blob/8af5c213384660dba3ce095386d735974b899d62/docs/rstest-bdd-design.md#2762-interim-gpui-state-pattern
+[upstream-v061-design-2763]: https://github.com/leynos/rstest-bdd/blob/8af5c213384660dba3ce095386d735974b899d62/docs/rstest-bdd-design.md#2763-v060-beta2-quick-wins
+[upstream-v061-design-2765]: https://github.com/leynos/rstest-bdd/blob/8af5c213384660dba3ce095386d735974b899d62/docs/rstest-bdd-design.md#2765-v070-pre-100-redesign
+[upstream-v061-users-variants]: https://github.com/leynos/rstest-bdd/blob/8af5c213384660dba3ce095386d735974b899d62/docs/users-guide.md#published-gpui-022-stateful-step-variants
+[upstream-v061-users-handles]: https://github.com/leynos/rstest-bdd/blob/8af5c213384660dba3ce095386d735974b899d62/docs/users-guide.md#stateful-gpui-scenarios-with-durable-handles
 [upstream]: https://github.com/leynos/rstest-bdd/tree/72fb22635670e456545ca368805ba4c1c9d7bd69
 [existing-pr]: https://github.com/leynos/mxd/pull/615
-[upstream-gpui-migration]: https://github.com/leynos/rstest-bdd/blob/72fb22635670e456545ca368805ba4c1c9d7bd69/docs/v0-6-0-migration-guide.md#migrate-a-stateful-gpui-test
-[upstream-adr-006]: https://github.com/leynos/rstest-bdd/blob/72fb22635670e456545ca368805ba4c1c9d7bd69/docs/adr-006-fallible-scenario-functions.md
-[upstream-adr-007]: https://github.com/leynos/rstest-bdd/blob/72fb22635670e456545ca368805ba4c1c9d7bd69/docs/adr-007-harness-context-injection.md
-[upstream-adr-009]: https://github.com/leynos/rstest-bdd/blob/72fb22635670e456545ca368805ba4c1c9d7bd69/docs/adr-009-consistent-implicit-fixture-name-normalization.md
-[upstream-adr-012]: https://github.com/leynos/rstest-bdd/blob/72fb22635670e456545ca368805ba4c1c9d7bd69/docs/adr-012-guard-based-stepcontext-borrowing.md
-[upstream-developers]: https://github.com/leynos/rstest-bdd/blob/72fb22635670e456545ca368805ba4c1c9d7bd69/docs/developers-guide.md
-[upstream-design]: https://github.com/leynos/rstest-bdd/blob/72fb22635670e456545ca368805ba4c1c9d7bd69/docs/rstest-bdd-design.md
-[upstream-design-2761]: https://github.com/leynos/rstest-bdd/blob/72fb22635670e456545ca368805ba4c1c9d7bd69/docs/rstest-bdd-design.md#2761-borrow-constraint-exposed-by-gpui-adoption
-[upstream-design-2762]: https://github.com/leynos/rstest-bdd/blob/72fb22635670e456545ca368805ba4c1c9d7bd69/docs/rstest-bdd-design.md#2762-interim-gpui-state-pattern
-[upstream-design-2763]: https://github.com/leynos/rstest-bdd/blob/72fb22635670e456545ca368805ba4c1c9d7bd69/docs/rstest-bdd-design.md#2763-v060-beta2-quick-wins
-[upstream-design-2765]: https://github.com/leynos/rstest-bdd/blob/72fb22635670e456545ca368805ba4c1c9d7bd69/docs/rstest-bdd-design.md#2765-v070-pre-100-redesign
-[upstream-users-variants]: https://github.com/leynos/rstest-bdd/blob/72fb22635670e456545ca368805ba4c1c9d7bd69/docs/users-guide.md#published-gpui-022-stateful-step-variants
-[upstream-users-handles]: https://github.com/leynos/rstest-bdd/blob/72fb22635670e456545ca368805ba4c1c9d7bd69/docs/users-guide.md#stateful-gpui-scenarios-with-durable-handles
+[pr-401]: https://github.com/leynos/mxd/pull/401
+[issue-769]: https://github.com/leynos/mxd/issues/769
+[issue-834]: https://github.com/leynos/mxd/issues/834
