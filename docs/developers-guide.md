@@ -1336,8 +1336,9 @@ outer Cargo commands.
 
 `TestServer` requires a prebuilt `mxd-wireframe-server`. An explicit path takes
 precedence. Only an omitted path consults `CARGO_BIN_EXE_mxd-wireframe-server`.
-The manifest parameter remains for compatibility. Missing or invalid files fail
-before database setup. Rebuild with `make validator-sqlite-server` or
+The manifest parameter remains for compatibility. Missing paths and non-regular
+files fail before database setup. A regular file that cannot execute fails at
+spawn after setup. Rebuild with `make validator-sqlite-server` or
 `make validator-postgres-server` and pass the resulting executable to the
 harness. The validator also accepts `MXD_VALIDATOR_SERVER_BINARY`.
 

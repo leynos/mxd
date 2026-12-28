@@ -2,11 +2,14 @@
 
 import os
 import pathlib
+import re
 import subprocess
+import tempfile
 
 import pytest
+from hypothesis import given, strategies as st
 
-from ci_workflow_reader import REPO_ROOT
+from ci_workflow_reader import REPO_ROOT, repository_documents
 from test_rstest_bdd_ui_gate import CARGO_STUB, TARGET, _nextest_config
 
 
@@ -98,15 +101,14 @@ def test_direct_setup(tmp_path: pathlib.Path, failure: str) -> None:
 @pytest.mark.parametrize(
     ("receipt", "reason"),
     [
+        ("fedcba9876543210", b""),
         ("0123456789abcdef", b"does not match"),
         ("0123456789abcde", b"Missing UI warm-up evidence"),
         ("0123456789ABCDEF", b"Missing UI warm-up evidence"),
     ],
 )
-def test_invalid_make_receipt(
-    tmp_path: pathlib.Path, receipt: str, reason: bytes
-) -> None:
-    """Reject stale or malformed receipts without publishing readiness."""
+def test_make_receipt(tmp_path: pathlib.Path, receipt: str, reason: bytes) -> None:
+    """Publish only a well-formed receipt for this run."""
     log = tmp_path / "warm.log"
     log.write_text(f"MXD_UI_READY={receipt}\n", encoding="utf-8")
     handoff = tmp_path / "nextest.env"
@@ -125,7 +127,75 @@ def test_invalid_make_receipt(
             "NEXTEST_RUN_ID": "probe",
         },
     )
+    if not reason:
+        assert result.returncode == 0, result.stderr
+        assert dict(
+            line.split("=", 1) for line in handoff.read_text().splitlines()
+        ) == {
+            "MXD_UI_SESSION": "probe",
+            "MXD_UI_RUN": str(log),
+            "CARGO_NET_OFFLINE": "true",
+            "NESTED_BUILDS_PREPARED": receipt,
+        }, "successful setup must publish exactly the expected handoff fields"
+        return
     assert result.returncode != 0, "accepted a stale receipt"
     assert not handoff.read_bytes(), "stale setup published evidence"
     assert reason in result.stderr, result
     assert b"make test-rstest-bdd-ui" in result.stderr, result
+
+
+@given(
+    st.one_of(
+        st.text().filter(lambda s: "\n" not in s),
+        st.from_regex("[0-9a-f]{16}", fullmatch=True),
+    )
+)
+def test_receipt_line(value: str) -> None:
+    """Only a full lowercase hexadecimal receipt is valid on one log line."""
+    with tempfile.NamedTemporaryFile() as log:
+        log.write(f"MXD_UI_READY={value}\n".encode())
+        log.flush()
+        result = subprocess.run(
+            ["sh", "scripts/ui-setup.sh", "receipt", log.name],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            timeout=10,
+        )
+    assert (result.returncode == 0) == bool(re.fullmatch("[0-9a-f]{16}", value)), result
+
+
+def test_offline_consumers() -> None:
+    """Every CI test and coverage consumer must pass offline mode to children."""
+    documents = repository_documents()
+    coverage = [
+        "Build wireframe server for coverage",
+        "Generate coverage for SQLite",
+        "Generate coverage for Postgres",
+    ]
+    for file, job, names in [
+        ("ci.yml", "build-test", ["Test", "Test rstest-bdd UI contracts"]),
+        (
+            "ci.yml",
+            "validator-sqlite",
+            ["Build wireframe server for validator", "Run validator harness"],
+        ),
+        ("ci.yml", "coverage", coverage),
+        ("coverage-main.yml", "coverage-upload", coverage),
+        (
+            "coverage-main.yml",
+            "coverage-warmup",
+            [
+                coverage[0],
+                "Compile the SQLite instrumented tests",
+                "Compile the Postgres instrumented tests",
+            ],
+        ),
+    ]:
+        steps = documents[file]["jobs"][job]["steps"]
+        for name in names:
+            (step,) = [step for step in steps if step.get("name") == name]
+            assert (step.get("env") or {}).get("CARGO_NET_OFFLINE") == "true", (
+                file,
+                job,
+                name,
+            )

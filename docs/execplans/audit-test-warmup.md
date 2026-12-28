@@ -421,6 +421,14 @@ existing tools and test fixtures.
 
 ## Decision log
 
+- Test the Cargo identity directive in the UI suite and the actual environment
+  value during warm-up. A constant build identity failed the isolated control.
+  Forcing receipt rejection and dropping offline mode each broke the matching
+  workflow test. Use existing generated Rust inputs and Python Hypothesis
+  without adding a UI dependency. The backend builds already compile the
+  internal helper and fixture imports under both feature sets. No public type
+  or macro contract changed to warrant another nested trybuild suite.
+
 - Review follow-up. Preserve fixture paths with a sibling link and verify all
   four handoff fields. Inject the fixture action and writer to observe guard
   rejection without compiling anything. Exercise PostgreSQL rejection before

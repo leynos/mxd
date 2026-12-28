@@ -15,6 +15,50 @@ use std::{
     io::{self, Write},
 };
 
+#[path = "../build.rs"]
+mod build_script;
+
+#[test]
+fn build_identity_tracks_cargo_inputs() {
+    let missing = env::VarError::NotPresent;
+    for (target, profile) in [("host", "debug"), ("other", "debug"), ("host", "release")] {
+        for (names, suffix) in [
+            (vec!["PATH"], ""),
+            (
+                vec!["CARGO_FEATURE_Z", "PATH", "CARGO_FEATURE_A"],
+                "CARGO_FEATURE_A,CARGO_FEATURE_Z",
+            ),
+        ] {
+            let line = build_script::directive(
+                Ok(target.into()),
+                Ok(profile.into()),
+                names.into_iter().map(String::from),
+            );
+            assert_eq!(
+                line,
+                Ok(format!(
+                    "cargo::rustc-env=MXD_UI_BUILD={target}:{profile}:{suffix}"
+                )),
+                "Cargo identity must reflect all build inputs"
+            );
+        }
+    }
+    for (target, profile) in [
+        (Err(missing.clone()), Ok("debug".into())),
+        (Ok("host".into()), Err(missing)),
+    ] {
+        assert!(
+            build_script::directive(target, profile, std::iter::empty()).is_err(),
+            "missing Cargo input must fail"
+        );
+    }
+    assert_eq!(
+        env!("MXD_UI_BUILD").split(':').count(),
+        3,
+        "Cargo must supply all three identity fields"
+    );
+}
+
 const BUILD_KEYS: [&str; 10] = [
     "MXD_UI_RUN",
     "CARGO_TARGET_DIR",
@@ -208,6 +252,14 @@ fn any_build_input_change_invalidates_readiness() {
                 inputs.insert(*key, OsString::from(format!("{key}-{mask}")));
             }
         }
+        let generated = fingerprint(&format!("{build}-{mask}"), |key| inputs.get(key).cloned());
+        assert!(
+            generated.len() == 16
+                && generated
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+            "invalid receipt {generated}"
+        );
         let receipt = fingerprint(build, |key| inputs.get(key).cloned());
         inputs.insert("NESTED_BUILDS_PREPARED", OsString::from(&receipt));
         let lookup = |key: &str| inputs.get(key).cloned();
