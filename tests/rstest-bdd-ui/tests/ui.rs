@@ -121,26 +121,20 @@ fn check_and_publish_warmup_receipt(
 #[case::matching(Some("matching"), true)]
 fn timed_run_requires_current_receipt(#[case] receipt: Option<&str>, #[case] valid: bool) {
     let inputs = |key: &str| match key {
-        "MXD_UI_RUN" => Some(OsString::from("run")),
-        "CARGO_NET_OFFLINE" => Some(OsString::from("true")),
+        "MXD_UI_RUN" => Some("run".into()),
+        "CARGO_NET_OFFLINE" => Some("true".into()),
         _ => None,
     };
     let expected = fingerprint(env!("MXD_UI_BUILD"), inputs);
     let lookup = |key: &str| match key {
-        "NESTED_BUILDS_PREPARED" => receipt.map(|value| match value {
-            "matching" => OsString::from(&expected),
-            other => OsString::from(other),
-        }),
+        "NESTED_BUILDS_PREPARED" if valid => Some(expected.clone().into()),
+        "NESTED_BUILDS_PREPARED" => receipt.map(OsString::from),
         _ => inputs(key),
     };
     let mut checked = false;
     let mut output = Vec::new();
     let result = check_and_publish_warmup_receipt(lookup, || checked = true, &mut output);
-    assert_eq!(
-        result.is_ok(),
-        valid,
-        "unexpected result for {receipt:?}: {result:?}"
-    );
+    assert_eq!(result.is_ok(), valid, "timed receipt {receipt:?}");
     assert_eq!(checked, valid, "fixture admission for {receipt:?}");
     assert!(output.is_empty(), "timed runs must never publish a receipt");
 }
@@ -157,14 +151,38 @@ fn publish_readiness(mut output: impl Write, expected: &str) -> io::Result<()> {
     writeln!(output, "\nMXD_UI_READY={expected}")
 }
 
-#[test]
-fn readiness_is_published_on_a_separate_line() {
-    let mut output = b"test ... ".to_vec();
-    publish_readiness(&mut output, "0123456789abcdef").expect("write receipt to memory");
-    assert_eq!(
-        output, b"test ... \nMXD_UI_READY=0123456789abcdef\n",
-        "the launcher must be able to read an isolated receipt"
-    );
+#[rstest::rstest]
+#[case::make(None, false)]
+#[case::nextest(None, true)]
+#[case::online(Some("CARGO_NET_OFFLINE"), false)]
+#[case::empty_run(Some("MXD_UI_RUN"), false)]
+#[case::missing_environment(Some("NEXTEST_ENV"), true)]
+fn warmup_receipt(#[case] invalid: Option<&str>, #[case] nextest: bool) {
+    let lookup = |key: &str| match key {
+        "MXD_UI_WARMUP" => Some("1".into()),
+        "MXD_UI_RUN" if invalid == Some(key) => Some(OsString::new()),
+        _ if invalid == Some(key) => None,
+        "MXD_UI_RUN" => Some("run".into()),
+        "CARGO_NET_OFFLINE" => Some("true".into()),
+        "NEXTEST" | "NEXTEST_ENV" if nextest => Some("probe".into()),
+        _ => None,
+    };
+    let mut checked = false;
+    let mut output = Vec::new();
+    let result = check_and_publish_warmup_receipt(lookup, || checked = true, &mut output);
+    assert_eq!(checked, invalid.is_none(), "warm-up admission");
+    assert_eq!(result.is_ok(), checked, "unexpected result: {result:?}");
+    if checked {
+        let id = fingerprint(env!("MXD_UI_BUILD"), lookup);
+        let line = format!("\nMXD_UI_READY={id}\n");
+        assert_eq!(output, line.as_bytes(), "isolated receipt");
+        output.clear();
+        let fail = || std::panic::resume_unwind(Box::new("fixture failed"));
+        let attempt = || check_and_publish_warmup_receipt(lookup, fail, &mut output);
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(attempt));
+        assert!(panic.is_err(), "fixture panic must propagate");
+    }
+    assert!(output.is_empty(), "failed preparation published evidence");
 }
 
 #[test]
@@ -194,12 +212,9 @@ fn readiness_matches_only_the_prepared_build() {
         "CARGO_NET_OFFLINE",
         "NESTED_BUILDS_PREPARED",
     ] {
-        let stale = |key: &str| {
-            if key == changed {
-                Some(OsString::from("changed"))
-            } else {
-                lookup(key)
-            }
+        let stale = |key: &str| match key {
+            k if k == changed => Some(OsString::from("changed")),
+            _ => lookup(key),
         };
         assert!(
             !prepared(&fingerprint(build, stale), stale),
@@ -279,12 +294,9 @@ fn check_input_transitions(changed: &str, mask: usize, lookup: impl Fn(&str) -> 
         if replacement == lookup(changed) {
             continue;
         }
-        let stale = |key: &str| {
-            if key == changed {
-                replacement.clone()
-            } else {
-                lookup(key)
-            }
+        let stale = |key: &str| match key {
+            k if k == changed => replacement.clone(),
+            _ => lookup(key),
         };
         assert!(
             !prepared(&fingerprint(env!("MXD_UI_BUILD"), stale), stale),

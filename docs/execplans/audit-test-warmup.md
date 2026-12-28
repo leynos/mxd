@@ -421,6 +421,11 @@ existing tools and test fixtures.
 
 ## Decision log
 
+- Exercise receipt publication through the full warm-up guard for Make and
+  nextest. Reject invalid prerequisites before checking fixtures and prove that
+  an unwinding fixture cannot publish a receipt. The existing Make integration
+  passes real Rust output through the shell parser.
+
 - Run the prebuilt Cargo script itself in a child with controlled inputs.
   The UI test needs the original build tree on the build host. A constant
   three-field identity must fail. Generate Unicode build strings and input
