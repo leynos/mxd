@@ -83,8 +83,49 @@ def test_direct_setup(tmp_path: pathlib.Path, failure: str) -> None:
     if failure:
         assert not handoff.read_text(), "failed setup published evidence"
     else:
-        assert "CARGO_NET_OFFLINE=true" in handoff.read_text(), result
-        assert "probe" in handoff.read_text(), result
+        fields = dict(line.split("=", 1) for line in handoff.read_text().splitlines())
+        assert fields == {
+            "CARGO_NET_OFFLINE": "true",
+            "MXD_UI_RUN": "probe",
+            "MXD_UI_SESSION": "probe",
+            "NESTED_BUILDS_PREPARED": "0123456789abcdef",
+        }, result
     fetch, warm = events.read_text().splitlines()
     assert fetch == "true fetch --locked" and warm.startswith("true test "), warm
     assert "--release" in warm.split(), warm
+
+
+@pytest.mark.parametrize(
+    ("receipt", "reason"),
+    [
+        ("0123456789abcdef", b"does not match"),
+        ("0123456789abcde", b"Missing UI warm-up evidence"),
+        ("0123456789ABCDEF", b"Missing UI warm-up evidence"),
+    ],
+)
+def test_invalid_make_receipt(
+    tmp_path: pathlib.Path, receipt: str, reason: bytes
+) -> None:
+    """Reject stale or malformed receipts without publishing readiness."""
+    log = tmp_path / "warm.log"
+    log.write_text(f"MXD_UI_READY={receipt}\n", encoding="utf-8")
+    handoff = tmp_path / "nextest.env"
+    handoff.touch()
+    setup = _nextest_config()["scripts"]["setup"]["warm-rstest-bdd-ui"]
+    result = subprocess.run(
+        setup["command"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        timeout=120,
+        env={
+            **os.environ,
+            "MXD_UI_RUN": str(log),
+            "NESTED_BUILDS_PREPARED": "fedcba9876543210",
+            "NEXTEST_ENV": str(handoff),
+            "NEXTEST_RUN_ID": "probe",
+        },
+    )
+    assert result.returncode != 0, "accepted a stale receipt"
+    assert not handoff.read_bytes(), "stale setup published evidence"
+    assert reason in result.stderr, result
+    assert b"make test-rstest-bdd-ui" in result.stderr, result

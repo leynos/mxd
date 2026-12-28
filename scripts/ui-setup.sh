@@ -22,7 +22,10 @@ if [ -n "${MXD_UI_RUN-}" ] && [ -f "$MXD_UI_RUN" ]; then
     # A Make invocation owns this log until the timed command returns.
     run=$MXD_UI_RUN
     ready=$(receipt "$run")
-    [ "$ready" = "${NESTED_BUILDS_PREPARED-}" ] || exit 1
+    if [ "$ready" != "${NESTED_BUILDS_PREPARED-}" ]; then
+        echo 'UI warm-up receipt does not match this run. Run make test-rstest-bdd-ui.' >&2
+        exit 1
+    fi
 else
     log=$(mktemp)
     trap 'rm -f "$log"' EXIT

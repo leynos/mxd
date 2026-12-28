@@ -51,11 +51,17 @@ fn prepared(expected: &str, lookup: impl Fn(&str) -> Option<OsString>) -> bool {
 
 #[test]
 fn scenario_selection_and_harness_compile_contracts_are_stable() -> io::Result<()> {
-    check_and_publish_warmup_receipt(|key| env::var_os(key))
+    check_and_publish_warmup_receipt(
+        |key| env::var_os(key),
+        check_compile_contracts,
+        io::stdout(),
+    )
 }
 
 fn check_and_publish_warmup_receipt(
     lookup: impl Fn(&str) -> Option<OsString> + Copy,
+    check: impl FnOnce(),
+    output: impl Write,
 ) -> io::Result<()> {
     let expected = fingerprint(env!("MXD_UI_BUILD"), lookup);
     let warming = lookup("MXD_UI_WARMUP").as_deref() == Some("1".as_ref())
@@ -67,11 +73,41 @@ fn check_and_publish_warmup_receipt(
             "UI dependencies are unprepared or stale. Run make test-rstest-bdd-ui",
         ));
     }
-    check_compile_contracts();
+    check();
     if warming {
-        publish_readiness(io::stdout().lock(), &expected)?;
+        publish_readiness(output, &expected)?;
     }
     Ok(())
+}
+
+#[rstest::rstest]
+#[case::missing(None, false)]
+#[case::stale(Some("stale"), false)]
+#[case::matching(Some("matching"), true)]
+fn timed_run_requires_current_receipt(#[case] receipt: Option<&str>, #[case] valid: bool) {
+    let inputs = |key: &str| match key {
+        "MXD_UI_RUN" => Some(OsString::from("run")),
+        "CARGO_NET_OFFLINE" => Some(OsString::from("true")),
+        _ => None,
+    };
+    let expected = fingerprint(env!("MXD_UI_BUILD"), inputs);
+    let lookup = |key: &str| match key {
+        "NESTED_BUILDS_PREPARED" => receipt.map(|value| match value {
+            "matching" => OsString::from(&expected),
+            other => OsString::from(other),
+        }),
+        _ => inputs(key),
+    };
+    let mut checked = false;
+    let mut output = Vec::new();
+    let result = check_and_publish_warmup_receipt(lookup, || checked = true, &mut output);
+    assert_eq!(
+        result.is_ok(),
+        valid,
+        "unexpected result for {receipt:?}: {result:?}"
+    );
+    assert_eq!(checked, valid, "fixture admission for {receipt:?}");
+    assert!(output.is_empty(), "timed runs must never publish a receipt");
 }
 
 fn check_compile_contracts() {

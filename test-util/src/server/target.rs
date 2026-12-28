@@ -149,7 +149,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, unix, not(feature = "postgres")))]
+#[cfg(all(test, unix))]
 mod startup {
     //! Exercise the public launch path with child-only environment changes.
 
@@ -185,8 +185,13 @@ mod startup {
             "unexpected setup for {}",
             path.display()
         );
+        let command = if cfg!(feature = "postgres") {
+            "make validator-postgres-server"
+        } else {
+            "make validator-sqlite-server"
+        };
         anyhow::ensure!(
-            error.to_string().contains("make validator-sqlite-server"),
+            error.to_string().contains(command),
             "{}: {error:#}",
             path.display()
         );
@@ -213,7 +218,12 @@ mod startup {
         let sentinel = dir.path().join("sentinel");
         fixture_fs::write_executable(&sentinel, b"#!/bin/sh\necho invoked > invoked\nexit 1\n")?;
         fixture_fs::write_file(&dir.path().join("unlaunchable"), b"")?;
-        for case in ["absent", "missing", ".", "unlaunchable"] {
+        // The spawn failure case needs a working database after selection.
+        #[cfg(feature = "postgres")]
+        let cases = ["absent", "missing", "."];
+        #[cfg(not(feature = "postgres"))]
+        let cases = ["absent", "missing", ".", "unlaunchable"];
+        for case in cases {
             let mut child = Command::new(std::env::current_exe()?);
             child
                 .current_dir(dir.path())

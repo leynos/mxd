@@ -328,7 +328,7 @@ test: fetch test-postgres test-sqlite test-wireframe-only test-rstest-bdd-ui tes
 # See "Embedded PostgreSQL in tests" in the developers' guide.
 test-postgres: fetch check-pgtestkit-tools ## Run tests with the postgres backend
 	CARGO_NET_OFFLINE=true NEXTEST_PROFILE=postgres PG_PASSWORD="$(PG_PASSWORD)" $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) --offline --locked -p mxd $(TEST_POSTGRES_FEATURES)
-	CARGO_NET_OFFLINE=true $(GATE_RUSTFLAGS) $(CARGO) test --offline --locked -p test-util --lib --no-default-features --features postgres postgres::
+	CARGO_NET_OFFLINE=true $(GATE_RUSTFLAGS) $(CARGO) test --offline --locked -p test-util --lib --no-default-features --features postgres -- postgres:: server::target::startup::prebuilt_only
 
 check-pgtestkit-tools: ## Verify the pgtestkit version and both release checksums
 	@./scripts/verify-pgtestkit-tools.sh "$(PGTESTKIT_VERSION)" "$(PGTESTKIT_RELEASE_CHECKSUMS)"

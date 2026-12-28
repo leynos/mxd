@@ -306,10 +306,14 @@ command separately from the repository root and capture its output.
 
 ```bash
 mkdir -p target
-ui_target=$(mktemp -d "$PWD/target/ui-audit.XXXXXXXX")
+ui_root=$(mktemp -d "$PWD/target/ui-audit.XXXXXXXX") || exit 1
+ui_target="$ui_root/target"
+mkdir -p "$ui_target" "$ui_root/tests"
+ln -s "$PWD/tests/rstest-bdd-ui" "$ui_root/tests/rstest-bdd-ui"
 make fetch
 CARGO_TARGET_DIR="$ui_target" CARGO_NET_OFFLINE=true cargo test --offline --locked -p rstest-bdd-ui-tests --test ui
-CARGO_TARGET_DIR="$ui_target" CARGO_LOG=cargo::core::compiler::fingerprint=info make test-rstest-bdd-ui
+CARGO_TARGET_DIR="$ui_target" make test-rstest-bdd-ui
+NEXTEST_PROFILE=rstest-bdd-ui \
 CARGO_TARGET_DIR="$ui_target" CARGO_NET_OFFLINE=true cargo nextest run --offline --locked -p rstest-bdd-ui-tests
 ```
 
@@ -416,6 +420,18 @@ existing tools and test fixtures.
   and delivery in the pull request.
 
 ## Decision log
+
+- Review follow-up. Preserve fixture paths with a sibling link and verify all
+  four handoff fields. Inject the fixture action and writer to observe guard
+  rejection without compiling anything. Exercise PostgreSQL rejection before
+  database setup alongside the existing PostgreSQL utility tests.
+
+- On `33db55f`, the shared-target sequence passed six tests per run.
+  Neither timed run rebuilt dependencies. Separate empty-target nextest setup
+  reached the global timeout under compiler contention before any test ran.
+  Preserve that limit. A review control exposed empty stderr for a mismatched
+  receipt. Report the mismatch and repair command before exiting without
+  publishing readiness.
 
 - Separate compile checks from receipt publication so a failed fixture cannot
   publish readiness. Check the line boundary with a writer and exercise
