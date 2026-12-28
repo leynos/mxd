@@ -1,4 +1,4 @@
-//! Spawns the server process on an ephemeral port and waits for readiness.
+//! Launch the `ServerTarget` from `mod.rs` on a free port and await readiness.
 
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener},

@@ -319,13 +319,9 @@ fetch: ## Download the locked dependencies once, so nested cargo runs offline
 # descendants inherit offline mode, including Cargo launched by test tools.
 test: fetch test-postgres test-sqlite test-wireframe-only test-rstest-bdd-ui test-verification test-fuzz-harness test-concurrency test-members test-doc ## Run database, wireframe-only, rstest-bdd UI, verification, fuzz-harness, concurrency-kernel, workspace-member, and doc suites
 
-# Note: RSTEST_TIMEOUT is intentionally omitted for postgres tests because
-# ClusterGuard is !Send and rstest's timeout feature requires Send. See
-# docs/pgtestkit-users-guide.md for the guard contract.
-# NEXTEST_PROFILE=postgres selects the profile with headroom for a cold cluster
-# start. It does not serialize the run: pgtestkit gives each cluster its own
-# data directory, so the tests run at the default parallelism.
-# See "Embedded PostgreSQL in tests" in the developers' guide.
+# ClusterGuard is !Send, so postgres omits RSTEST_TIMEOUT, which needs Send
+# (docs/pgtestkit-users-guide.md). The postgres profile allows cold starts.
+# Per-test data directories preserve parallelism. See the developers' guide.
 test-postgres: fetch check-pgtestkit-tools ## Run tests with the postgres backend
 	CARGO_NET_OFFLINE=true NEXTEST_PROFILE=postgres PG_PASSWORD="$(PG_PASSWORD)" $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) --offline --locked -p mxd $(TEST_POSTGRES_FEATURES)
 	CARGO_NET_OFFLINE=true $(GATE_RUSTFLAGS) $(CARGO) test --offline --locked -p test-util --lib --no-default-features --features postgres -- postgres:: server::target::startup::prebuilt_only
@@ -345,17 +341,10 @@ test-sqlite: fetch ## Run tests with the sqlite backend
 test-wireframe-only: fetch ## Run tests with legacy networking disabled
 	CARGO_NET_OFFLINE=true RSTEST_TIMEOUT=$(RSTEST_TIMEOUT) $(GATE_RUSTFLAGS) $(CARGO) $(TEST_CMD) --offline --locked -p mxd $(WIREFRAME_ONLY_FEATURES)
 
-# Pay for the nested build the trybuild test starts, with no wall-clock cap, so
-# the timed test finds the fixture dependency tree built (see
-# `.config/nextest.toml`). `make test-rstest-bdd-ui` adds the gate's flags to
-# any inherited `RUSTFLAGS`; the nextest setup script that delegates here for a
-# direct or coverage run passes `GATE_RUSTFLAGS=`, so the warm-up builds
-# under exactly the flags the caller's nextest run will use (the environment is
-# left untouched, so an unset `RUSTFLAGS` stays unset and `.cargo/config.toml`
-# applies). A failing warm-up fails with its own error.
-
-# Allocate evidence only once fetch succeeds. Standalone preparation writes
-# to stdout so nextest can capture it in its own temporary file.
+# Warm trybuild before the timed suite. Make adds the gate flags. Direct and
+# coverage runs via .config/nextest.toml pass GATE_RUSTFLAGS= so an unset
+# RUSTFLAGS still permits .cargo/config.toml defaults. Propagate warm-up errors.
+# Allocate the Make log after fetch. Standalone nextest setup captures stdout.
 UI_RUN ?= standalone
 UI_RELEASE = $(if $(filter 1,$(MXD_UI_RELEASE)),--release)
 override UI_LOG = $(eval override UI_LOG := $(shell mktemp /tmp/mxd-ui.XXXXXXXX))$(or $(UI_LOG),$(error cannot create UI log))

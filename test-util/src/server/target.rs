@@ -1,4 +1,6 @@
-//! Resolve one prebuilt server before allocating database resources.
+//! In `mod.rs`, `start_with_binary_and_setup` reads `SERVER_BINARY_ENV`
+//! only without an explicit path. `ServerTarget` resolves the binary
+//! before database setup so `launch.rs` can reuse it across launch attempts.
 
 use std::{
     ffi::OsString,

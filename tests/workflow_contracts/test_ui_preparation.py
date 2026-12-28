@@ -1,4 +1,13 @@
-"""Verify offline Make consumers and the UI handoff to nextest."""
+"""Check offline Makefile recipes and the setup in .config/nextest.toml.
+
+After successful preparation, scripts/ui-setup.sh passes
+NESTED_BUILDS_PREPARED, MXD_UI_RUN and MXD_UI_SESSION
+to tests/rstest-bdd-ui/tests/ui.rs. The tests use test_rstest_bdd_ui_gate's
+CARGO_STUB, TARGET and _nextest_config to observe this without building crates.
+ci_workflow_reader supplies REPO_ROOT and repository_documents for CI checks.
+Compare pgtestkit_make_support.dry_run verifier arguments with the lock via
+test_pgtestkit_release_checksums._locked_pgtestkit_version.
+"""
 
 import os
 import pathlib

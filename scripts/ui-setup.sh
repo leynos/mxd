@@ -1,5 +1,9 @@
 #!/bin/sh
-# Publish only the fingerprint produced after all trybuild fixtures pass.
+# .config/nextest.toml runs this setup step to prepare the nested UI build.
+# In receipt mode, print a validated fingerprint from a warm-up log.
+# Check the Make log named by MXD_UI_RUN against NESTED_BUILDS_PREPARED
+# or run make prepare-rstest-bdd-ui when no such log exists. Append the offline
+# flag, run identifier, receipt and nextest session to NEXTEST_ENV on success.
 set -eu
 
 receipt() {

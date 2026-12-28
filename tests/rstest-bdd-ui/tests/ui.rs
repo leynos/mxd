@@ -1,12 +1,6 @@
-//! Compile-time regressions for the scenario macro's migration surface.
-//!
-//! `trybuild` compiles pass fixtures with `cargo build --bin`, which type-checks
-//! only the binary target and never the bodies of `#[test]` functions. A
-//! scenario defined inside a fixture therefore pins nothing about the
-//! macro-generated wrapper. The fixtures below are still valuable as
-//! binary-level checks, but the wrapper contracts are pinned by the
-//! `fixture_scenarios` module in this test crate, which `cargo test` compiles in
-//! test mode.
+//! Prepare and check the scenario macro's migration fixtures. `trybuild` runs
+//! `cargo build --bin`, which omits `#[test]` bodies. The `fixture_scenarios`
+//! module checks the generated wrappers in test mode as well.
 
 use std::{
     env,
