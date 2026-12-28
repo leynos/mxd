@@ -6,11 +6,10 @@
 use std::{
     ffi::OsString,
     net::SocketAddr,
-    path::{Path, PathBuf},
+    path::Path,
     process::{Child, Command, Stdio},
 };
 
-mod binary;
 mod env;
 mod launch;
 mod readiness;
@@ -26,17 +25,11 @@ use nix::{
 use readiness::wait_for_server;
 use target::ServerTarget;
 use tempfile::TempDir;
-use tracing::debug;
 
 use crate::AnyError;
 #[cfg(feature = "postgres")]
 use crate::postgres::PostgresTestDb;
 
-/// Name of the server binary to use for integration tests.
-///
-/// The wireframe server (`mxd-wireframe-server`) is the default, as it provides
-/// the production-ready transport layer implementation.
-const SERVER_BINARY_NAME: &str = "mxd-wireframe-server";
 const DEFAULT_BIND_HOST: &str = "127.0.0.1";
 const TEST_BIND_HOST_ENV: &str = "MXD_TEST_BIND_HOST";
 
@@ -74,66 +67,14 @@ where
     Ok(url)
 }
 
-/// Constructs the base `cargo run` command for launching the server with the
-/// requested manifest, bind address, and database URL, enabling the active backend.
+/// Execute only the file selected before database setup.
 fn build_server_command(target: &ServerTarget, addr: SocketAddr, db_url: &DbUrl) -> Command {
-    if let Some(bin) = target.binary() {
-        return server_binary_command(bin, addr, db_url);
-    }
-    debug!("falling back to cargo run");
-    cargo_run_command(target.manifest_path(), addr, db_url)
-}
-
-/// Builds a command that executes an already-built wireframe server binary bound
-/// to the requested address and database URL, bypassing `cargo run` entirely.
-fn server_binary_command(bin: PathBuf, addr: SocketAddr, db_url: &DbUrl) -> Command {
-    let mut cmd = Command::new(bin);
+    let mut cmd = Command::new(target.binary());
     cmd.arg("--bind");
     cmd.arg(addr.to_string());
     cmd.arg("--database");
     cmd.arg(db_url.as_str());
     cmd.stdout(Stdio::piped()).stderr(Stdio::inherit());
-    cmd
-}
-
-/// Produces a `cargo run` invocation tailored to the active backend, falling
-/// back to this path when no prebuilt binary is available.
-fn cargo_run_command(manifest_path: &ManifestPath, addr: SocketAddr, db_url: &DbUrl) -> Command {
-    let cargo: OsString = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
-    let mut cmd = Command::new(cargo);
-    cmd.arg("run");
-    // Always use --no-default-features and explicitly specify required features
-    // to ensure the binary is built with the same feature set as the tests.
-    cmd.arg("--no-default-features");
-    #[cfg(feature = "postgres")]
-    {
-        cmd.args(["--features", "postgres"]);
-    }
-    #[cfg(feature = "sqlite")]
-    {
-        // Keep sqlite builds aligned with default features: the root `toml`
-        // feature forwards TOML parsing to OrthoConfig and `cli-defs`, so pass
-        // it explicitly to ensure the server has the same configuration path.
-        cmd.args(["--features", "sqlite,toml"]);
-    }
-    // Ensure the server binary matches the feature set used by tests so Cargo
-    // does not trigger a costly rebuild when the harness falls back to
-    // `cargo run` (for example when the prebuilt binary is unavailable).
-    cmd.args(["--features", "test-support"]);
-    cmd.args([
-        "--bin",
-        SERVER_BINARY_NAME,
-        "--manifest-path",
-        manifest_path.as_str(),
-        "--quiet",
-        "--",
-        "--bind",
-        &addr.to_string(),
-        "--database",
-        db_url.as_str(),
-    ])
-    .stdout(Stdio::piped())
-    .stderr(Stdio::inherit());
     cmd
 }
 
@@ -194,22 +135,21 @@ impl TestServer {
     ///
     /// The binary is an argument, so no test changes the process environment to
     /// say which server to run, and concurrent tests do not queue behind a
-    /// lock. With `None`, or a `binary` that is not a regular file, the harness
-    /// falls back to the process environment and then to `cargo run`, as
-    /// `start_with_setup` does.
+    /// lock. Only an omitted path consults Cargo's binary environment.
+    /// The manifest argument is retained for compatibility and is ignored.
     ///
     /// # Errors
     ///
     /// Returns an error if setup, database initialization, or launch fails.
     pub fn start_with_binary_and_setup<F>(
-        manifest_path: impl Into<ManifestPath>,
+        _manifest_path: impl Into<ManifestPath>,
         binary: Option<&Path>,
         setup: F,
     ) -> Result<Self, AnyError>
     where
         F: FnOnce(&DbUrl) -> Result<(), AnyError>,
     {
-        let target = ServerTarget::new(manifest_path.into(), binary);
+        let target = ServerTarget::new(binary, || std::env::var_os(env::SERVER_BINARY_ENV))?;
         Self::start_target(&target, setup)
     }
 

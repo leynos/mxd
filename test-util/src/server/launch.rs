@@ -1,10 +1,11 @@
-//! Spawns the server process on an ephemeral port and waits for readiness.
+//! Launch the `ServerTarget` from `mod.rs` on a free port and await readiness.
 
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener},
     process::Child,
 };
 
+use anyhow::Context;
 use tracing::{debug, info, warn};
 
 use super::{DbUrl, ServerTarget, build_server_command, wait_for_server};
@@ -64,7 +65,9 @@ fn spawn_server(
         attempt,
         "launching server"
     );
-    let child = build_server_command(target, addr, db_url).spawn()?;
+    let child = build_server_command(target, addr, db_url)
+        .spawn()
+        .with_context(|| super::target::guidance(Some(target.binary())))?;
     debug!("spawned server process, waiting for readiness");
     Ok(child)
 }

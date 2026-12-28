@@ -46,7 +46,7 @@ impl Default for WireframeBddWorld {
 
 impl WireframeBddWorld {
     /// Create a fresh wireframe BDD world that resolves its server binary from
-    /// the process environment, then falls back to `cargo run`.
+    /// the process environment and fails setup if it is unavailable.
     #[must_use]
     pub const fn new() -> Self {
         Self {

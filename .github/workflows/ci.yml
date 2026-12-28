@@ -201,11 +201,15 @@ jobs:
         run: cargo fetch --locked
       - name: Test
         if: matrix.name == 'wireframe-only'
+        env:
+          CARGO_NET_OFFLINE: 'true'
         run: |
-          RSTEST_TIMEOUT=20 cargo nextest run ${{ matrix.cargo_flags }} \
+          RSTEST_TIMEOUT=20 cargo nextest run ${{ matrix.cargo_flags }} --offline --locked \
             --filter-expr 'not package(=validator)'
       - name: Test rstest-bdd UI contracts
         if: matrix.name == 'wireframe-only'
+        env:
+          CARGO_NET_OFFLINE: 'true'
         run: make test-rstest-bdd-ui
 
   # One stable context for the ruleset to require. The matrix legs' check
@@ -292,8 +296,12 @@ jobs:
       - name: Fetch dependencies
         run: cargo fetch --locked
       - name: Build wireframe server for validator
+        env:
+          CARGO_NET_OFFLINE: 'true'
         run: make validator-sqlite-server
       - name: Run validator harness
+        env:
+          CARGO_NET_OFFLINE: 'true'
         run: make test-validator-sqlite
       # One line per lane in the job summary, so a lane's placement and cache
       # state are readable without opening the log. Queue wait and duration are
@@ -377,6 +385,8 @@ jobs:
       - name: Fetch dependencies
         run: cargo fetch --locked
       - name: Build wireframe server for coverage
+        env:
+          CARGO_NET_OFFLINE: 'true'
         run: make validator-sqlite-server validator-postgres-server
       - uses: taiki-e/install-action@v2.90.8
         with:
@@ -390,6 +400,7 @@ jobs:
       - name: Generate coverage for SQLite
         uses: leynos/shared-actions/.github/actions/generate-coverage@f84a7def5646a6fc7ba77c1f486906f66a0fed96
         env:
+          CARGO_NET_OFFLINE: 'true'
           MXD_VALIDATOR_SERVER_BINARY: ${{ github.workspace }}/target/debug/mxd-wireframe-server
         with:
           features: sqlite test-support
@@ -424,6 +435,7 @@ jobs:
       - name: Generate coverage for Postgres
         uses: leynos/shared-actions/.github/actions/generate-coverage@f84a7def5646a6fc7ba77c1f486906f66a0fed96
         env:
+          CARGO_NET_OFFLINE: 'true'
           MXD_VALIDATOR_SERVER_BINARY: ${{ github.workspace }}/target/postgres/debug/mxd-wireframe-server
           NEXTEST_PROFILE: postgres
         with:

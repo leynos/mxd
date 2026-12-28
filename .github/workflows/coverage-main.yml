@@ -82,6 +82,8 @@ jobs:
       - name: Fetch dependencies
         run: cargo fetch --locked
       - name: Build wireframe server for coverage
+        env:
+          CARGO_NET_OFFLINE: 'true'
         run: make validator-sqlite-server validator-postgres-server
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c  # v2.90.8
         with:
@@ -93,6 +95,7 @@ jobs:
       - name: Generate coverage for SQLite
         uses: leynos/shared-actions/.github/actions/generate-coverage@f84a7def5646a6fc7ba77c1f486906f66a0fed96
         env:
+          CARGO_NET_OFFLINE: 'true'
           MXD_VALIDATOR_SERVER_BINARY: ${{ github.workspace }}/target/debug/mxd-wireframe-server
         with:
           features: sqlite test-support
@@ -130,6 +133,7 @@ jobs:
       - name: Generate coverage for Postgres
         uses: leynos/shared-actions/.github/actions/generate-coverage@f84a7def5646a6fc7ba77c1f486906f66a0fed96
         env:
+          CARGO_NET_OFFLINE: 'true'
           MXD_VALIDATOR_SERVER_BINARY: ${{ github.workspace }}/target/postgres/debug/mxd-wireframe-server
           NEXTEST_PROFILE: postgres
         with:
@@ -196,12 +200,16 @@ jobs:
       - name: Fetch dependencies
         run: cargo fetch --locked
       - name: Build wireframe server for coverage
+        env:
+          CARGO_NET_OFFLINE: 'true'
         run: make validator-sqlite-server validator-postgres-server
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c  # v2.90.8
         with:
           tool: cargo-llvm-cov
       - name: Compile the SQLite instrumented tests
         uses: leynos/shared-actions/.github/actions/generate-coverage@f84a7def5646a6fc7ba77c1f486906f66a0fed96
+        env:
+          CARGO_NET_OFFLINE: 'true'
         with:
           features: sqlite test-support
           output-path: lcov-sqlite.info
@@ -209,6 +217,8 @@ jobs:
           build-only: 'true'
       - name: Compile the Postgres instrumented tests
         uses: leynos/shared-actions/.github/actions/generate-coverage@f84a7def5646a6fc7ba77c1f486906f66a0fed96
+        env:
+          CARGO_NET_OFFLINE: 'true'
         with:
           with-default-features: false
           features: postgres test-support legacy-networking

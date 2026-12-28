@@ -232,7 +232,6 @@ pub(crate) fn read_bytes(path: &Path) -> io::Result<Vec<u8>> {
 ///
 /// Returns an error if the file cannot be inspected or the chain of links is
 /// too long.
-#[cfg(any(test, feature = "postgres"))]
 pub(crate) fn metadata(path: &Path) -> io::Result<cap_std::fs::Metadata> {
     let (dir, name) = resolve_final(path)?;
     dir.metadata(&name)

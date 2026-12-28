@@ -51,6 +51,7 @@ PACKAGE = "rstest-bdd-ui-tests"
 # caller puts it.
 CARGO_STUB = """#!/bin/sh
 if [ "$1" = "nextest" ] && [ "$2" = "--version" ]; then
+    [ "${RUNNER-nextest}" = nextest ] || exit 1
     echo "cargo-nextest stub"
     exit 0
 fi
@@ -60,6 +61,19 @@ fi
         printf 'argument=%s\\n' "$argument"
     done
 } > "$RECORDED"
+if [ "${MXD_UI_WARMUP-}" = 1 ]; then
+    echo MXD_UI_READY=0123456789abcdef
+    if [ "${NEXTEST_RUN_ID-}" = probe ]; then
+        [ "$RUSTFLAGS" = "--cfg probe" ] || exit 8
+        [ "$CARGO_BUILD_TARGET" = "aarch64-unknown-linux-gnu" ] || exit 9
+    fi
+fi
+if [ -n "${EVENTS-}" ]; then
+    sh -c 'echo "$CARGO_NET_OFFLINE $*"' child "$@" >> "$EVENTS"
+    case "$1 ${FAIL-}" in
+        "fetch fetch"|"test warm") exit 7;;
+    esac
+fi
 exit 0
 """
 
