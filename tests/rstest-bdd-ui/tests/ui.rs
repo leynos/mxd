@@ -116,18 +116,19 @@ fn check_and_publish_warmup_receipt(
 }
 
 #[rstest::rstest]
-#[case::missing(None, false)]
-#[case::stale(Some("stale"), false)]
-#[case::matching(Some("matching"), true)]
-fn timed_run_requires_current_receipt(#[case] receipt: Option<&str>, #[case] valid: bool) {
+#[case::missing(None, "run", false)]
+#[case::stale(Some("stale"), "run", false)]
+#[case::matching(Some("matching"), "run", true)]
+#[case::empty_run(Some("matching"), "", false)]
+fn timed_receipt(#[case] receipt: Option<&str>, #[case] run: &str, #[case] valid: bool) {
     let inputs = |key: &str| match key {
-        "MXD_UI_RUN" => Some("run".into()),
+        "MXD_UI_RUN" => Some(run.into()),
         "CARGO_NET_OFFLINE" => Some("true".into()),
         _ => None,
     };
     let expected = fingerprint(env!("MXD_UI_BUILD"), inputs);
     let lookup = |key: &str| match key {
-        "NESTED_BUILDS_PREPARED" if valid => Some(expected.clone().into()),
+        "NESTED_BUILDS_PREPARED" if receipt == Some("matching") => Some(expected.clone().into()),
         "NESTED_BUILDS_PREPARED" => receipt.map(OsString::from),
         _ => inputs(key),
     };

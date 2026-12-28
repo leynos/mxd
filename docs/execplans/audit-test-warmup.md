@@ -421,6 +421,11 @@ existing tools and test fixtures.
 
 ## Decision log
 
+- Exercise each Make entry point with inert Cargo. Check validator arguments
+  and compare the verifier version with both the real lock and a two-package
+  fixture. Keep the subprocess checks for inherited offline mode. Exercise a
+  matching receipt with an empty run identifier on the timed path.
+
 - Exercise receipt publication through the full warm-up guard for Make and
   nextest. Reject invalid prerequisites before checking fixtures and prove that
   an unwinding fixture cannot publish a receipt. The existing Make integration

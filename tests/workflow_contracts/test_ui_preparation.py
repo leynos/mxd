@@ -1,4 +1,4 @@
-"""Exercise the UI build handoff at the Make and nextest process boundaries."""
+"""Verify offline Make consumers and the UI handoff to nextest."""
 
 import os
 import pathlib
@@ -10,43 +10,114 @@ import pytest
 from hypothesis import given, strategies as st
 
 from ci_workflow_reader import REPO_ROOT, repository_documents
+from pgtestkit_make_support import dry_run
+from test_pgtestkit_release_checksums import _locked_pgtestkit_version
 from test_rstest_bdd_ui_gate import CARGO_STUB, TARGET, _nextest_config
+
+
+@pytest.mark.parametrize(
+    "target",
+    (
+        "test test-rstest-bdd-ui test-postgres test-sqlite test-wireframe-only test-verification test-members "
+        "test-fuzz-harness test-concurrency check-loom test-loom test-doc "
+        "validator-sqlite-server validator-postgres-server "
+        "test-validator-sqlite test-validator-postgres"
+    ).split(),
+)
+def test_make_offline(target: str, tmp_path: pathlib.Path) -> None:
+    """Check each independent entry point, including secondary Cargo calls."""
+    override = tmp_path / "log.mk"
+    override.write_text("override UI_LOG := unused\n")
+    recipe = dry_run(target, "-f", "Makefile", "-f", str(override))
+    fetch, *runs = [line for line in recipe.splitlines() if "true" in line.split()]
+    assert fetch == "true fetch --locked" and runs, recipe
+    for run in runs:
+        flags = {"CARGO_NET_OFFLINE=true", "--offline", "--locked"}
+        assert flags <= set(run.split()), run
+    if "validator" in target:
+        build = runs[0]
+        error = f"{target} needs the backend server build, got {build}"
+        assert "true build" in build and "--bin mxd-wireframe-server" in build, error
+        if "postgres" in target:
+            features = '--no-default-features --features "postgres legacy-networking"'
+            assert features in build, error
+            assert "--target-dir target/postgres" in build, error
+        else:
+            assert "--features sqlite" in build, error
+
+
+def test_locked_version(tmp_path: pathlib.Path) -> None:
+    """Check the verifier argument against the lock and a distinctive fixture."""
+    target = "check-pgtestkit-tools"
+    locked = _locked_pgtestkit_version()
+    real = dry_run(target)
+    assert f'verify-pgtestkit-tools.sh "{locked}"' in real, f"need {locked} in {real}"
+    (tmp_path / "Cargo.lock").write_text(
+        '[[package]]\nname = "other"\nversion = "1.2.3"\n[[package]]\nname = "pgtestkit"\nversion = "4.5.6"\n'
+    )
+    recipe = dry_run(target, "-C", str(tmp_path), "-f", str(REPO_ROOT / "Makefile"))
+    assert 'verify-pgtestkit-tools.sh "4.5.6"' in recipe, f"need 4.5.6 in {recipe}"
+
+
+def _invoke(root: pathlib.Path, failure: str | bytes, **env: str) -> list[str]:
+    """Exercise Make or nextest and check the complete setup handoff."""
+    cargo = root / "cargo"
+    cargo.write_text(CARGO_STUB, encoding="utf-8")
+    cargo.chmod(0o755)
+    events = root / "events"
+    events.touch()
+    handoff = root / "nextest.env"
+    handoff.touch()
+    command = _nextest_config()["scripts"]["setup"]["warm-rstest-bdd-ui"]["command"]
+    if "RUNNER" in env:
+        command = ["make", "-j2", "MAKECMDGOALS=", TARGET]
+    else:
+        env.update(NEXTEST_ENV=str(handoff), NEXTEST_RUN_ID="probe")
+    env.update(
+        CARGO=str(cargo),
+        CARGO_NET_OFFLINE="false",
+        EVENTS=str(events),
+        RECORDED=str(root / "recorded"),
+        FAIL=failure if isinstance(failure, str) else "",
+    )
+    result = subprocess.run(
+        command, cwd=REPO_ROOT, capture_output=True, timeout=120, env=os.environ | env
+    )
+    assert (result.returncode != 0) == bool(failure), result.stderr
+    if isinstance(failure, bytes) and failure:
+        assert failure in result.stderr, result
+        assert b"make test-rstest-bdd-ui" in result.stderr, result
+    _check_handoff(handoff, {} if failure or "RUNNER" in env else env)
+    return events.read_text().splitlines()
+
+
+def _check_handoff(handoff: pathlib.Path, env: dict[str, str]) -> None:
+    """Only successful nextest setup writes to the environment file."""
+    if not env:
+        assert not handoff.read_bytes(), "unexpected setup evidence"
+    else:
+        expected = "fedcba9876543210" if "MXD_UI_RUN" in env else "0123456789abcdef"
+        fields = dict(line.split("=", 1) for line in handoff.read_text().splitlines())
+        assert fields == {
+            "CARGO_NET_OFFLINE": "true",
+            "MXD_UI_RUN": env.get("MXD_UI_RUN", "probe"),
+            "MXD_UI_SESSION": "probe",
+            "NESTED_BUILDS_PREPARED": expected,
+        }, fields
 
 
 @pytest.mark.parametrize("runner", ["nextest", "cargo"])
 @pytest.mark.parametrize("failure", ["fetch", "warm", ""])
 def test_offline_order(tmp_path: pathlib.Path, runner: str, failure: str) -> None:
     """Observe fetch, preparation and consumption from a grandchild of Make."""
-    cargo = tmp_path / "cargo"
-    cargo.write_text(CARGO_STUB, encoding="utf-8")
-    cargo.chmod(0o755)
-    events = tmp_path / "events"
-    result = subprocess.run(
-        ["make", "-j2", f"CARGO={cargo}", "MAKECMDGOALS=", TARGET],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        timeout=120,
-        env={
-            **os.environ,
-            "CARGO_NET_OFFLINE": "false",
-            "RUNNER": runner,
-            "MXD_UI_RELEASE": "1" if runner == "cargo" else "0",
-            "FAIL": failure,
-            "EVENTS": str(events),
-            "RECORDED": str(tmp_path / "recorded"),
-        },
-    )
-    assert (result.returncode != 0) == bool(failure), result.stderr
-    fetch, *runs = events.read_text().splitlines()
+    release = "1" if runner == "cargo" else "0"
+    fetch, *runs = _invoke(tmp_path, failure, RUNNER=runner, MXD_UI_RELEASE=release)
     assert fetch == "false fetch --locked", fetch
     assert len(runs) == {"fetch": 0, "warm": 1, "": 2}[failure], runs
     for index, run in enumerate(runs):
         offline, command, *args = run.partition(" -- ")[0].split()
-        assert command == ("nextest" if index and runner == "nextest" else "test"), (
-            runner,
-            failure,
-            run,
-        )
+        expected = "nextest" if index and runner == "nextest" else "test"
+        assert command == expected, run
         assert "--offline" in args and "--locked" in args, args
         assert offline == "true", run
         assert ("--release" in args) == (runner == "cargo"), args
@@ -55,45 +126,14 @@ def test_offline_order(tmp_path: pathlib.Path, runner: str, failure: str) -> Non
 @pytest.mark.parametrize("failure", ["warm", ""])
 def test_direct_setup(tmp_path: pathlib.Path, failure: str) -> None:
     """Direct nextest must publish offline readiness only after a real warm-up."""
-    cargo = tmp_path / "cargo"
-    cargo.write_text(CARGO_STUB, encoding="utf-8")
-    cargo.chmod(0o755)
-    handoff = tmp_path / "nextest.env"
-    handoff.touch()
-    events = tmp_path / "events"
-    setup = _nextest_config()["scripts"]["setup"]["warm-rstest-bdd-ui"]
-    result = subprocess.run(
-        setup["command"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        timeout=120,
-        env={
-            **os.environ,
-            "CARGO": str(cargo),
-            "NEXTEST_ENV": str(handoff),
-            "NEXTEST_RUN_ID": "probe",
-            "FAIL": failure,
-            "EVENTS": str(events),
-            "RECORDED": str(tmp_path / "recorded"),
-            "RUSTFLAGS": "--cfg probe",
-            "CARGO_BUILD_TARGET": "aarch64-unknown-linux-gnu",
-            "MXD_UI_RELEASE": "1",
-            "CARGO_NET_OFFLINE": "false",
-            "NESTED_BUILDS_PREPARED": "1",
-        },
+    fetch, warm = _invoke(
+        tmp_path,
+        failure,
+        RUSTFLAGS="--cfg probe",
+        CARGO_BUILD_TARGET="aarch64-unknown-linux-gnu",
+        MXD_UI_RELEASE="1",
+        NESTED_BUILDS_PREPARED="1",
     )
-    assert (result.returncode != 0) == bool(failure), result.stderr
-    if failure:
-        assert not handoff.read_text(), "failed setup published evidence"
-    else:
-        fields = dict(line.split("=", 1) for line in handoff.read_text().splitlines())
-        assert fields == {
-            "CARGO_NET_OFFLINE": "true",
-            "MXD_UI_RUN": "probe",
-            "MXD_UI_SESSION": "probe",
-            "NESTED_BUILDS_PREPARED": "0123456789abcdef",
-        }, result
-    fetch, warm = events.read_text().splitlines()
     assert fetch == "true fetch --locked" and warm.startswith("true test "), warm
     assert "--release" in warm.split(), warm
 
@@ -111,37 +151,9 @@ def test_make_receipt(tmp_path: pathlib.Path, receipt: str, reason: bytes) -> No
     """Publish only a well-formed receipt for this run."""
     log = tmp_path / "warm.log"
     log.write_text(f"MXD_UI_READY={receipt}\n", encoding="utf-8")
-    handoff = tmp_path / "nextest.env"
-    handoff.touch()
-    setup = _nextest_config()["scripts"]["setup"]["warm-rstest-bdd-ui"]
-    result = subprocess.run(
-        setup["command"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        timeout=120,
-        env={
-            **os.environ,
-            "MXD_UI_RUN": str(log),
-            "NESTED_BUILDS_PREPARED": "fedcba9876543210",
-            "NEXTEST_ENV": str(handoff),
-            "NEXTEST_RUN_ID": "probe",
-        },
-    )
-    if not reason:
-        assert result.returncode == 0, result.stderr
-        assert dict(
-            line.split("=", 1) for line in handoff.read_text().splitlines()
-        ) == {
-            "MXD_UI_SESSION": "probe",
-            "MXD_UI_RUN": str(log),
-            "CARGO_NET_OFFLINE": "true",
-            "NESTED_BUILDS_PREPARED": receipt,
-        }, "successful setup must publish exactly the expected handoff fields"
-        return
-    assert result.returncode != 0, "accepted a stale receipt"
-    assert not handoff.read_bytes(), "stale setup published evidence"
-    assert reason in result.stderr, result
-    assert b"make test-rstest-bdd-ui" in result.stderr, result
+    ready = "fedcba9876543210"
+    calls = _invoke(tmp_path, reason, MXD_UI_RUN=str(log), NESTED_BUILDS_PREPARED=ready)
+    assert not calls, f"receipt handoff unexpectedly invoked Cargo: {calls}"
 
 
 @given(
@@ -172,30 +184,21 @@ def test_offline_consumers() -> None:
         "Generate coverage for SQLite",
         "Generate coverage for Postgres",
     ]
+    validator = ["Build wireframe server for validator", "Run validator harness"]
+    warm = [
+        coverage[0],
+        "Compile the SQLite instrumented tests",
+        "Compile the Postgres instrumented tests",
+    ]
     for file, job, names in [
         ("ci.yml", "build-test", ["Test", "Test rstest-bdd UI contracts"]),
-        (
-            "ci.yml",
-            "validator-sqlite",
-            ["Build wireframe server for validator", "Run validator harness"],
-        ),
+        ("ci.yml", "validator-sqlite", validator),
         ("ci.yml", "coverage", coverage),
         ("coverage-main.yml", "coverage-upload", coverage),
-        (
-            "coverage-main.yml",
-            "coverage-warmup",
-            [
-                coverage[0],
-                "Compile the SQLite instrumented tests",
-                "Compile the Postgres instrumented tests",
-            ],
-        ),
+        ("coverage-main.yml", "coverage-warmup", warm),
     ]:
         steps = documents[file]["jobs"][job]["steps"]
         for name in names:
             (step,) = [step for step in steps if step.get("name") == name]
-            assert (step.get("env") or {}).get("CARGO_NET_OFFLINE") == "true", (
-                file,
-                job,
-                name,
-            )
+            env = step.get("env") or {}
+            assert env.get("CARGO_NET_OFFLINE") == "true", (file, job, name)
