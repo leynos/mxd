@@ -22,6 +22,12 @@ msrv = "1.94.0"
 # `#[expect(clippy::disallowed_methods, reason = "..")]`, which warns once the
 # site is migrated.
 disallowed-methods = [
+  { path = "std::env::var", reason = "inject a value or environment reader" },
+  { path = "std::env::var_os", reason = "inject a native string or environment reader" },
+  { path = "std::env::vars", reason = "inject a configuration provider" },
+  { path = "std::env::vars_os", reason = "inject a configuration provider" },
+  { path = "figment::Jail::set_env", reason = "use MapEnv or Command::env" },
+  { path = "figment::Jail::clear_env", reason = "use MapEnv or Command::env_clear" },
   { path = "std::env::set_var", reason = "inject an environment or use Command::env in a subprocess" },
   { path = "std::env::remove_var", reason = "inject an environment or use Command::env in a subprocess" },
   { path = "std::env::set_current_dir", reason = "pass the directory in, or use Command::current_dir in a subprocess" },

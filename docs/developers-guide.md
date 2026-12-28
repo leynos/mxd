@@ -79,6 +79,23 @@ dependency on shell availability.
 
 ## Python docstring coverage
 
+### Environment inputs
+
+Pass a single value such as a binary path directly. Use an injected reader for
+a lookup, a provider such as `MapEnv` for precedence tests, and `Command::env`
+or `Command::env_clear` for isolated processes. The validator keeps policy in
+`load_with_env` and discovery in `resolve_hx_binary_with_env`. The server
+harness takes a snapshot of the launcher settings when creating the target, so
+retrying the same target preserves its inputs.
+
+Only a process adapter that supplies these values may expect
+`clippy::disallowed_methods` on the individual item. Explain why the boundary
+needs the real process. The same rule covers a test binary that reads its child
+invocation marker. Never change the parent environment, even under a lock or
+through a Figment jail.
+
+### Workspace lint commands
+
 The build matrix calls `make lint-postgres`, `make lint-sqlite`, and
 `make lint-wireframe-only` by leg name. Each uses the corresponding test
 features throughout. Rustdoc checks the workspace without dependencies before

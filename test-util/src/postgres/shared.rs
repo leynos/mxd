@@ -216,6 +216,10 @@ mod tests {
 
     /// Confirm the fallback serves connections until the child exits, then stops.
     #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "distinguish the isolated child invocation from its parent test"
+    )]
     fn fallback_shutdown_runs_at_process_exit() -> anyhow::Result<()> {
         use std::net::{Ipv4Addr, TcpStream};
         const CHILD: &str = "MXD_FALLBACK_PORT_FILE";

@@ -52,6 +52,10 @@ pub(in crate::postgres) struct WorkerInputs {
 }
 
 impl WorkerInputs {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "capture bootstrap inputs once before worker provisioning"
+    )]
     pub(in crate::postgres) fn from_process() -> anyhow::Result<Self> {
         validate_backend(env::var_os("PG_TEST_BACKEND").as_deref())?;
         let source = process_worker_path()?;
@@ -211,6 +215,10 @@ mod tests {
 
     /// Exercise a permissive umask in a child without changing the test runner.
     #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "distinguish the isolated child invocation from its parent test"
+    )]
     fn cache_tree_respects_the_creation_mode() -> anyhow::Result<()> {
         use cap_std::fs::{Dir, Permissions, PermissionsExt};
         const CHILD: &str = "MXD_CACHE_MODE_CHILD";

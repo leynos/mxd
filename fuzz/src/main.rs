@@ -9,6 +9,10 @@
 //! declaring that symbol by hand left it undefined at link time.
 
 /// Hand each AFL test case to the transaction parser, in AFL's persistent mode.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the fuzz executable selects tracing once at startup"
+)]
 fn main() {
     let trace = std::env::var_os("MXD_FUZZ_TRACE").is_some();
     afl::fuzz!(|data: &[u8]| {

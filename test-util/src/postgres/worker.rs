@@ -289,6 +289,10 @@ fn discover_worker_on_path(
 }
 
 /// Resolves the worker path from the process environment.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "pass process search inputs to the worker selector"
+)]
 fn process_worker_path() -> Result<PathBuf, WorkerVerificationError> {
     let path = env::var_os(ENV_PATH);
     selected_worker_path(

@@ -298,6 +298,10 @@ fn check_replacement_during_retry(worker: &Path, asynchronous: bool) -> anyhow::
 
 /// Exercise both retry paths and direct synchronous startup in an isolated child.
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "distinguish the isolated child invocation from its parent test"
+)]
 fn replaced_worker_is_rejected() -> anyhow::Result<()> {
     const SOURCE: &str = "MXD_TEST_RELEASE_WORKER";
     const DIRECTORY: &str = "worker-replacement";

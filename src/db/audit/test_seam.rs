@@ -58,6 +58,10 @@ pub const FAIL_NEXT_AUDIT_ENV: &str = "MXD_TEST_FAIL_NEXT_SQLITE_AUDIT";
 
 /// Read the environment channel, if the `test-support` feature is compiled in.
 #[cfg(feature = "test-support")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "test-support subprocess adapter for injected audit failures"
+)]
 fn injected_capability_from_env() -> Option<Capability> {
     let raw = std::env::var(FAIL_NEXT_AUDIT_ENV).ok()?;
     Capability::from_label(raw.trim())

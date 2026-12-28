@@ -12,6 +12,10 @@ use clap::CommandFactory;
 use clap_mangen::Man;
 use cli_defs::Cli;
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Cargo supplies build-script output and package metadata"
+)]
 fn main() -> io::Result<()> {
     println!("cargo::rerun-if-changed=cli-defs");
 
