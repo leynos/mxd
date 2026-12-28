@@ -18,7 +18,9 @@ pub(crate) fn initialize(level: Option<&OsStr>) -> Result<()> {
             .context("invalid MXD_LOG_LEVEL")?,
     };
     // Only reviewed event targets may reach the production sink.
-    let targets = Targets::new().with_target("mxd::server::audit_report", filter);
+    let targets = Targets::new()
+        .with_target("mxd::server::audit_report", filter)
+        .with_target("mxd::migration", filter);
     let output = tracing_subscriber::fmt::layer()
         .with_writer(std::io::stderr)
         .with_ansi(false)

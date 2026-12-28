@@ -68,6 +68,12 @@ reviewed targets. An invalid level or a second subscriber installation stops
 startup. The command still reports the underlying audit error and exits
 unsuccessfully when warnings are filtered.
 
+At `info`, migration events identify the embedded migration, version and start
+time in UTC milliseconds. Completion includes the end time and, for the news
+alignment, bundle and category counts. Failures report the phase and end time at
+`error` level. The caller retains the full error chain so database details
+stay out of the event stream.
+
 ## Launching the legacy server
 
 - Build the sqlite variant with `make sqlite` or the postgres variant with

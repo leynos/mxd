@@ -6,7 +6,10 @@ use cfg_if::cfg_if;
 use diesel::result::{Error as DieselError, QueryResult};
 #[cfg(all(feature = "postgres", not(feature = "sqlite")))]
 use diesel::{Connection, result::ConnectionError};
-use diesel_migrations::{MigrationError, MigrationHarness};
+use diesel_migrations::MigrationHarness;
+
+#[path = "migration_events.rs"]
+mod events;
 use futures_util::{FutureExt, future::Either, pin_mut};
 use tokio_util::sync::CancellationToken;
 use tracing::info;
@@ -179,21 +182,7 @@ where
     }
 }
 
-/// Check whether migrations are pending.
-///
-/// Returns `true` if there are pending migrations, `false` otherwise.
-fn has_pending_migrations<C>(conn: &mut C) -> bool
-where
-    C: MigrationHarness<super::connection::Backend>,
-{
-    // has_pending_migration returns Ok(true) if pending, Ok(false) if not,
-    // or Err if it cannot determine. Treat errors as "pending" to be safe.
-    !matches!(conn.has_pending_migration(MIGRATIONS), Ok(false))
-}
-
-/// Execute all pending migrations.
-///
-/// Assumes caller has already verified migrations are pending.
+/// Check the cooperative cancellation boundary before starting a step.
 fn ensure_migrations_not_cancelled(token: &CancellationToken) -> QueryResult<()> {
     if token.is_cancelled() {
         Err(wrap_cancellation_error())
@@ -202,39 +191,23 @@ fn ensure_migrations_not_cancelled(token: &CancellationToken) -> QueryResult<()>
     }
 }
 
-fn is_no_migration_run_error(error: &(dyn StdError + Send + Sync + 'static)) -> bool {
-    error
-        .downcast_ref::<MigrationError>()
-        .is_some_and(|inner| matches!(inner, MigrationError::NoMigrationRun))
-}
-
-fn apply_pending_migrations<C>(conn: &mut C, token: &CancellationToken) -> QueryResult<()>
-where
-    C: MigrationHarness<super::connection::Backend>,
-{
-    info!("applying pending migrations");
+/// Refresh the pending set after each step, just as Diesel does for
+/// `run_next_migration`. Retain the selected name before the first write.
+fn execute_migrations_sync(
+    conn: &mut events::SyncConnection,
+    token: &CancellationToken,
+) -> QueryResult<()> {
     loop {
         ensure_migrations_not_cancelled(token)?;
-        match conn.run_next_migration(MIGRATIONS) {
-            Ok(_) => (),
-            Err(error) if is_no_migration_run_error(&*error) => return Ok(()),
-            Err(error) => return Err(wrap_harness_error(error)),
-        }
+        let pending = conn.pending_migrations(MIGRATIONS)
+            .map_err(wrap_harness_error)
+            .inspect_err(|_| tracing::error!(target:"mxd::migration", phase="discover", "migration discovery failed"))?;
+        let Some(next) = pending.first() else {
+            return Ok(());
+        };
+        ensure_migrations_not_cancelled(token)?;
+        events::apply(conn, next.as_ref())?;
     }
-}
-
-/// Check for pending migrations and execute them if present.
-///
-/// Returns `Ok(())` if no migrations are pending or if migrations complete successfully.
-fn execute_migrations_sync<C>(conn: &mut C, token: &CancellationToken) -> QueryResult<()>
-where
-    C: MigrationHarness<super::connection::Backend>,
-{
-    if !has_pending_migrations(conn) {
-        info!("no pending migrations; skipping apply");
-        return Ok(());
-    }
-    apply_pending_migrations(conn, token)
 }
 
 cfg_if! {
