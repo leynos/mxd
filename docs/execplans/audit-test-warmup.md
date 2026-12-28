@@ -421,6 +421,11 @@ existing tools and test fixtures.
 
 ## Decision log
 
+- Run the prebuilt Cargo script itself in a child with controlled inputs.
+  The UI test needs the original build tree on the build host. A constant
+  three-field identity must fail. Generate Unicode build strings and input
+  values across the existing masks with the standard library.
+
 - Test the Cargo identity directive in the UI suite and the actual environment
   value during warm-up. A constant build identity failed the isolated control.
   Forcing receipt rejection and dropping offline mode each broke the matching

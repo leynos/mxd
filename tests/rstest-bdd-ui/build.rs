@@ -1,28 +1,27 @@
 //! Expose Cargo's build identity to the UI test without depending on the
 //! location of the outer test runner, which coverage tools can relocate.
 
-#[cfg(not(test))]
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    use std::{env, io::Write};
-    let names = env::vars_os().filter_map(|(name, _)| name.into_string().ok());
-    let line = directive(env::var("TARGET"), env::var("PROFILE"), names)?;
-    writeln!(std::io::stdout().lock(), "{line}")?;
-    Ok(())
-}
+use std::{
+    env,
+    io::{self, Write},
+};
 
-pub(crate) fn directive(
-    target: Result<String, std::env::VarError>,
-    profile: Result<String, std::env::VarError>,
-    names: impl Iterator<Item = String>,
-) -> Result<String, std::env::VarError> {
-    let mut features: Vec<_> = names
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Let the contract test run this exact binary without starting a compiler.
+    let script = env::current_exe()?;
+    let path = script.to_str().ok_or("non-UTF-8 build script path")?;
+    writeln!(io::stdout().lock(), "cargo::rustc-env=MXD_UI_SCRIPT={path}")?;
+    let target = env::var("TARGET")?;
+    let profile = env::var("PROFILE")?;
+    let mut features: Vec<_> = env::vars_os()
+        .filter_map(|(name, _)| name.into_string().ok())
         .filter(|name| name.starts_with("CARGO_FEATURE_"))
         .collect();
     features.sort_unstable();
-    Ok(format!(
-        "cargo::rustc-env=MXD_UI_BUILD={}:{}:{}",
-        target?,
-        profile?,
+    writeln!(
+        io::stdout().lock(),
+        "cargo::rustc-env=MXD_UI_BUILD={target}:{profile}:{}",
         features.join(",")
-    ))
+    )?;
+    Ok(())
 }

@@ -15,48 +15,39 @@ use std::{
     io::{self, Write},
 };
 
-#[path = "../build.rs"]
-mod build_script;
-
 #[test]
 fn build_identity_tracks_cargo_inputs() {
-    let missing = env::VarError::NotPresent;
+    let run = |inputs: &[(&str, &str)]| {
+        std::process::Command::new(env!("MXD_UI_SCRIPT"))
+            .env_clear()
+            // Cargo supplies the loader path for dynamically linked build scripts.
+            .envs(
+                ["LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "PATH", "SystemRoot"]
+                    .into_iter()
+                    .filter_map(|key| env::var_os(key).map(|value| (key, value))),
+            )
+            .envs(inputs.iter().copied())
+            .output()
+            .expect("run the prebuilt Cargo script")
+    };
+    for key in ["TARGET", "PROFILE"] {
+        let output = run(&[(key, "only")]);
+        assert!(!output.status.success(), "accepted only {key}");
+    }
     for (target, profile) in [("host", "debug"), ("other", "debug"), ("host", "release")] {
-        for (names, suffix) in [
-            (vec!["PATH"], ""),
-            (
-                vec!["CARGO_FEATURE_Z", "PATH", "CARGO_FEATURE_A"],
-                "CARGO_FEATURE_A,CARGO_FEATURE_Z",
-            ),
-        ] {
-            let line = build_script::directive(
-                Ok(target.into()),
-                Ok(profile.into()),
-                names.into_iter().map(String::from),
-            );
-            assert_eq!(
-                line,
-                Ok(format!(
-                    "cargo::rustc-env=MXD_UI_BUILD={target}:{profile}:{suffix}"
-                )),
-                "Cargo identity must reflect all build inputs"
-            );
+        let mut inputs = vec![("TARGET", target), ("PROFILE", profile)];
+        for suffix in ["", "CARGO_FEATURE_A,CARGO_FEATURE_Z"] {
+            let output = run(&inputs);
+            assert!(output.status.success(), "build script failed: {output:?}");
+            let stdout = String::from_utf8(output.stdout).expect("Cargo directives");
+            let identity = stdout
+                .lines()
+                .find_map(|line| line.strip_prefix("cargo::rustc-env=MXD_UI_BUILD="));
+            let expected = format!("{target}:{profile}:{suffix}");
+            assert_eq!(identity, Some(expected.as_str()), "wrong Cargo identity");
+            inputs.extend([("CARGO_FEATURE_Z", "1"), ("CARGO_FEATURE_A", "1")]);
         }
     }
-    for (target, profile) in [
-        (Err(missing.clone()), Ok("debug".into())),
-        (Ok("host".into()), Err(missing)),
-    ] {
-        assert!(
-            build_script::directive(target, profile, std::iter::empty()).is_err(),
-            "missing Cargo input must fail"
-        );
-    }
-    assert_eq!(
-        env!("MXD_UI_BUILD").split(':').count(),
-        3,
-        "Cargo must supply all three identity fields"
-    );
 }
 
 const BUILD_KEYS: [&str; 10] = [
@@ -227,7 +218,18 @@ fn readiness_matches_only_the_prepared_build() {
 /// input at a time, keeping the old receipt and its run identifier intact.
 #[test]
 fn any_build_input_change_invalidates_readiness() {
-    use std::collections::BTreeMap;
+    use std::{
+        collections::BTreeMap,
+        hash::{BuildHasher, RandomState},
+    };
+
+    let random = RandomState::new();
+    let sample = |mask: usize, key: &str| -> String {
+        (0..(random.hash_one((mask, key)) & 31))
+            .filter_map(|i| u32::try_from(random.hash_one((mask, key, i)) & 0x001f_ffff).ok())
+            .filter_map(char::from_u32)
+            .collect()
+    };
 
     let build = env!("MXD_UI_BUILD");
     // Independent inventory so a missing production key fails the test.
@@ -249,10 +251,10 @@ fn any_build_input_change_invalidates_readiness() {
         ]);
         for (index, key) in optional.iter().enumerate() {
             if mask & (1 << index) != 0 {
-                inputs.insert(*key, OsString::from(format!("{key}-{mask}")));
+                inputs.insert(*key, OsString::from(sample(mask, key)));
             }
         }
-        let generated = fingerprint(&format!("{build}-{mask}"), |key| inputs.get(key).cloned());
+        let generated = fingerprint(&sample(mask, "build"), |key| inputs.get(key).cloned());
         assert!(
             generated.len() == 16
                 && generated
