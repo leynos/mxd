@@ -236,7 +236,17 @@ ignored probe; `tokio_harness_canary` 4 passed and 2 ignored probes;
 `transaction_streaming` 3 passed; `wireframe_handshake_metadata` 3 passed; and
 `wireframe_transaction_encoding` 11 passed. Evidence:
 `/tmp/migration-tests-wireframe-issue904-issue-904-adopt-rstest-bdd-v0-6-1-and-retire-the-tokio-harness-workaround.out`.
-The UI contracts and full sequential gate record remain pending.
+`make test-rstest-bdd-ui` passed with 16 tests (0 skipped) through a warmed
+nested trybuild build under locked offline Cargo. The compile-pass fixture
+`tests/ui/pass_named_harness.rs` compiled with its suspending `TokioHarness`
+step over a borrowed mutable world, the missing-scenario compile-fail control
+still failed as expected, and the test-mode `fixture_scenarios` wrappers
+executed `named_scenario`, `async_mutable_world` and
+`tokio_harness_suspends_mutable_world`; the latter yields with
+`tokio::task::yield_now().await`, mutates the borrowed world and is checked by
+a synchronous `Then`. Evidence:
+`/tmp/ui3-issue904-issue-904-adopt-rstest-bdd-v0-6-1-and-retire-the-tokio-harness-workaround.out`.
+The full sequential gate record remains pending.
 
 ### Scenario inventory comparison and ignored controls
 

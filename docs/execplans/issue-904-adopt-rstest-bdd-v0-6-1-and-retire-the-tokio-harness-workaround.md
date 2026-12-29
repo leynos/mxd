@@ -127,6 +127,9 @@ delivered head.
   borrowed mutable world; updated `docs/developers-guide.md` behavioural and UI
   guidance to v0.6.1, documented retained manual bindings, custom-adapter
   contract and the immutable pgtestkit example decision in provenance.
+  `make test-rstest-bdd-ui` passed (16 tests, 0 skipped, exit 0), including the
+  suspending `tokio_harness_suspends_mutable_world` wrapper, the compile-fail
+  control and the test-mode `fixture_scenarios` wrappers.
 - [ ] Run focused gates, final sequential gates, clear CodeRabbit, push the
       draft
   PR and reach merge equilibrium.
