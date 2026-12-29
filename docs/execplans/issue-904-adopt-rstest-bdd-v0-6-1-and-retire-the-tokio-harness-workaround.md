@@ -119,7 +119,9 @@ delivered head.
   `tests/rstest_bdd_migration.rs`. The focused SQLite lane passed all eight
   selected test targets, including the newly discovered encoding scenario and
   fallible-fixture success/error cases, after fixing an `include_str!` path and
-  a missing `given` import.
+  a missing `given` import; the focused PostgreSQL and SQLite-plus-TOML lanes
+  passed the same targets (with `create_user_bdd` intentionally empty under
+  PostgreSQL).
 - [x] (2026-12-29) Updated `tests/rstest-bdd-ui` test-mode wrappers and the
   named-harness trybuild fixture with a suspending `TokioHarness` step over a
   borrowed mutable world; updated `docs/developers-guide.md` behavioural and UI

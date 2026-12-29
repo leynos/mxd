@@ -227,8 +227,15 @@ ignored probe, `tokio_harness_canary` 4 passed and 2 ignored probes,
 `transaction_streaming` 3, `wireframe_handshake_metadata` 3 and
 `wireframe_transaction_encoding` 11 passed. Evidence:
 `/tmp/migration-tests-postgres-issue904-issue-904-adopt-rstest-bdd-v0-6-1-and-retire-the-tokio-harness-workaround.out`.
-The focused SQLite-plus-TOML lane, UI contracts and full sequential gate record
-remain pending.
+The same eight selected targets passed under the focused SQLite-plus-TOML lane
+(`--offline --locked --no-default-features --features "sqlite toml test-support"`):
+`bdd_binding_coverage` 5 passed; `create_user_bdd` 2 passed;
+`outbound_messaging_bdd` 2 passed; `rstest_bdd_migration` 8 passed and 1
+ignored probe; `tokio_harness_canary` 4 passed and 2 ignored probes;
+`transaction_streaming` 3 passed; `wireframe_handshake_metadata` 3 passed; and
+`wireframe_transaction_encoding` 11 passed. Evidence:
+`/tmp/migration-tests-wireframe-issue904-issue-904-adopt-rstest-bdd-v0-6-1-and-retire-the-tokio-harness-workaround.out`.
+The UI contracts and full sequential gate record remain pending.
 
 ### Scenario inventory comparison and ignored controls
 
