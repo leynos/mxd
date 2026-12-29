@@ -129,9 +129,9 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
   and Whitaker passed in `make lint-sqlite`.
 - [ ] `EP-M3` Cross-backend CTE path coverage and prepared-statement identity
   regression added and passing on SQLite and PostgreSQL. All seven shared
-  scenarios and the SQLite legacy-upgrade test passed (8 tests), and the three
-  `cte_statement_cache` tests passed, including the swapped typed projections.
-  PostgreSQL execution is compiling under shared admission.
+  scenarios and the legacy-upgrade test passed on SQLite (8 tests) and on
+  embedded PostgreSQL (8 tests), and the three `cte_statement_cache` tests
+  passed, including the swapped typed projections.
 - [ ] `EP-M4` Documentation, adoption report, local gates and hosted CI
   qualification completed. Docs draft complete and SQLite binding version
   corrected from build evidence; PostgreSQL and wireframe-only Clippy/Whitaker
@@ -190,6 +190,10 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
   passed: shared scenarios/upgrade 8/8 and statement cache 3/3. Evidence:
   `/tmp/issue-905/test-sqlite-cte-2.out` and
   `/tmp/issue-905/test-sqlite-cache-1.out`.
+- Observation: the PostgreSQL shared CTE scenarios and legacy upgrade passed
+  against offline cached pgtestkit 19.0.0 binaries with `PG_BINARY_CACHE_DIR`,
+  `PG_EMBEDDED_WORKER` and `PG_PASSWORD` supplied. Evidence:
+  `/tmp/issue-905/test-postgres-cte-2.out`.
 - Observation: the application workspace root category is unique by name
   (`idx_categories_root_name_unique` and `idx_news_categories_unique` on
   `(name, IFNULL(bundle_id, -1))`), so the shared CTE fixture cannot seed both
@@ -519,3 +523,8 @@ Revision 5, 2026-12-29: recorded the passing targeted SQLite shared scenarios,
 legacy-upgrade test and statement-cache regression, plus the observation that
 the integration test target needs its own nextest selection. PostgreSQL
 targeted execution remains in progress.
+
+Revision 6, 2026-12-29: recorded passing PostgreSQL shared scenarios and
+legacy-upgrade test (8 tests) alongside the SQLite results; checkpoint commit
+`849c042` pushed with `[skip ci]`. Remaining Clippy/Whitaker feature-set gates
+and hosted CI follow.

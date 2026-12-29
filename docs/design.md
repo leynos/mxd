@@ -1537,9 +1537,8 @@ execute the whole CTE and give us the ID we need(
 - Confirmed the beta's `WithCte` prepared-statement identity correction in a
   minimal consumer regression (`tests/cte_statement_cache.rs`, three tests
   passing) and added shared MXD recursive path CTE scenarios covering bundle,
-  category, article and file-node paths. The SQLite shared scenarios, legacy
-  upgrade test and statement-cache regression pass; PostgreSQL execution is in
-  progress.
+  category, article and file-node paths. The SQLite and PostgreSQL shared
+  scenarios, both legacy-upgrade tests and the statement-cache regression pass.
 - Selected `libsqlite3-sys` 0.40.0 (patched for RUSTSEC-2026-0459, without
   bundled SQLite) and removed the `.cargo/audit.toml` exception tracked by
   issue #709. See `docs/postmortems/diesel-cte-ext-v0-4-0-beta1-adoption.md`

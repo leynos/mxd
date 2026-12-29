@@ -56,23 +56,24 @@ Diesel edge. A fresh isolated consumer with no inherited lockfile resolved
 
 ## Scenarios exercised
 
-- MXD production recursive path CTEs on independently migrated SQLite
-  databases: root and nested bundle/category listings (including trailing
-  slash, ordering, empty and absent paths), path-based root article creation,
-  article listing and lookup, negative controls for missing and invalid paths,
-  transaction rollback on failed path lookup, and repeated path queries on one
-  connection. File-node recursive path and alias resolution, child listing,
-  empty-database behaviour, invalid interior segments, and root visibility
-  checks run through the same shared scenarios. All seven shared SQLite
-  scenarios passed (`8` tests including the upgrade test, in
-  `/tmp/issue-905/test-sqlite-cte-2.out`). The identical shared bodies have
-  PostgreSQL adapters using independently provisioned embedded pgtestkit
-  clusters; their targeted execution is being compiled under shared admission.
+- MXD production recursive path CTEs on independently migrated SQLite and
+  embedded PostgreSQL databases: root and nested bundle/category listings
+  (including trailing slash, ordering, empty and absent paths), path-based root
+  article creation, article listing and lookup, negative controls for missing
+  and invalid paths, transaction rollback on failed path lookup, and repeated
+  path queries on one connection. File-node recursive path and alias
+  resolution, child listing, empty-database behaviour, invalid interior
+  segments, and root visibility checks run through the same shared scenarios.
+  All seven shared SQLite scenarios and the legacy-upgrade test passed (8 tests
+  in `/tmp/issue-905/test-sqlite-cte-2.out`); the seven PostgreSQL adapters
+  using independently provisioned embedded pgtestkit clusters and the
+  PostgreSQL legacy-upgrade test also passed (8 tests in
+  `/tmp/issue-905/test-postgres-cte-2.out`).
 - Legacy-schema upgrade paths: SQLite's pre-4.1.1 schema upgraded with
   migrations resolves seeded legacy bundle/category/article rows through the
-  CTE helpers and then creates a new root article (passing); the PostgreSQL
-  legacy upgrade test resolves the same seeded rows through read-only CTE path
-  queries.
+  CTE helpers and then creates a new root article; the PostgreSQL legacy
+  upgrade test resolves the same seeded rows through read-only CTE path
+  queries. Both passed.
 - The beta prepared-statement identity correction:
   `tests/cte_statement_cache.rs` executes typed `WithCte` queries with
   different runtime column lists on one SQLite connection and checks the
@@ -142,10 +143,10 @@ published and requalified.
 
 ## Upstream findings
 
-No confirmed upstream defect was found in the beta for the exercised SQLite
-paths. The `WithCte` prepared-statement identity correction behaves as
-documented, recursive CTEs resolve correctly on SQLite, and `pgtestkit` 0.9.1
-remains compatible. PostgreSQL execution and the remaining full suites are
+No confirmed upstream defect was found in the beta for the exercised paths. The
+`WithCte` prepared-statement identity correction behaves as documented,
+recursive CTEs resolve correctly on both backends, and `pgtestkit` 0.9.1
+remains compatible. The remaining full suites and hosted pull-request CI are
 still to be recorded before this report is final. Paths not exercised:
 production non-recursive `WithCte` (MXD has no production call site), a locally
 statically linked SQLite build (no static library on the host), and performance
