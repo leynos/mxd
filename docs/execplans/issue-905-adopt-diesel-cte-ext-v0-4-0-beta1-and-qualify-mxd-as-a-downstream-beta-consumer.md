@@ -420,7 +420,7 @@ Invariants, lemmas and axioms:
   passes without the exception only when the vulnerable path is absent.
   Verification: inspect locked version, build script/features, `pkg-config`,
   build logs and audit output; record system SQLite 3.46.1 versus bundled
-  3.54.1 behavior. Axiom: the advisory and crate build scripts are external
+  3.54.1 behaviour. Axiom: the advisory and crate build scripts are external
   interfaces, exercised through actual builds and audit.
 - Invariant I5 (compatibility): existing PostgreSQL/SQLite/wireframe/member
   and validator suites preserve non-vacuity and pass; `pgtestkit 0.9.1` remains
@@ -468,11 +468,11 @@ patching dependencies.
 Add targeted tests for every production CTE path on SQLite and PostgreSQL:
 bundle/category lookup (root, nested, trailing slash, empty/absent, invalid),
 file-node path/alias resolution, pool-mediated server category/article paths,
-and transaction rollback/error behavior in `create_root_article`. Add a focused
-minimal consumer regression for the beta `WithCte` prepared-statement identity
-correction using distinct runtime CTE names/columns or SQL on one connection,
-with distinguishable rows, and explicitly mark that MXD does not use
-non-recursive `WithCte` in production. Add recursive CTE reuse coverage for
+and transaction rollback/error behaviour in `create_root_article`. Add a
+focused minimal consumer regression for the beta `WithCte` prepared-statement
+identity correction using distinct runtime CTE names/columns or SQL on one
+connection, with distinguishable rows, and explicitly mark that MXD does not
+use non-recursive `WithCte` in production. Add recursive CTE reuse coverage for
 `WithRecursive`. Acceptance: new tests fail for the old static-QueryId
 behaviour/incorrect SQL and pass on beta1; existing assertions and scenarios
 remain intact; no database mocks or skips replace real execution.
@@ -511,7 +511,7 @@ kept remaining work explicit pending the admission-queued SQLite typecheck.
 
 Revision 3, 2026-12-29: corrected the `libsqlite3-sys` bindings/probe fact
 (D7), fixed the shared root-category fixture name for backend uniqueness (D8),
-recorded the build-artifact evidence, and noted that SQLite typecheck completed
+recorded the build-artefact evidence, and noted that SQLite typecheck completed
 while PostgreSQL typecheck remains admission-queued.
 
 Revision 4, 2026-12-29: recorded completed PostgreSQL and wireframe-only
