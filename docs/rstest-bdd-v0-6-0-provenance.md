@@ -218,8 +218,17 @@ that needed `runtime_selection_bdd.rs` relative to `tests/`, and a missing
 `given` macro import in `tests/rstest_bdd_migration.rs`); both were fixed and the
 rerun is the evidence above. Evidence:
 `/tmp/migration-tests-issue904-issue-904-adopt-rstest-bdd-v0-6-1-and-retire-the-tokio-harness-workaround-2.out`.
-The focused PostgreSQL/SQLite-plus-TOML lanes, UI contracts and full sequential
-gate record remain pending.
+The same eight selected targets passed under the focused PostgreSQL lane
+(`--offline --locked --no-default-features --features "postgres test-support legacy-networking"`):
+`bdd_binding_coverage` 5 passed; `create_user_bdd` 0 tests (its crate is
+`#![cfg(feature = "sqlite")]`, so it is intentionally empty in the PostgreSQL
+lane); `outbound_messaging_bdd` 2, `rstest_bdd_migration` 8 passed and 1
+ignored probe, `tokio_harness_canary` 4 passed and 2 ignored probes,
+`transaction_streaming` 3, `wireframe_handshake_metadata` 3 and
+`wireframe_transaction_encoding` 11 passed. Evidence:
+`/tmp/migration-tests-postgres-issue904-issue-904-adopt-rstest-bdd-v0-6-1-and-retire-the-tokio-harness-workaround.out`.
+The focused SQLite-plus-TOML lane, UI contracts and full sequential gate record
+remain pending.
 
 ### Scenario inventory comparison and ignored controls
 
