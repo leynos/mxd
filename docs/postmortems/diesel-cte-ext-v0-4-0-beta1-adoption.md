@@ -123,6 +123,13 @@ removed. Hosts linking system SQLite older than 3.54.0 remain responsible for
 their distro's CVE-2026-119375 update; the start-up audit checks capability,
 not that advisory.
 
+Hosted CI's dependency audit also flagged RUSTSEC-2026-0729 and
+RUSTSEC-2026-0730 against `tiny_http` 0.12.0, a pre-existing dependency of
+`stateright` 0.31 in the `mxd-verification` workspace member and present at the
+baseline revision; this was unrelated to the Diesel upgrade. A focused lockfile
+update moved `tiny_http` to the advisory-patched 0.12.2 within `stateright`'s
+`0.12` requirement, so `make audit` passes with no new exception.
+
 PR #863 and issue #361 proposed removing the temporary Git pin for a released
 extension version. This beta adoption supersedes that intermediate change;
 stable v0.4.0 adoption remains a follow-up once upstream publishes and MXD

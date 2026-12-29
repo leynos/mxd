@@ -190,6 +190,13 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
   passed: shared scenarios/upgrade 8/8 and statement cache 3/3. Evidence:
   `/tmp/issue-905/test-sqlite-cte-2.out` and
   `/tmp/issue-905/test-sqlite-cache-1.out`.
+- Observation: hosted CI's `make audit` (postgres leg) failed on
+  RUSTSEC-2026-0729 and RUSTSEC-2026-0730 against `tiny_http` 0.12.0, pulled in
+  by `stateright` 0.31 in `mxd-verification` and already present at baseline. A
+  focused offline lockfile update selected patched `tiny_http` 0.12.2 within
+  `stateright`'s `0.12` requirement, after which `make audit` passes with only
+  the removed #709 exception absent and no new audit exception. Evidence:
+  hosted job 162786030362 and local `make audit`.
 - Observation: the PostgreSQL shared CTE scenarios and legacy upgrade passed
   against offline cached pgtestkit 19.0.0 binaries with `PG_BINARY_CACHE_DIR`,
   `PG_EMBEDDED_WORKER` and `PG_PASSWORD` supplied. Evidence:
@@ -528,3 +535,7 @@ Revision 6, 2026-12-29: recorded passing PostgreSQL shared scenarios and
 legacy-upgrade test (8 tests) alongside the SQLite results; checkpoint commit
 `849c042` pushed with `[skip ci]`. Remaining Clippy/Whitaker feature-set gates
 and hosted CI follow.
+
+Revision 7, 2026-12-29: recorded the hosted-CI audit finding for `tiny_http`
+and its focused lockfile fix; draft PR #907 opened and the next hosted CI run
+will qualify the corrected tip.
