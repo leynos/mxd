@@ -409,6 +409,11 @@ jobs:
           artefact-name-suffix: sqlite
           with-ratchet: 'true'
           publish-artefact: 'false'
+          # The job's Swatinem/rust-cache and cargo fetch step already own the
+          # registry. The action's own cache restores an older ~/.cargo/registry
+          # after that fetch and would hide newer sparse-index entries from the
+          # offline resolver; keep its Cargo cache disabled.
+          cache-provider: external
       - name: Allocate a private pgtestkit release directory
         run: |
           tools=$(mktemp -d "$RUNNER_TEMP/pgtestkit-0.9.1.XXXXXXXX")
@@ -445,6 +450,8 @@ jobs:
           format: lcov
           artefact-name-suffix: postgres
           publish-artefact: 'false'
+          # See the SQLite coverage step: the job owns the fetched registry.
+          cache-provider: external
       - name: Merge coverage results
         run: bun x lcov-result-merger 'lcov-*.info' > lcov.info
       # One line per lane in the job summary, so a lane's placement and cache

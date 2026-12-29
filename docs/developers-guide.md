@@ -1402,9 +1402,15 @@ figures on as the `coverage-baseline-handover` artefact. `coverage-baseline`
 against the stored baseline and saves them under the key the ratchet restores.
 `coverage-warmup` (`ubicloud-standard-2`) compiles the instrumented tests
 without running them and is main's only writer of the build caches the lane
-reads on Ubicloud (the compiler cache and the llvm-cov archive);
-`coverage-baseline` writes the ratchet baseline. None of the three has a fork
-arm: they run on push only.
+reads on Ubicloud (the compiler cache); `coverage-baseline` writes the ratchet
+baseline. None of the three has a fork arm: they run on push only.
+
+Every `generate-coverage` step passes `cache-provider: external`: the job
+already restores its Cargo registry and runs `cargo fetch --locked` before
+coverage, so the action's own `actions/cache` restore (`Linux-llvmcov-*`) would
+replace that registry with an older archive and hide newly locked crates from
+the offline resolver. The action's cache steps are disabled; the job's
+setup-rust and `Swatinem/rust-cache` remain the registry owners.
 
 `ci.yml`'s `build-test`, `validator-sqlite` and `coverage` run on
 `ubicloud-standard-2`; `docs-tooling`, which runs about a minute of Python and
@@ -1961,6 +1967,14 @@ expression, no inherited token) and a `cargo` shim that records the token
 `cargo binstall` receives. It cannot show what cargo-binstall then does with
 the token, which needs the network; it does show the token reaches the process.
 Hypothesis is a test-only pin on the `test-workflow-contracts` target.
+
+`tests/workflow_contracts/test_coverage_cache_provider.py` requires every
+`generate-coverage` step in `ci.yml` and `coverage-main.yml` to pass
+`cache-provider: external`. The job runs `cargo fetch --locked` before
+coverage; the action's default GitHub cache restores an older
+`~/.cargo/registry` after that fetch and hides newly locked crates from the
+offline resolver. The contract pins the three jobs, refuses a missing or
+defaulted provider, and drives the query with constructed steps.
 
 ### Adding a lane
 
