@@ -15,4 +15,5 @@ mod schema_catalogue;
 mod threading;
 mod upgrade_flow;
 
+pub(crate) use self::common::setup_sqlite_legacy_schema;
 pub(super) use self::schema_catalogue::assert_sqlite_article_indices;

@@ -118,6 +118,9 @@ Documents for project planning and tracking progress.
   measurable tasks.
 - [`postmortems/pgtestkit-v0-9-0-adoption.md`](postmortems/pgtestkit-v0-9-0-adoption.md)
   — Post-adoption assessment of pgtestkit 0.9.0.
+- [`postmortems/diesel-cte-ext-v0-4-0-beta1-adoption.md`](postmortems/diesel-cte-ext-v0-4-0-beta1-adoption.md)
+  — Downstream qualification report for the diesel-cte-ext v0.4.0-beta1
+  adoption.
 - [`migration-plan-moving-mxd-protocol-implementation-to-wireframe.md`](migration-plan-moving-mxd-protocol-implementation-to-wireframe.md)
   — Detailed plan for migrating protocol handling to Wireframe.
 - [`execplans/issue-759-migrate-from-ortho-config-v0-10-0-to-v0-12-0.md`](execplans/issue-759-migrate-from-ortho-config-v0-10-0-to-v0-12-0.md)

@@ -1443,9 +1443,11 @@ Common Table Expressions (CTEs) to handle certain queries elegantly:
   name `diesel_cte_ext`) to supply the helpers. Earlier revisions carried an
   in-tree fork; on 11 November 2025 the dependency switched to the crates.io
   release (v0.1.0) to reuse upstream fixes and avoid duplicating maintenance.
-  This provides a builder like `.with_recursive(cte_name, query)` that we can
-  attach to Diesel’s `sql_query` results, and even a trait to extend Diesel
-  connections with `.with_recursive()` methods(
+  The current dependency is the published v0.4.0-beta1 prerelease qualified on
+  29 December 2026 (see the dated update below). This provides a builder like
+  `.with_recursive(cte_name, query)` that we can attach to Diesel’s `sql_query`
+  results, and even a trait to extend Diesel connections with
+  `.with_recursive()` methods(
   [14](https://github.com/leynos/mxd/blob/88d1cfb3097b2d96f2b7c9d1382f6b374d7eb90c/docs/cte-extension-design.md#L3-L6)
   )(
   [14](https://github.com/leynos/mxd/blob/88d1cfb3097b2d96f2b7c9d1382f6b374d7eb90c/docs/cte-extension-design.md#L24-L32)).
@@ -1521,6 +1523,27 @@ execute the whole CTE and give us the ID we need(
   extension agree on backend APIs without patching Diesel twice.
 - Regenerated the workspace `Cargo.lock` so every binary consumes the same
   crates.io dependency graph.
+
+#### 29 December 2026 – Qualify `diesel-cte-ext` v0.4.0-beta1
+
+- Replaced the temporary Git pin (`1457bb19`) with the exact published
+  requirement `diesel-cte-ext = "=0.4.0-beta1"` and explicit
+  `default-features = false`, forwarding `sqlite`/`postgres` and `async`
+  separately in the root feature map.
+- Aligned the Diesel family to `diesel` 2.4.1, `diesel-async` 0.10.1 and
+  `diesel_migrations` 2.4.0. `diesel-cte-ext` beta1 implements Diesel 2.4's
+  `RunQueryDslSupport`, while its `async` feature is now the only feature that
+  activates `diesel-async`.
+- Confirmed the beta's `WithCte` prepared-statement identity correction in a
+  minimal consumer regression (`tests/cte_statement_cache.rs`, three tests
+  passing) and added shared MXD recursive path CTE scenarios covering bundle,
+  category, article and file-node paths. The SQLite shared scenarios, legacy
+  upgrade test and statement-cache regression pass; PostgreSQL execution is in
+  progress.
+- Selected `libsqlite3-sys` 0.40.0 (patched for RUSTSEC-2026-0459, without
+  bundled SQLite) and removed the `.cargo/audit.toml` exception tracked by
+  issue #709. See `docs/postmortems/diesel-cte-ext-v0-4-0-beta1-adoption.md`
+  for the adoption report.
 
 ### Dual-Database Migrations Example
 

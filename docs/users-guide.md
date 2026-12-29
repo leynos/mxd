@@ -10,7 +10,17 @@ administrative subcommands. The command-line interface (CLI) definitions live in
 The SQLite library that the binary links must be 3.35.0 or later and must
 provide the `JSON1` extension's `json_each` function and support for recursive
 common table expressions. The server uses `json_each` to split slash-delimited
-paths and recursive CTEs to walk the file-node hierarchy.
+paths and recursive CTEs to walk the file-node hierarchy. Source builds using
+`libsqlite3-sys` 0.40.0 (with the `bundled_bindings` feature enabled by Diesel)
+use pregenerated SQLite 3.54.1 bindings and probe for a system library at
+3.45.3 or later, although the start-up audit retains the 3.35.0 capability
+floor for MXD's queries.
+
+A system SQLite older than 3.54.0 may still be exposed to CVE-2026-119375
+(RUSTSEC-2026-0459) when opening a database file and sibling `-wal` written by
+a less trusted party. The dependency advisory no longer applies to MXD's
+un-bundled `libsqlite3-sys` 0.40.0 build, but the linked system library's own
+security updates remain the operator's responsibility.
 
 The default SQLite build links the system shared library rather than bundling
 its own, so a machine that runs such a build needs a shared library that meets

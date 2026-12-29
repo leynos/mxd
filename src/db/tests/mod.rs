@@ -14,6 +14,8 @@ use rstest::{fixture, rstest};
 use test_util::AnyError;
 
 #[cfg(any(feature = "sqlite", feature = "postgres"))]
+mod cte_path_tests;
+#[cfg(any(feature = "sqlite", feature = "postgres"))]
 mod file_node_tests;
 #[cfg(feature = "sqlite")]
 mod permission_tests;

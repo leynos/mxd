@@ -1,0 +1,521 @@
+# Adopt diesel-cte-ext v0.4.0-beta1 and qualify MXD as a downstream beta consumer (#905)
+
+This ExecPlan (execution plan) is a living document. The sections `Constraints`,
+`Tolerances`, `Risks`, `Progress`, `Surprises & discoveries`, `Decision log`,
+`Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
+be kept up to date as work proceeds.
+
+Status: IN PROGRESS
+
+Branch:
+`issue-905-adopt-diesel-cte-ext-v0-4-0-beta1-and-qualify-mxd-as-a-downstream-beta-consumer`
+
+Roadmap item: none. This is dependency qualification work tracked by
+<https://github.com/leynos/mxd/issues/905>.
+
+No `PLANS.md` was found in the repository root.
+
+## Purpose / big picture
+
+MXD currently pins `diesel-cte-ext` to the Git revision `1457bb19` because the
+published `0.2.0` crate requires `diesel-async` 0.7 while MXD uses 0.9. The
+published `diesel-cte-ext = "=0.4.0-beta1"` release targets Diesel 2.4 and
+`diesel-async` 0.10, makes the `sqlite` and `postgres` features independent,
+requires an explicit `async` feature, and fixes prepared-statement cache
+identity for the `WithCte` query type. Adopting it is a real downstream
+qualification, not only a version bump: MXD must resolve the published crate
+without path or Git overrides, run its recursive CTE paths on both SQLite and
+PostgreSQL, prove the prepared-statement fix behaves correctly, assess the
+SQLite advisory exception in #709, and report upstream defects with minimal
+reproducers if any are found.
+
+Success is observable when the manifests and lockfile use the published beta
+and a single coherent Diesel family; the locked feature matrices contain no
+unintended duplicate Diesel packages or backend leakage; the existing SQLite,
+PostgreSQL, wireframe-only, workspace-member, validator, migration, startup and
+protocol paths still pass; new CTE and prepared-statement regression tests fail
+on the old code and pass on the candidate; `cargo audit` is rerun and #709 is
+reconciled against the actually selected SQLite library; a concise adoption
+report and hosted CI evidence exist; and a draft PR is reviewed and merged.
+
+## Constraints
+
+- Replace the workspace Git pin with the exact registry requirement
+  `diesel-cte-ext = "=0.4.0-beta1"`, retaining `default-features = false`. Keep
+  explicit `async` and backend features at the call sites that need them. Do
+  not use a caret-only `0.4` requirement, Git, path patches or a local
+  substitute crate.
+- Upgrade `diesel` to 2.4, `diesel-async` to 0.10 and `diesel_migrations` to
+  2.4 coherently in the root manifest, `test-util/Cargo.toml`, `validator` and
+  every other manifest that names them. Preserve feature isolation, the
+  `sync-connection-wrapper` SQLite connection type, and the `bb8` pool.
+- Keep `pgtestkit` at its existing `0.9.1` release unless the aligned graph
+  proves it cannot coexist; if incompatible, raise a linked reproducible
+  upstream issue rather than enabling an unintended Diesel backend.
+- Do not change production behaviour except where required by the beta API or
+  a confirmed correctness fix. Do not add mocks, skips or vacuous assertions.
+- Keep all source files under 400 lines, use en-GB-oxendict spelling, begin
+  every module with `//!` documentation, and add custom diagnostics to every
+  assertion. Avoid `expect` in production and shared fixtures.
+- Keep existing migrations, protocol behaviour, CLI contracts and historical
+  ExecPlans unchanged. Do not retroactively edit completed plans.
+- Preserve compiler admission (`RUSTC_WRAPPER`, `RUSTDOC` and the Make gate
+  flags). Do not run duplicate full-suite builds on Rohga when hosted CI can
+  provide qualification evidence.
+- Keep the working tree on the task branch and commit checkpoint progress with
+  `[skip ci]`; omit the marker only from the milestone commit that should run
+  pull-request CI.
+- Respect parallel work on #767 (Wireframe alpha adoption), #904 (rstest-bdd
+  adoption) and PR #863 (the older released-pin change). Do not overwrite their
+  uncommitted work; requalify if their changes land first.
+
+## Tolerances (exception triggers)
+
+- Blocker: stop if the published crate cannot resolve from crates.io with the
+  exact beta requirement without a path, Git or local substitute.
+- Dependency: stop if adoption requires a crate outside the named Diesel
+  family upgrade, or if `pgtestkit` 0.9.1 conflicts with Diesel 2.4 in a way
+  that cannot be resolved without an upstream change.
+- Validation: stop if the same gate fails twice without new diagnostics.
+- Correctness: stop if a real database path fails or changes observable rows,
+  ordering, rollback or error semantics without an explained baseline/candidate
+  cause.
+- Upstream: stop and file or escalate a minimal reproducible issue if a
+  confirmed `diesel-cte-ext` beta defect is found; do not hide it in MXD.
+- Scope: stop if the change extends beyond dependency manifests, lockfiles,
+  targeted CTE tests, audit configuration, documentation and the adoption
+  report. Out-of-scope work (#768, #769, #401, #807) is not implemented here.
+- Budget: use the repository file and lint limits; the ExecPlan itself is
+  excluded from source-size and change budgets. Escalate if changes exceed
+  roughly 500 code lines, 150 configuration lines or 350 documentation lines.
+
+## Risks
+
+- Risk: Diesel 2.4 changes query traits (`RunQueryDslSupport`), async error or
+  transaction bounds, and `diesel-async` 0.10 connection APIs. Severity: high.
+  Likelihood: medium. Mitigation: compile focused feature sets early, adjust
+  only MXD-owned call sites, and run the existing daemon suites.
+- Risk: SQLite feature unification is broader than one backend because of
+  workspace test targets and dev-dependencies. Severity: medium. Likelihood:
+  high. Mitigation: inspect both `cargo tree -e normal` and `-e all` per
+  feature set, and distinguish workspace-wide unification from normal daemon
+  edges.
+- Risk: `libsqlite3-sys` version selection and system-vs-bundled linkage affect
+  #709. Severity: medium. Likelihood: medium. Mitigation: record locked
+  `libsqlite3-sys`, `pkg-config` result, build logs and `cargo audit` output;
+  remove `.cargo/audit.toml` exception only with evidence that the vulnerable
+  bundled path is absent for the supported linkage.
+- Risk: prepared-statement cache regression is subtle and backend-specific.
+  Severity: high. Likelihood: low after beta fix. Mitigation: add a minimal
+  consumer regression with distinct runtime CTE names/columns or SQL on the
+  same connection and distinguishable rows, and document that this covers an
+  upstream behaviour MXD does not directly exercise.
+- Risk: overlapping dependency changes from #767 or #904 create lockfile
+  conflicts. Severity: medium. Likelihood: medium. Mitigation: record exact
+  base commit, keep edits locality-focused, and requalify after integration if
+  either lands.
+
+## Progress
+
+- [x] (2026-12-29 00:00Z) Reconnaissance, branch/session setup, and baseline
+  receipts collected.
+- [x] (2026-12-29 04:15Z) Plan published and baseline recorded in this document.
+- [x] (2026-12-29 04:15Z) `EP-M1` Manifests, lockfile and resolution matrix
+  upgraded to the exact beta and coherent Diesel 2.4 family; fresh isolated
+  resolution recorded.
+- [ ] `EP-M2` Audit assessment (#709), pgtestkit qualification and any required
+  compatibility code changes completed. Audit exception removed and
+  `make audit` passed; all three feature-set typechecks passed; SQLite Clippy
+  and Whitaker passed in `make lint-sqlite`.
+- [ ] `EP-M3` Cross-backend CTE path coverage and prepared-statement identity
+  regression added and passing on SQLite and PostgreSQL. All seven shared
+  scenarios and the SQLite legacy-upgrade test passed (8 tests), and the three
+  `cte_statement_cache` tests passed, including the swapped typed projections.
+  PostgreSQL execution is compiling under shared admission.
+- [ ] `EP-M4` Documentation, adoption report, local gates and hosted CI
+  qualification completed. Docs draft complete and SQLite binding version
+  corrected from build evidence; PostgreSQL and wireframe-only Clippy/Whitaker
+  gates and hosted CI pending.
+- [ ] `EP-M5` Draft PR reviewed through CodeRabbit, reconciled with #361/#863
+  and merged to equilibrium.
+
+## Surprises & discoveries
+
+- Observation: the published `diesel-cte-ext 0.4.0-beta1` manifest has
+  independent `sqlite` and `postgres` features (`diesel-async?/sqlite` and
+  `diesel-async?/postgres`), and its `async` feature adds `diesel-async/tokio`
+  and `async-connection-wrapper`. The old Git pin's `postgres` and `sqlite`
+  features directly enabled `diesel-async` backends. Evidence: extracted beta
+  crate `Cargo.toml` and pinned crate source. Impact: MXD must explicitly enable
+  `async` alongside each backend feature rather than relying on backend
+  features to pull it in.
+- Observation: the pinned base dependency graph contains one `diesel 2.3.14`,
+  `diesel-async 0.9.2`, `diesel_migrations 2.3.2`, `diesel_derives 2.3.4`,
+  `libsqlite3-sys 0.35.0`, `pq-sys 0.7.5`, and Git `diesel-cte-ext 0.1.0`
+  (`1457bb19`). `pgtestkit 0.9.1` appears in PostgreSQL test edges and not in
+  the normal mxd daemon graph. Evidence: `/tmp/mxd-904-baseline/metadata.json`
+  and `/tmp/issue-905/baseline-full-tree-*.txt`.
+- Observation: the current system SQLite is 3.46.1
+  (`pkg-config --modversion sqlite3`), while the baseline
+  `libsqlite3-sys 0.35.0` builds without the bundled feature and links the
+  system library. `libsqlite3-sys` 0.39+ bundles SQLite 3.54.1, and Diesel 2.4
+  expands its range to `<0.41.0`. Impact: the audit exception must be judged
+  against actual linkage and selected version, not only the advisory's
+  bundled-copy wording.
+- Observation: the branch base is `5b86c0c` (an actions-only bump over
+  `970d82c`). Main coverage run `52378748442` at `970d82c` succeeded and is an
+  equivalent baseline qualification receipt for database/protocol tests;
+  push-main run `52381868218` at `5b86c0c` also succeeded. Evidence: GitHub run
+  metadata and `/tmp/issue-905/baseline-coverage-main.log`.
+- Observation: PR #863 is an open draft replacing the Git pin with a released
+  requirement, touching only `Cargo.lock`, `Cargo.toml` and
+  `docs/cte-extension-design.md`; issue #361 is the historical pin-removal
+  task. This issue supplies the beta-specific scope and supersedes that
+  intermediate approach. #904 has uncommitted work in another worktree and #767
+  is a parallel wireframe dependency adoption.
+- Observation: Diesel 2.4 enables `libsqlite3-sys`'s `bundled_bindings`
+  feature, so `libsqlite3-sys` 0.40.0 compiles the pregenerated SQLite 3.54.1
+  bindings (`SQLITE_VERSION_NUMBER = 3054001` and the generated `bindgen.rs`),
+  not the 3.45.3 `min_sqlite_version_3_45_3` binding set. The build script
+  still probes `pkg-config` with `atleast_version("3.45.3")` and emitted
+  `cargo:rustc-link-lib=sqlite3`, so MXD linked the system SQLite 3.46.1 shared
+  library. Evidence: `libsqlite3-sys` 0.40.0 `build.rs` and `sqlite3/`, and
+  `target/debug/build/libsqlite3-sys/4c8ca6aac95f0462/run/stdout`. Impact:
+  documentation was corrected to distinguish the compiled 3.54.1 bindings from
+  the 3.45.3 build-time system-library probe.
+- Observation: the targeted SQLite nextest run with the `test(cte_path_tests)`
+  filter selected only the seven shared scenarios and the legacy-upgrade test;
+  the `cte_statement_cache` integration binary is a separate target and must be
+  selected by `--test cte_statement_cache` or a matching test name. Both runs
+  passed: shared scenarios/upgrade 8/8 and statement cache 3/3. Evidence:
+  `/tmp/issue-905/test-sqlite-cte-2.out` and
+  `/tmp/issue-905/test-sqlite-cache-1.out`.
+- Observation: the application workspace root category is unique by name
+  (`idx_categories_root_name_unique` and `idx_news_categories_unique` on
+  `(name, IFNULL(bundle_id, -1))`), so the shared CTE fixture cannot seed both
+  a root `General` category and nested `General`; it uses root `TopCategory`
+  and nested `General`. Evidence: migrations `00000000000007_align_news_schema`
+  for SQLite and PostgreSQL.
+
+## Decision log
+
+- D1. Decision: keep `diesel-cte-ext` in `[workspace.dependencies]` as the
+  exact requirement `=0.4.0-beta1` with `default-features = false` and
+  `features = ["async"]`, and retain per-backend feature forwarding in the root
+  `sqlite`/`postgres` features. Rationale: one declaration prevents feature
+  divergence across workspace members; explicit `async` is required by beta1;
+  the exact requirement is required by the adoption task and excludes stable
+  0.4. Date/Author: 2026-12-29, agent.
+- D2. Decision: use caret requirements `diesel = "2.4"`,
+  `diesel-async = "0.10"` and `diesel_migrations = "2.4"` consistently in root,
+  `test-util` and `validator`, keeping `default-features = false` and existing
+  feature lists. Rationale: matches repository dependency policy and the beta
+  family's minimum versions; lockfile pins the exact resolved releases.
+  Date/Author: 2026-12-29, agent.
+- D3. Decision: record baseline qualification from existing receipts rather
+  than recompiling a full baseline. Use `5b86c0c` metadata and main coverage run
+  `52378748442`/`52381868218` as evidence; run focused local gates only for
+  candidate and new tests, then rely on hosted CI for full qualification.
+  Rationale: the user explicitly asked to reuse baseline receipts where
+  possible and avoid expensive local full-suite rebuilds on Rohga. Date/Author:
+  2026-12-29, agent.
+- D4. Decision: preserve `pgtestkit` 0.9.1 and its optional `diesel-support`
+  disabled state until the locked graph or tests demonstrate a conflict.
+  Rationale: MXD uses only `async-api`; the optional Diesel edge is not active
+  in the current manifest, and the aligned graph must be verified before
+  proposing a dependency change. Date/Author: 2026-12-29, agent.
+
+- Decision (D5): remove `.cargo/audit.toml` entirely rather than narrowing its
+  ignore list. Evidence: `Cargo.lock` selects `libsqlite3-sys` 0.40.0, the
+  locked feature graph has no `bundled` or `bundled-sqlcipher` feature,
+  `make audit` passes with no advisory exception, and the advisory's vulnerable
+  path is the bundled SQLite copy in `libsqlite3-sys` before 0.39.0. The build
+  links system SQLite 3.46.1 on this host; the developers' guide and users'
+  guide record that host security updates for CVE-2026-119375 remain the
+  operator's responsibility. Date/Author: 2026-12-29, agent.
+- Decision (D6): keep the beta runtime CTE tests in shared backend-agnostic
+  bodies with SQLite and PostgreSQL adapters, and extend the existing
+  PostgreSQL legacy upgrade test with read-only `list_names_at_path` and
+  `list_article_titles` assertions rather than assuming the legacy sequence
+  state for a new synthetic insert. Date/Author: 2026-12-29, agent.
+- Decision (D7): document `libsqlite3-sys` 0.40.0 as compiling the 3.54.1
+  `bundled_bindings` set while probing a system SQLite at 3.45.3 or later;
+  retain the system-linkage evidence and do not claim the crate uses 3.45.3
+  bindings. Rationale: direct crate and generated-file evidence. Date/Author:
+  2026-12-29, agent.
+- Decision (D8): name the shared fixture's root category `TopCategory` while
+  keeping nested `Bundle/General`; this preserves the root/nested path contrast
+  under both backends' unique root-category constraints. Date/Author:
+  2026-12-29, agent.
+- Decision (D9): rename the `SeededFileTree` fields from the uniform `*_id`
+  suffix to `owner`, `folder`, `file` and `alias` after Clippy's
+  `struct_field_names` denied the first SQLite lint run. Date/Author:
+  2026-12-29, agent.
+
+## Outcomes & retrospective
+
+Not yet complete. At completion this section will compare candidate behaviour
+against the baseline on equivalent fixtures, record compiler/lock/runtime
+findings, link any upstream issues, state which CTE paths were exercised and
+which tests were not applicable, and summarize migration guidance and the
+follow-up for replacing the beta pin with stable `0.4.0` once published and
+qualified.
+
+## Context and orientation
+
+- Repository: Marrakesh Express Daemon (MXD), a Rust workspace with resolver 2
+  and edition 2024. Workspace members are `.` (`mxd`), `cli-defs`,
+  `crates/mxd-concurrency`, `crates/mxd-verification`, `fuzz`, `test-util`,
+  `validator` and `tests/rstest-bdd-ui`. There is one tracked lockfile,
+  `Cargo.lock`; all fixture manifests are workspace members, not independent
+  lockfiles.
+- Baseline revision: `5b86c0c9f1dddd7ae4d3c642955ea3084bce9800`, with
+  `/tmp/mxd-904-baseline/metadata.json` recording 461 packages, 8 workspace
+  members, 56 workspace targets and single versions: `diesel 2.3.14`,
+  `diesel-async 0.9.2`, `diesel_migrations 2.3.2`, `diesel_derives 2.3.4`,
+  `libsqlite3-sys 0.35.0`, `pq-sys 0.7.5`, `diesel-cte-ext 0.1.0` from Git
+  `1457bb19`. Lockfile SHA-256 is recorded in
+  `/tmp/issue-905/baseline-sha256.txt`.
+- Toolchain: `rust-toolchain.toml` pins `nightly-2026-12-01`; observed
+  `rustc 1.102.0-nightly (75a3786af 2026-11-30)` and
+  `cargo 1.102.0-nightly (39eba940b 2026-11-27)`. The beta's MSRV is Rust 1.88;
+  MXD's application requirement documented in `docs/developers-guide.md` is
+  Rust 1.94 or newer.
+- Build gates: Makefile targets wrap `cargo fmt --all -- --check`,
+  `mdtablefix --check`,
+  `cargo check`/`cargo clippy --workspace --all-targets -- -D warnings`,
+  Whitaker, `cargo nextest` (fallback `cargo test`), and documentation tests.
+  Feature sets are SQLite `--features "sqlite test-support"`, PostgreSQL
+  `--no-default-features --features "postgres test-support legacy-networking"`,
+  and wireframe-only
+  `--no-default-features --features "sqlite toml test-support"`. `make fetch`
+  runs `cargo fetch --locked`; post-fetch commands use `--offline --locked`.
+- Test inventory baseline: 239 Rust source files and 505 test/attribute
+  occurrences; 56 workspace targets. Existing relevant suites include
+  `tests/news_categories.rs` (root/nested/trailing-slash/empty/invalid-path
+  category listing over TCP), `tests/news_articles.rs` (article path lookup,
+  listing, creation and rollback-related paths),
+  `tests/file_nodes_repository.rs` (path and alias resolution through
+  `build_test_db`), `src/db/tests/file_node_tests/` (shared backend-agnostic
+  and PostgreSQL embedded tests), `tests/news_*`,
+  `tests/sqlite_audit_rejection.rs`, `tests/postgres_harness_isolation.rs`,
+  validator suites, and workflow contract tests under
+  `tests/workflow_contracts/`.
+- CTE inventory: MXD uses `diesel-cte-ext` only through the recursive
+  `builders::with_recursive`/`WithRecursive` path:
+  - `src/news_path.rs::build_path_cte` and `build_path_cte_with_conn` build
+    bundle and category path CTEs from `CTE_SEED_SQL`, backend-specific
+    `BUNDLE_STEP_SQL`/`CATEGORY_STEP_SQL` and `BUNDLE_BODY_SQL`/
+    `CATEGORY_BODY_SQL` (SQLite uses `json_each`, PostgreSQL uses
+    `json_array_elements_text ... WITH ORDINALITY`).
+  - `src/db/bundles.rs::bundle_id_from_path` and
+    `src/db/categories.rs::category_id_from_path` call the async CTE builder
+    and are reached through `list_names_at_path`, `get_article`,
+    `list_article_titles` and `create_root_article` (the latter inside an async
+    `conn.transaction` closure).
+  - `src/db/file_path.rs::build_path_cte`/`build_path_cte_with_conn` and
+    `src/db/files.rs::file_node_id_from_path` resolve `file_nodes` paths for
+    `resolve_file_node_path`, `list_child_file_nodes` and ACL/alias flows.
+  - `src/db/audit/probes.rs` uses raw Diesel `sql_query` probes for recursive
+    CTE and JSON1 capability checks, not `diesel-cte-ext`.
+  - Pool-mediated server paths reach these through `src/news_handlers/`
+    (`handle_category_list`, `handle_article_titles`, `handle_article_data`)
+    and `src/db/connection.rs` (`SyncConnectionWrapper<SqliteConnection>` on
+    SQLite, `AsyncPgConnection` on PostgreSQL, `bb8::Pool` via
+    `AsyncDieselConnectionManager`).
+- No non-recursive `WithCte` production call exists in MXD; the beta's
+  prepared-statement identity correction for `WithCte` therefore requires a
+  focused minimal consumer regression in MXD's test suite, explicitly marked as
+  covering upstream behaviour not reached by daemon queries. The recursive
+  `WithRecursive` path is also non-static in beta1 and must be exercised on a
+  reused connection with distinct runtime bind/SQL values.
+- Fixtures: `test-util/src/fixtures/mod.rs` and `test-util/src/postgres/`
+  provision SQLite temporary files and pgtestkit embedded clusters; PostgreSQL
+  tests use `PostgresTestDb::new_async`, `#[fixture] postgres_db` and
+  `with_embedded_pg`; `test-util/src/server/mod.rs` launches real server
+  binaries with SQLite or PostgreSQL. Existing setup helpers include
+  `setup_news_categories_root_db`, `setup_news_categories_nested_db`,
+  `setup_news_db`, `setup_news_with_article`, `setup_login_db` and
+  `setup_files_db`.
+- Documentation to update: `docs/cte-extension-design.md` (currently describes
+  v0.1.0, always-enabled `async`, and old feature forwarding), `docs/design.md`
+  (CTE dependency history and versions), `docs/developers-guide.md` (SQLite
+  linkage/audit and dependency notes), and a concise adoption report under
+  `docs/` or the PR body. Keep `docs/CONTENTS.md` and
+  `docs/repository-layout.md` synchronized if a new report page is added.
+- Skills used for this work: `execplans`, `rust-router`,
+  `hexagonal-architecture`, `codegraph-mcp`; use `firecrawl-mcp` only for
+  external dependency/source research gaps.
+
+## Conformance basis
+
+Upstream artefacts inspected:
+
+- `diesel-cte-ext` v0.4.0-beta1 release tag and published crate (crate tarball
+  SHA-256 `3cf03560e2802e1cf69e55b6bacfb77432f85332a1387bf6af26980031af65ac`,
+  `.cargo_vcs_info.json` commit `582c8b38759633e7e67a5e2247717c2170c8fed1`),
+  including `docs/v0-4-0-migration-guide.md` and
+  `docs/releases/v0.4.0-beta1.md`.
+- `diesel` 2.4.1, `diesel-async` 0.10.1, `diesel_migrations` 2.4.0 metadata
+  (Rust 1.88 MSRV; Diesel 2.4 `RunQueryDslSupport`; independent backend
+  features).
+- Repository guidance: `AGENTS.md`, `docs/developers-guide.md`,
+  `docs/users-guide.md`, `docs/cte-extension-design.md`, `docs/design.md`, and
+  issues #361, #709, #767, #904 and #905.
+
+Derived requirements (`REQ`) and baseline-to-target gaps (`GAP`):
+
+```plaintext
+REQ-beta-pin        -> EP-M1 -> locked metadata/tree shows crates.io 0.4.0-beta1
+REQ-diesel-family   -> EP-M1 -> no duplicate/incompatible Diesel packages
+REQ-fresh-resolve   -> EP-M1 -> isolated consumer without lockfile resolves beta
+REQ-audit-709       -> EP-M2 -> selected libsqlite3-sys and audit evidence
+REQ-pgtestkit       -> EP-M2 -> 0.9.1 coexists in PostgreSQL test graph
+REQ-cte-paths       -> EP-M3 -> both backends exercise bundle/category/file paths
+REQ-stmt-identity   -> EP-M3 -> distinct runtime SQL on shared connection
+REQ-regression      -> EP-M3 -> existing assertions/scenarios preserved
+REQ-real-suites     -> EP-M4 -> hosted CI and local targeted gates pass
+REQ-report          -> EP-M4 -> adoption report with exact versions and links
+GAP-git-pin         -> EP-M1 -> manifest currently points at Git 1457bb19
+GAP-diesel-split    -> EP-M1 -> beta requires Diesel 2.4/diesel-async 0.10
+GAP-audit-pending   -> EP-M2 -> RUSTSEC-2026-0459 exception review date passed
+GAP-cte-regression  -> EP-M3 -> no prepared-statement identity regression
+```
+
+## Verification plan
+
+Invariants, lemmas and axioms:
+
+- Invariant I1 (resolution): every manifest and the single lockfile resolve
+  exactly one `diesel-cte-ext 0.4.0-beta1` from
+  `registry+https://github.com/rust-lang/crates.io-index`, with no Git/path
+  source; one coherent Diesel family (`diesel 2.4.x`, `diesel-async 0.10.x`,
+  `diesel_migrations 2.4.x`, `diesel_derives 2.4.x`) and no unintended backend
+  feature in a normal daemon edge. Verification: `cargo metadata --locked`,
+  `cargo tree -e normal` and `-e all` for SQLite, PostgreSQL, wireframe-only,
+  validator and workspace members; fresh checkout resolution with no inherited
+  lockfile. Non-vacuity: the old pin and any duplicate version would make the
+  assertion fail.
+- Invariant I2 (path semantics): for representative root, nested, trailing
+  slash, empty and absent paths, bundle/category/file resolution returns the
+  same rows, ordering and errors as baseline, and recursive CTEs terminate on
+  finite path lengths and missing segments. Verification: cross-backend
+  integration tests using existing fixture helpers, including negative controls
+  for invalid/absent paths and transactional rollback on `create_root_article`.
+  Non-vacuity: tests assert concrete IDs/names and failure variants, not only
+  query success.
+- Invariant I3 (prepared-statement identity): successive executions on one
+  connection using distinct runtime CTE names/columns or different SQL return
+  their own rows and cannot reuse a cached statement for another query.
+  Verification: focused minimal consumer regression using `WithCte` (marked
+  upstream-only coverage) and recursive CTE reuse through MXD's path helpers; a
+  deliberately stale cache or old static QueryId implementation must make it
+  fail.
+- Invariant I4 (audit and linkage): the selected `libsqlite3-sys` and
+  linkage mode determine whether RUSTSEC-2026-0459 applies; `cargo audit`
+  passes without the exception only when the vulnerable path is absent.
+  Verification: inspect locked version, build script/features, `pkg-config`,
+  build logs and audit output; record system SQLite 3.46.1 versus bundled
+  3.54.1 behavior. Axiom: the advisory and crate build scripts are external
+  interfaces, exercised through actual builds and audit.
+- Invariant I5 (compatibility): existing PostgreSQL/SQLite/wireframe/member
+  and validator suites preserve non-vacuity and pass; `pgtestkit 0.9.1` remains
+  compatible. Verification: `make check-locked`, `make check-fmt`,
+  `make typecheck`, targeted `make test-sqlite`, `make test-postgres`,
+  `make test-wireframe-only`, `make test-members`, validator suites, and hosted
+  pull-request CI. A failing test is reported, not skipped.
+
+Verification methods are proportionate: finite `rstest`/integration cases for
+backend path matrices and CLI/startup paths; focused unit tests for SQL
+building/QueryId properties; `cargo metadata`/`tree` for resolution; real
+database execution for SQL behaviour. No formal proof is warranted for a
+dependency upgrade; the proof obligation is verification through real
+interfaces and negative controls.
+
+## Milestones
+
+### EP-M1 — Manifest, lockfile and resolution matrix
+
+Replace the Git pin with the exact beta requirement and remove the stale TODO;
+upgrade `diesel`, `diesel-async` and `diesel_migrations` coherently in the root,
+`test-util` and `validator` manifests. Regenerate `Cargo.lock` with a focused
+update. Record locked metadata/tree for normal and test edges, confirm beta
+registry source and single Diesel family, and run a fresh isolated checkout
+resolution without an inherited lockfile. Acceptance: locked metadata/tree
+assertions pass, `make check-locked` passes, and the isolated consumer resolves
+exact beta1 from crates.io. Recovery: revert manifest and lockfile change
+atomically if resolution cannot be made coherent.
+
+### EP-M2 — Audit, pgtestkit and compatibility code
+
+Assess #709 from the actual selected `libsqlite3-sys`, features, build-script
+linkage and system SQLite version; run `cargo audit`/`make audit`; remove
+`.cargo/audit.toml` only with evidence, otherwise update rationale and link.
+Qualify `pgtestkit 0.9.1` in the PostgreSQL test graph. Compile the affected
+feature sets and fix any MXD-owned Diesel 2.4/diesel-async 0.10 API or bound
+changes while preserving architecture. Acceptance: audit result recorded,
+pgtestkit has one compatible version and no accidental Diesel edge, and all
+three feature-set checks pass. Recovery: keep the exception with documented
+evidence if the vulnerable path remains; file an upstream issue rather than
+patching dependencies.
+
+### EP-M3 — CTE path coverage and prepared-statement regression
+
+Add targeted tests for every production CTE path on SQLite and PostgreSQL:
+bundle/category lookup (root, nested, trailing slash, empty/absent, invalid),
+file-node path/alias resolution, pool-mediated server category/article paths,
+and transaction rollback/error behavior in `create_root_article`. Add a focused
+minimal consumer regression for the beta `WithCte` prepared-statement identity
+correction using distinct runtime CTE names/columns or SQL on one connection,
+with distinguishable rows, and explicitly mark that MXD does not use
+non-recursive `WithCte` in production. Add recursive CTE reuse coverage for
+`WithRecursive`. Acceptance: new tests fail for the old static-QueryId
+behaviour/incorrect SQL and pass on beta1; existing assertions and scenarios
+remain intact; no database mocks or skips replace real execution.
+
+### EP-M4 — Documentation, report and qualification
+
+Update `docs/cte-extension-design.md`, `docs/design.md` and
+`docs/developers-guide.md` for the exact beta pin, independent backend/async
+features, Diesel 2.4/diesel-async 0.10, correctness fix and audit/linkage
+facts. Add a concise beta adoption report with MXD/upstream revisions and
+versions, graph and hosted-run links, exercised scenarios, baseline/candidate
+differences, upstream issue links if any, migration recommendations and the
+stable-v0.4.0 follow-up. Run `make fmt`/`make check-fmt`, Markdown gates,
+focused local gates and hosted PR CI; compare against baseline receipts.
+Acceptance: documentation gates pass, CI is green on the milestone commit, and
+report facts match actual outputs.
+
+### EP-M5 — PR, review, reconciliation and merge
+
+Commit checkpoint work with `[skip ci]`, push each commit, and create a draft
+PR titled with `(#905)` and body containing `Closes #905` plus the Lody session
+link in `## References`. Run `coderabbit review --agent` after major
+milestones, clear all concerns, reconcile #361/#863 and overlapping #767/#904,
+and use `$pr-babysitting` until equilibrium and merge. Acceptance: PR merged or
+an intractable impasse reported with evidence.
+
+## Revision note
+
+Revision 1, 2026-12-29: initial self-contained plan created during
+reconnaissance, recording baseline receipts, constraints, verification plan and
+milestones for issue #905.
+
+Revision 2, 2026-12-29: recorded audit-exception removal (D5), backend test
+adapter decisions (D6), updated EP-M1 completion and EP-M2/EP-M3 status, and
+kept remaining work explicit pending the admission-queued SQLite typecheck.
+
+Revision 3, 2026-12-29: corrected the `libsqlite3-sys` bindings/probe fact
+(D7), fixed the shared root-category fixture name for backend uniqueness (D8),
+recorded the build-artifact evidence, and noted that SQLite typecheck completed
+while PostgreSQL typecheck remains admission-queued.
+
+Revision 4, 2026-12-29: recorded completed PostgreSQL and wireframe-only
+typechecks, the successful SQLite Clippy/Whitaker gate, and the Clippy
+`struct_field_names` fix (D9); execution of the new database tests remains in
+progress.
+
+Revision 5, 2026-12-29: recorded the passing targeted SQLite shared scenarios,
+legacy-upgrade test and statement-cache regression, plus the observation that
+the integration test target needs its own nextest selection. PostgreSQL
+targeted execution remains in progress.

@@ -22,9 +22,14 @@ Building the default `sqlite` feature therefore needs the system development
 files, such as `libsqlite3-dev` on Debian-derived systems or `sqlite-devel` on
 RPM-derived ones.
 
-The linked library must be 3.35.0 or later, because the `sqlite` Cargo feature
-enables Diesel's `returning_clauses_for_sqlite_3_35`. It must also provide the
-`JSON1` extension's `json_each` function and support recursive common table
+The `libsqlite3-sys` 0.40.0 crate linked through Diesel 2.4 is built with
+Diesel's `bundled_bindings` feature, so its pregenerated bindings are the
+SQLite 3.54.1 set; its build script still probes `pkg-config` for a system
+library of at least 3.45.3. MXD's own SQLite feature additionally enables
+Diesel's `returning_clauses_for_sqlite_3_35`; the runtime startup audit still
+enforces its 3.35.0 floor for MXD's queries, but the bound library should be
+3.45.3 or later to match the build probe. It must also provide the `JSON1`
+extension's `json_each` function and support recursive common table
 expressions.[^1]
 
 To inspect the library that `pkg-config` would supply, run:
@@ -52,6 +57,27 @@ actually linked to, on the legacy server, the Wireframe server, and the
     can therefore pass the version check while still lacking `json_each`, which
     is why the audit probes for the function rather than trusting the version
     alone.
+
+`libsqlite3-sys` 0.40.0 is selected with the default
+`min_sqlite_version_3_45_3` feature and Diesel's `bundled_bindings` feature, not
+`bundled` or `bundled-sqlcipher`. Source builds therefore link the system
+library rather than embedding SQLite, while using the crate's pregenerated
+3.54.1 bindings. If the build cannot probe a suitable system library it falls
+back to linking the system `sqlite3` library directly; check the `pkg-config`,
+`SQLITE3_LIB_DIR` or `SQLITE3_STATIC` selection as described above. On the
+development host used for the #905 qualification, `pkg-config` reported system
+SQLite 3.46.1 and the build emitted `cargo:rustc-link-lib=sqlite3`, linking the
+shared library; no static `libsqlite3.a` was installed, so `SQLITE3_STATIC=1`
+could not be built locally.
+
+RUSTSEC-2026-0459 affects `libsqlite3-sys` before 0.39.0. Its vulnerable path
+is the SQLite copy bundled by that crate; a build linking a system SQLite is
+exposed only to that system library's version. Diesel 2.4 permits
+`libsqlite3-sys` 0.40.0, which is patched, and MXD enables no bundled SQLite
+feature. The `.cargo/audit.toml` exception for the advisory was therefore
+removed after #905's qualification. Hosts linking a system SQLite older than
+3.54.0 still need their distro's security update for CVE-2026-119375; the
+startup audit checks capabilities, not that advisory.
 
 ### Build-tool resolution
 
@@ -104,7 +130,9 @@ manifest directories that have an adjacent `Cargo.lock`. Workspace member
 manifests without their own lockfile are covered by the root workspace lockfile
 and are reported as skipped rather than failing the audit before the root check
 runs. This keeps the root workspace, auxiliary crates, and standalone lockfiles
-under the same advisory check used by CI.
+under the same advisory check used by CI. The repository carries no advisory
+exceptions: the #709 exception for RUSTSEC-2026-0459 was removed once
+`libsqlite3-sys` 0.40.0 (patched, un-bundled) was selected in `Cargo.lock`.
 
 ### Makefile PATH handling via `TOOL_PATH_PREFIX`
 

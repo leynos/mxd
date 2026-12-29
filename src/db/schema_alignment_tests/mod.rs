@@ -21,6 +21,9 @@ mod postgres_tests;
 #[cfg(feature = "sqlite")]
 mod sqlite_tests;
 
+#[cfg(feature = "sqlite")]
+pub(crate) use self::sqlite_tests::setup_sqlite_legacy_schema;
+
 /// Convenience alias for fallible test operations in schema alignment tests.
 pub(crate) type TestResult<T> = Result<T, anyhow::Error>;
 
