@@ -1,7 +1,7 @@
 //! Ensure intentionally manual scenario bindings keep complete feature coverage.
 //!
 //! Most suites discover their scenarios through `scenarios!`, which needs no
-//! hand-written binding. The suites below use `#[scenario]` explicitly for a
+//! handwritten binding. The suites below use `#[scenario]` explicitly for a
 //! deliberate reason (index selection, feature-gated runtime selection, or an
 //! owning handshake world), so this guard checks that each manually bound
 //! feature still has exactly one binding per scenario.

@@ -10,6 +10,13 @@ struct World {
     recorded: Option<u32>,
 }
 
+// `rustfmt`'s `fn_single_line` keeps this a one-liner, and the `fixture`
+// expansion wraps the body in braces, so the lint is unavoidable here.
+#[expect(
+    clippy::allow_attributes,
+    reason = "rustc compiler does not emit expected lint"
+)]
+#[allow(unused_braces, reason = "rstest-bdd macro expansion produces braces")]
 #[fixture]
 fn world() -> World { World::default() }
 

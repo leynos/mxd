@@ -122,19 +122,19 @@ edition or Polonius policy changes.
 
 ### v0.6.1 patch applicability
 
-| Change                           | Evidence and disposition                                                                                                                                                                                                                                                                                                                       |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Underscore fixture normalization | Existing `tests/rstest_bdd_migration.rs` fixture-key cases retain implicit normalization, one-underscore removal, and explicit preservation.                                                                                                                                                                                                   |
-| Aliased step errors and payloads | `tests/rstest_bdd_migration.rs` pins `ConsumerResult<T>` `Err` propagation and successful typed overrides.                                                                                                                                                                                                                                     |
-| Fallible fixtures/results        | The suspension canary proves a fallible async step returns a value that overrides the matching `actual` fixture and that a failing async step stops later steps. `tests/rstest_bdd_migration.rs` retains aliased `Result` success and error propagation and now pins a `Result<FallibleWorld, String>` fixture: its inner world is inserted with `?`, mutated across steps, and a failing fixture returns `fixture initialization failed` to the caller of an ignored generated probe. No private lint macro is used. |
+| Change                           | Evidence and disposition                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Underscore fixture normalization | Existing `tests/rstest_bdd_migration.rs` fixture-key cases retain implicit normalization, one-underscore removal, and explicit preservation.                                                                                                                                                                                                                                                                                                                                                                                |
+| Aliased step errors and payloads | `tests/rstest_bdd_migration.rs` pins `ConsumerResult<T>` `Err` propagation and successful typed overrides.                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Fallible fixtures/results        | The suspension canary proves a fallible async step returns a value that overrides the matching `actual` fixture and that a failing async step stops later steps. `tests/rstest_bdd_migration.rs` retains aliased `Result` success and error propagation and now pins a `Result<FallibleWorld, String>` fixture: its inner world is inserted with `?`, mutated across steps, and a failing fixture returns `fixture initialization failed` to the caller of an ignored generated probe. No private lint macro is used.       |
 | Tokio async step suspension      | `TokioHarness` now awaits async steps to completion; a focused canary proves a controlled-channel suspension mutates borrowed world state, with mixed sync/async, fallible return, error propagation, teardown and runtime-availability checks. The three named-binding workaround suites (`create_user_bdd`, `wireframe_handshake_metadata`, `wireframe_transaction_encoding`) return to file-scoped `scenarios!` with explicit `TokioHarness`; their socket, timer, channel and SQLite I/O is now awaited by the harness. |
-| Outline placeholders             | Negative search: no `Scenario Outline`, `Examples:`, or angle-bracket tokens exist in tracked feature files. The literal-token and single-substitution semantics have no current local consumer. A typo in a local feature cannot be a misspelt outline placeholder because no outline exists.                                                 |
-| DocString media types            | Negative search: no `"""` or backtick DocString fences are present in tracked feature files, and no step consumes DocStrings; there is no consumer-side stripping to remove. Significant-whitespace behaviour has no local consumer.                                                                                                           |
-| Outline data tables/empty rows   | Negative search: no Outlines, `Examples:`, data tables, or Background-bearing Outlines exist in tracked feature files. Rows are therefore not skipped or renumbered locally.                                                                                                                                                                   |
-| Punctuated tag filters           | Negative search: no `tags =` filter or colon/full-stop tag exists in tracked `.rs` or `.feature` files; only `@create-user` labels a feature. Exact matching is unaffected locally.                                                                                                                                                            |
-| Private upstream lint macro      | Negative search: no `rstest_bdd_test_macros` or `allow_fixture_expansion_lints` exists in repository code or manifests; the v0.6.1 guides mention the old attribute only in migration advice.                                                                                                                                                  |
-| Synchronous custom adapters      | No custom `HarnessAdapter` is implemented in mxd. The v0.6.1 harness addition is additive: a synchronous adapter keeps calling `run` and is not automatically async. An adapter that drives its own executor can opt in through `request.run_async(context)`. #769 (prove the custom contract) and PR #401 (design still records the v0.6.0 one-poll text) remain separate; local `docs/developers-guide.md` records the v0.6.1 contract without implementing the lifecycle. |
-| Dependency lockstep              | The six published family packages must update together because 0.6.1 macros call the 0.6.1 async runner.                                                                                                                                                                                                                                       |
+| Outline placeholders             | Negative search: no `Scenario Outline`, `Examples:`, or angle-bracket tokens exist in tracked feature files. The literal-token and single-substitution semantics have no current local consumer. A typo in a local feature cannot be a misspelt outline placeholder because no outline exists.                                                                                                                                                                                                                              |
+| DocString media types            | Negative search: no `"""` or backtick DocString fences are present in tracked feature files, and no step consumes DocStrings; there is no consumer-side stripping to remove. Significant-whitespace behaviour has no local consumer.                                                                                                                                                                                                                                                                                        |
+| Outline data tables/empty rows   | Negative search: no Outlines, `Examples:`, data tables, or Background-bearing Outlines exist in tracked feature files. Rows are therefore not skipped or renumbered locally.                                                                                                                                                                                                                                                                                                                                                |
+| Punctuated tag filters           | Negative search: no `tags =` filter or colon/full-stop tag exists in tracked `.rs` or `.feature` files; only `@create-user` labels a feature. Exact matching is unaffected locally.                                                                                                                                                                                                                                                                                                                                         |
+| Private upstream lint macro      | Negative search: no `rstest_bdd_test_macros` or `allow_fixture_expansion_lints` exists in repository code or manifests; the v0.6.1 guides mention the old attribute only in migration advice.                                                                                                                                                                                                                                                                                                                               |
+| Synchronous custom adapters      | No custom `HarnessAdapter` is implemented in mxd. The v0.6.1 harness addition is additive: a synchronous adapter keeps calling `run` and is not automatically async. An adapter that drives its own executor can opt in through `request.run_async(context)`. #769 (prove the custom contract) and PR #401 (design still records the v0.6.0 one-poll text) remain separate; local `docs/developers-guide.md` records the v0.6.1 contract without implementing the lifecycle.                                                |
+| Dependency lockstep              | The six published family packages must update together because 0.6.1 macros call the 0.6.1 async runner.                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 *Table 2: v0.6.1 changes and repository evidence.*
 
@@ -203,20 +203,21 @@ CARGO_NET_OFFLINE=true cargo test --offline --locked --features "sqlite test-sup
   --test transaction_streaming --test outbound_messaging_bdd
 ```
 
-passed with these per-target results: `bdd_binding_coverage` 5 passed; the three
-migrated suites 2 passed (`create_user_bdd`), 3 passed
+passed with these per-target results: `bdd_binding_coverage` 5 passed; the
+three migrated suites 2 passed (`create_user_bdd`), 3 passed
 (`wireframe_handshake_metadata`) and 11 passed
 (`wireframe_transaction_encoding`, including the newly discovered empty
-`Transaction` `TryFrom` scenario); `tokio_harness_canary` 4 passed and 2 ignored
-probes; `rstest_bdd_migration` 8 passed and 1 ignored probe (aliased `Result`,
-fixture keys, fallible fixture success, and failing fixture error propagation);
-`transaction_streaming` 3 passed and `outbound_messaging_bdd` 2 passed. The new
+`Transaction` `TryFrom` scenario); `tokio_harness_canary` 4 passed and 2
+ignored probes; `rstest_bdd_migration` 8 passed and 1 ignored probe (aliased
+`Result`, fixture keys, fallible fixture success, and failing fixture error
+propagation); `transaction_streaming` 3 passed and `outbound_messaging_bdd` 2
+passed. The new
 `wireframe_transaction_encoding_encodes_a_valid_empty_transaction_via_tryfrom_and_matches_legacy_encoding`
-test appeared and passed with no Rust binding, proving automatic discovery. The
-first run exposed two compile errors in the new code (an `include_str!` path
-that needed `runtime_selection_bdd.rs` relative to `tests/`, and a missing
-`given` macro import in `tests/rstest_bdd_migration.rs`); both were fixed and the
-rerun is the evidence above. Evidence:
+test appeared and passed with no Rust binding, proving automatic discovery.
+The first run exposed two compile errors in the new code (an `include_str!`
+path that needed `runtime_selection_bdd.rs` relative to `tests/`, and a missing
+`given` macro import in `tests/rstest_bdd_migration.rs`); both were fixed and
+the rerun is the evidence above. Evidence:
 `/tmp/migration-tests-issue904-issue-904-adopt-rstest-bdd-v0-6-1-and-retire-the-tokio-harness-workaround-2.out`.
 The same eight selected targets passed under the focused PostgreSQL lane
 (`--offline --locked --no-default-features --features "postgres test-support legacy-networking"`):
@@ -242,10 +243,10 @@ The UI contracts and full sequential gate record remain pending.
 Before the migration the root feature inventory was 18 files and 83 scenarios
 (baseline recorded above), plus the two UI feature files with one scenario
 each. The committed canary added two feature files and three scenarios (86
-scenarios total at commit `9ec5ca4`). The migration adds the empty
-`Transaction` `TryFrom` discovery scenario (87 root scenarios in 20 feature
-files), two fallible-fixture migration scenarios (89 root scenarios), and one
-UI `mutable_world.feature` scenario (three UI scenarios across two files). All
+scenarios total at commit `9ec5ca4`). The migration adds the empty `Transaction`
+`TryFrom` discovery scenario (87 root scenarios in 20 feature files), two
+fallible-fixture migration scenarios (89 root scenarios), and one UI
+`mutable_world.feature` scenario (three UI scenarios across two files). All
 three migrated suites preserved their original scenario counts (2, 3 and 10
 before discovery adds the 11th encoding scenario); the replaced manual bindings
 were 2 named `create_user_bdd` bindings, 3 named `wireframe_handshake_metadata`
