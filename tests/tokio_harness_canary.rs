@@ -240,7 +240,9 @@ fn error_after_suspending_records_failure_without_pass() {
     let failure = catch_unwind(AssertUnwindSafe(error_after_suspending_probe))
         .err()
         .map(|payload| panic_message(payload.as_ref()));
-    let failure_message = failure.unwrap_or_else(|| panic!("the error scenario should fail"));
+    let Some(failure_message) = failure else {
+        panic!("the error scenario should fail");
+    };
     assert!(
         failure_message.contains("canary step failure"),
         "failure must carry the step error: {failure_message}"
