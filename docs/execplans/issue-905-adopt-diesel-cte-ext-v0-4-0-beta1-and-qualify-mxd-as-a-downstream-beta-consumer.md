@@ -8,10 +8,12 @@ be kept up to date as work proceeds.
 Status: IN PROGRESS
 
 Branch:
-`issue-905-adopt-diesel-cte-ext-v0-4-0-beta1-and-qualify-mxd-as-a-downstream-beta-consumer`
 
-Roadmap item: none. This is dependency qualification work tracked by
-<https://github.com/leynos/mxd/issues/905>.
+```plaintext
+issue-905-adopt-diesel-cte-ext-v0-4-0-beta1-and-qualify-mxd-as-a-downstream-beta-consumer
+```
+
+Roadmap item: none. Tracked by issue #905[^1].
 
 No `PLANS.md` was found in the repository root.
 
@@ -274,19 +276,18 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
 
 ## Outcomes & retrospective
 
-Hosted CI run <https://github.com/leynos/mxd/actions/runs/52613906598> at
-`43038c6` passed all jobs: the SQLite coverage suite (809 passed, 1 skipped),
-PostgreSQL coverage suite (781 passed, 1 skipped), all three `build-test`
-Clippy/Whitaker legs, `validator-sqlite`, `docs-tooling`, `build-test-result`,
-`Kani` and the release/analysis workflows. The shared CTE scenarios,
-legacy-upgrade checks and prepared-statement regression preserve the baseline
-rows, ordering, errors and rollback semantics on both backends; no upstream
-`diesel-cte-ext` defect was found. Migration friction was limited to the
-explicit beta pin, the required `async` feature, the coherent Diesel 2.4 family
-upgrade, and two CI-side issues fixed here: the pre-existing `tiny_http`
-advisory and the `generate-coverage` action's stale Cargo registry cache.
-Stable v0.4.0 adoption remains a follow-up after upstream publishes and MXD
-requalifies it.
+Hosted CI run 52613906598[^2] at `43038c6` passed all jobs: the SQLite coverage
+suite (809 passed, 1 skipped), PostgreSQL coverage suite (781 passed, 1
+skipped), all three `build-test` Clippy/Whitaker legs, `validator-sqlite`,
+`docs-tooling`, `build-test-result`, `Kani` and the release/analysis workflows.
+The shared CTE scenarios, legacy-upgrade checks and prepared-statement
+regression preserve the baseline rows, ordering, errors and rollback semantics
+on both backends; no upstream `diesel-cte-ext` defect was found. Migration
+friction was limited to the explicit beta pin, the required `async` feature,
+the coherent Diesel 2.4 family upgrade, and two CI-side issues fixed here: the
+pre-existing `tiny_http` advisory and the `generate-coverage` action's stale
+Cargo registry cache. Stable v0.4.0 adoption remains a follow-up after upstream
+publishes and MXD requalifies it.
 
 ## Context and orientation
 
@@ -560,3 +561,7 @@ Revision 8, 2026-12-29: recorded the second hosted CI failure—the
 `generate-coverage` action restoring a stale Cargo registry over the fresh
 fetch—and its `cache-provider: external` fix with a workflow contract; the
 corrected tip is qualifying in hosted CI.
+
+[^1]: <https://github.com/leynos/mxd/issues/905>
+
+[^2]: <https://github.com/leynos/mxd/actions/runs/52613906598>

@@ -15,12 +15,7 @@ needed before replacing the beta pin with stable v0.4.0.
   with `.cargo_vcs_info.json` commit `582c8b38759633e7e67a5e2247717c2170c8fed1`
   and checksum
   `3cf03560e2802e1cf69e55b6bacfb77432f85332a1387bf6af26980031af65ac`.
-- Release notes:
-  <https://github.com/leynos/diesel-cte-ext/releases/tag/v0.4.0-beta1>;
-  migration guide:
-  <https://github.com/leynos/diesel-cte-ext/blob/v0.4.0-beta1/docs/v0-4-0-migration-guide.md>;
-  publication workflow run:
-  <https://github.com/leynos/diesel-cte-ext/actions/runs/52431720132>.
+- Release notes[^1]; migration guide[^2]; publication workflow run[^3].
 - Locked graph (root `Cargo.lock`, 466 packages): `diesel` 2.4.1,
   `diesel-async` 0.10.1, `diesel_migrations` 2.4.0, `diesel_derives` 2.4.1,
   `diesel-cte-ext` 0.4.0-beta1 from
@@ -86,8 +81,7 @@ Diesel edge. A fresh isolated consumer with no inherited lockfile resolved
 - Existing protocol and startup paths: the repository's SQLite, PostgreSQL,
   wireframe-only, workspace-member, migration, startup/audit and validator
   suites are run through the normal local gates and hosted pull-request CI. The
-  qualifying hosted CI run is
-  <https://github.com/leynos/mxd/actions/runs/52613906598> at candidate
+  qualifying hosted CI run is 52613906598[^4] at candidate
   `43038c68739f4bdfb8c7de98c2697afc1c95c8f4`: the coverage job ran 809 SQLite
   tests (809 passed, 1 pre-existing skip) and 781 PostgreSQL tests (781 passed,
   1 pre-existing skip), with `generate-coverage` reporting `provider=external`,
@@ -175,3 +169,11 @@ and the full test suites. Paths not exercised: production non-recursive
 `WithCte` (MXD has no production call site), a locally statically linked SQLite
 build (no static library on the host), and performance benchmarking (no
 comparable methodology).
+
+[^1]: <https://github.com/leynos/diesel-cte-ext/releases/tag/v0.4.0-beta1>
+
+[^2]: <https://github.com/leynos/diesel-cte-ext/blob/v0.4.0-beta1/docs/v0-4-0-migration-guide.md>
+
+[^3]: <https://github.com/leynos/diesel-cte-ext/actions/runs/52431720132>
+
+[^4]: <https://github.com/leynos/mxd/actions/runs/52613906598>

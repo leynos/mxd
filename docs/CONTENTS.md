@@ -118,7 +118,7 @@ Documents for project planning and tracking progress.
   measurable tasks.
 - [`postmortems/pgtestkit-v0-9-0-adoption.md`](postmortems/pgtestkit-v0-9-0-adoption.md)
   — Post-adoption assessment of pgtestkit 0.9.0.
-- [`postmortems/diesel-cte-ext-v0-4-0-beta1-adoption.md`](postmortems/diesel-cte-ext-v0-4-0-beta1-adoption.md)
+- [`postmortems/diesel-cte-ext-v0-4-0-beta1-adoption.md`][diesel-cte-beta1]
   — Downstream qualification report for the diesel-cte-ext v0.4.0-beta1
   adoption.
 - [`migration-plan-moving-mxd-protocol-implementation-to-wireframe.md`](migration-plan-moving-mxd-protocol-implementation-to-wireframe.md)
@@ -158,6 +158,8 @@ Quick reference and miscellaneous documentation.
 - [`mermaid-validation.md`](mermaid-validation.md) — Validating Mermaid
   diagrams in documentation.
 - [`codescene-cli.md`](codescene-cli.md) — CodeScene CLI notes.
+
+[diesel-cte-beta1]: postmortems/diesel-cte-ext-v0-4-0-beta1-adoption.md
 
 ## Document conventions
 
