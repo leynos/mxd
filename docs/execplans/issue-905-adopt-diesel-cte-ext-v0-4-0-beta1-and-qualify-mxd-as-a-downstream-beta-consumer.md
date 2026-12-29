@@ -562,6 +562,11 @@ Revision 8, 2026-12-29: recorded the second hosted CI failure—the
 fetch—and its `cache-provider: external` fix with a workflow contract; the
 corrected tip is qualifying in hosted CI.
 
+Revision 9, 2026-12-29: hosted CI run 52613906598 at `43038c6` passed all jobs
+and was recorded in the report; CodeRabbit's four documentation style findings
+were fixed (fenced branch name, wrapped CONTENTS link, footnotes for external
+URLs), and the final tip is qualifying.
+
 [^1]: <https://github.com/leynos/mxd/issues/905>
 
 [^2]: <https://github.com/leynos/mxd/actions/runs/52613906598>
