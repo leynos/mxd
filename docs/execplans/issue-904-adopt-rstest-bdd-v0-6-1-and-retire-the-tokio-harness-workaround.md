@@ -98,10 +98,18 @@ delivered head.
   verified `v0.6.1` commit, updated the provenance record and 13-link map, and
   refreshed the documentation indexes and comments. `make check-fmt`,
   `make markdownlint`, and `make nixie` passed.
-- [ ] Update the BDD family requirements and lockfile to 0.6.1 in one targeted
-  update; prove the graph and feature retention.
-- [ ] Add the suspending Tokio-harness canary, demonstrate the 0.6.0 red
-  boundary and 0.6.1 green result, and preserve migration regressions.
+- [x] (2026-12-29) Updated the BDD family requirements and lockfile to 0.6.1
+  in one targeted update, retaining `compile-time-validation`; proved the
+  locked 0.6.1 graph and feature retention across the default, SQLite,
+  PostgreSQL, wireframe-only/TOML, verification and UI consumers, with six
+  changed lockfile entries and no unrelated churn.
+- [x] (2026-12-29) Added `tests/tokio_harness_canary.rs` with the canonical
+  `TokioHarness` and a controlled one-shot signal; on 0.6.0 it failed at the
+  one-poll boundary
+  (`async step yielded Pending inside a harness-provided runtime…`), and on
+  0.6.1 it passed (4 passed, 2 ignored probes) with `rstest_bdd_migration` (6
+  passed), `transaction_streaming` (3 passed) and `outbound_messaging_bdd` (2
+  passed) green.
 - [ ] Migrate the three workaround suites to `scenarios!` with explicit
   `TokioHarness`, retarget the manual-binding guard, and prove automatic
   scenario discovery.
@@ -156,7 +164,23 @@ delivered head.
 
 ## Outcomes & retrospective
 
-Not yet complete. The baseline is recorded and implementation is starting.
+Milestone EP-M2 is complete: the published 0.6.1 family is locked across the
+workspace, the differential canary exhibits the 0.6.0 one-poll failure and
+0.6.1 pass, and the migration and existing TokioHarness suites remain green.
+Workaround-suite migration, UI contracts, patch regression evidence, and the
+full sequential gate record remain.
+
+## Surprises & discoveries (continued)
+
+- Observation: on 0.6.0 the canary's error scenario failed at the one-poll
+  diagnostic before reaching the intended `canary step failure`, confirming
+  that the red result is at the harness polling boundary rather than an
+  assertion defect. Evidence: `/tmp/canary-red4-issue-904-...out`. Impact: the
+  canary is a faithful differential witness.
+- Observation: the targeted update changed exactly the six family entries and
+  their checksums; `cargo tree` needed no other package changes. Evidence:
+  `git diff -- Cargo.lock`. Impact: no dependency churn outside the family
+  closure to reconcile.
 
 ## Context and orientation
 
@@ -414,3 +438,8 @@ design and AFL container issue remain separate.
 2026-12-28: Created the branch-named ExecPlan with baseline evidence, the
 v0.6.1 tag resolution, constraints, milestones, verification obligations and
 delivery steps.
+
+2026-12-29: Recorded EP-M2 completion: targeted 0.6.1 dependency update with
+verified lockfile diff and feature retention, plus the 0.6.0 red / 0.6.1 green
+canary evidence and preserved regression suites. Remaining work is EP-M3
+through EP-M5.

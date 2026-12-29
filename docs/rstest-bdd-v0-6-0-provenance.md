@@ -125,7 +125,7 @@ edition or Polonius policy changes.
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Underscore fixture normalization | Existing `tests/rstest_bdd_migration.rs` fixture-key cases retain implicit normalization, one-underscore removal, and explicit preservation.                                                                                                                                                                                                   |
 | Aliased step errors and payloads | `tests/rstest_bdd_migration.rs` pins `ConsumerResult<T>` `Err` propagation and successful typed overrides.                                                                                                                                                                                                                                     |
-| Fallible fixtures/results        | No local BDD fixture returns a fallible result; existing fallible `rstest` fixtures are outside BDD and are exercised by their own suites. The migration test retains aliased `Result` coverage; upstream fallible scenario behaviour is retested where applicable.                                                                            |
+| Fallible fixtures/results        | The suspension canary proves a fallible async step returns a value that overrides the matching `actual` fixture and that a failing async step stops later steps; `tests/rstest_bdd_migration.rs` retains aliased `Result` success and error propagation. No other local BDD fixture returns a fallible result.                                 |
 | Tokio async step suspension      | `TokioHarness` now awaits async steps to completion; a focused canary proves a controlled-channel suspension mutates borrowed world state, with mixed sync/async, fallible return, error propagation, teardown and runtime-availability checks. The three named-binding workaround suites return to `scenarios!` with explicit `TokioHarness`. |
 | Outline placeholders             | Negative search: no `Scenario Outline`, `Examples:`, or angle-bracket tokens exist in tracked feature files. The literal-token and single-substitution semantics have no current local consumer. A typo in a local feature cannot be a misspelt outline placeholder because no outline exists.                                                 |
 | DocString media types            | Negative search: no `"""` or backtick DocString fences are present in tracked feature files, and no step consumes DocStrings; there is no consumer-side stripping to remove. Significant-whitespace behaviour has no local consumer.                                                                                                           |
@@ -139,11 +139,52 @@ edition or Polonius policy changes.
 
 ### v0.6.1 dependency alignment
 
-Pending the targeted dependency update.
+The root `Cargo.toml` requirements for `rstest-bdd`, `rstest-bdd-macros` and
+`rstest-bdd-harness-tokio` moved from `0.6.0` to `0.6.1`; the macro entry
+retains `compile-time-validation`. One targeted `cargo update` for the six
+published family packages resolved them together:
+
+```text
+Updating rstest-bdd v0.6.0 -> v0.6.1
+Updating rstest-bdd-harness v0.6.0 -> v0.6.1
+Updating rstest-bdd-harness-tokio v0.6.0 -> v0.6.1
+Updating rstest-bdd-macros v0.6.0 -> v0.6.1
+Updating rstest-bdd-patterns v0.6.0 -> v0.6.1
+Updating rstest-bdd-policy v0.6.0 -> v0.6.1
+```
+
+`git diff -- Cargo.lock` contains only those six version and checksum entries;
+no other locked package changed. `cargo metadata --locked` reports `^0.6.1` for
+every root, `mxd-verification` and `rstest-bdd-ui-tests` requirement, with
+`compile-time-validation` present on each macro dependency. Locked `cargo tree`
+queries confirm `rstest-bdd v0.6.1` for the default, SQLite
+(`sqlite test-support`), PostgreSQL
+(`--no-default-features --features "postgres test-support legacy-networking"`),
+wireframe-only/TOML
+(`--no-default-features --features "sqlite toml test-support"`) and
+`mxd-verification` feature sets. The resolved metadata lists the macro's
+`compile-time-validation` feature alongside its default features.
 
 ### v0.6.1 validation and progress
 
-Pending implementation and sequential gate evidence.
+The new `tests/tokio_harness_canary.rs` scenarios use the canonical
+`harness = rstest_bdd_harness_tokio::TokioHarness` with a borrowed world. On
+the locked 0.6.0 graph, the three scenario tests and both ignored-binding
+probes failed at the actual one-poll boundary with the 0.6.0 diagnostic:
+
+```text
+async step yielded Pending inside a harness-provided runtime; multi-poll async
+steps are not supported under a harness — use
+`runtime = "tokio-current-thread"` or an `async fn` scenario signature instead
+```
+
+On the locked 0.6.1 graph the same focused suite passed (4 passed, 0 failed, 2
+intentionally ignored probes). The probes separately confirm world teardown and
+that a failed scenario is never recorded as passed. On the same 0.6.1 graph,
+`tests/rstest_bdd_migration.rs` (6 passed), `tests/transaction_streaming.rs` (3
+passed) and `tests/outbound_messaging_bdd.rs` (2 passed) remained green under
+`--offline --locked --features "sqlite test-support"`. Workaround-suite
+migration, UI contracts and the full sequential gate record remain pending.
 
 ## Historical v0.6.0 migration evidence
 
