@@ -179,12 +179,14 @@ Detailed execution plans for roadmap tasks:
 
 ```text
 tests/
-├── features/              # BDD feature files
-│   ├── create_user_command/
-│   ├── runtime_selection.feature
-│   └── session_gating_verification.feature
+├── features/              # BDD feature files (including canary and migration)
+├── bdd_binding_coverage.rs  # Guard for intentionally manual scenario bindings
+├── create_user_bdd.rs     # SQLite-gated scenarios! suite
+├── rstest_bdd_migration.rs # Migration regression contracts and fallible fixture
+├── tokio_harness_canary.rs # Suspending TokioHarness differential canary
 ├── transaction_streaming.rs
 ├── wireframe_handshake_metadata.rs
+├── wireframe_transaction_encoding.rs
 ├── wireframe_transaction.rs
 └── wireframe_xor_compat.rs
 ```

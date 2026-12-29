@@ -345,7 +345,27 @@ mod fixture_scenarios {
 
     #[then("the value is recorded")]
     fn then_recorded(world: &World) {
-        assert_eq!(world.recorded, Some(7));
+        assert_eq!(
+            world.recorded,
+            Some(7),
+            "the async step must record the mutated value"
+        );
+    }
+
+    /// Yields at least once, so the harness must await more than one poll.
+    #[when("the world suspends and then records a value")]
+    async fn when_suspends_and_records(world: &mut World) {
+        tokio::task::yield_now().await;
+        world.recorded = Some(11);
+    }
+
+    #[then("the value is eleven")]
+    fn then_eleven(world: &World) {
+        assert_eq!(
+            world.recorded,
+            Some(11),
+            "the suspending async step must mutate the borrowed world"
+        );
     }
 
     #[given("a migration UI step")]
@@ -355,6 +375,15 @@ mod fixture_scenarios {
     #[scenario(path = "tests/ui/mutable_world.feature", name = "async mutable world")]
     #[tokio::test(flavor = "current_thread")]
     async fn async_mutable_world(_world: World) {}
+
+    /// Named selection with the explicit `TokioHarness` and a genuinely
+    /// suspending async step over a borrowed mutable world.
+    #[scenario(
+        path = "tests/ui/mutable_world.feature",
+        name = "tokio harness suspends a mutable world",
+        harness = rstest_bdd_harness_tokio::TokioHarness,
+    )]
+    fn tokio_harness_suspends_mutable_world(_world: World) {}
 
     /// Named selection with the explicit `TokioHarness`.
     #[scenario(

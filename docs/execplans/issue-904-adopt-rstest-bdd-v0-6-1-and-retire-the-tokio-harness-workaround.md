@@ -110,12 +110,23 @@ delivered head.
   0.6.1 it passed (4 passed, 2 ignored probes) with `rstest_bdd_migration` (6
   passed), `transaction_streaming` (3 passed) and `outbound_messaging_bdd` (2
   passed) green.
-- [ ] Migrate the three workaround suites to `scenarios!` with explicit
-  `TokioHarness`, retarget the manual-binding guard, and prove automatic
-  scenario discovery.
-- [ ] Update UI compile-time contracts, documentation, and issue coordination.
-- [ ] Run the sequential final gates, clear CodeRabbit, push the draft PR and
-  reach merge equilibrium.
+- [x] (2026-12-29) Migrated `create_user_bdd`, `wireframe_handshake_metadata`
+  and `wireframe_transaction_encoding` to file-scoped `scenarios!` with explicit
+  `TokioHarness`; deleted the transaction-encoding child probe module, retargeted
+  `tests/bdd_binding_coverage.rs` to the remaining intentional manual bindings,
+  added a valid empty-`Transaction` `TryFrom` scenario for automatic-discovery
+  proof, and added fallible-fixture regression cases to
+  `tests/rstest_bdd_migration.rs`. The focused SQLite lane passed all eight
+  selected test targets, including the newly discovered encoding scenario and
+  fallible-fixture success/error cases, after fixing an `include_str!` path and
+  a missing `given` import.
+- [x] (2026-12-29) Updated `tests/rstest-bdd-ui` test-mode wrappers and the
+  named-harness trybuild fixture with a suspending `TokioHarness` step over a
+  borrowed mutable world; updated `docs/developers-guide.md` behavioural and UI
+  guidance to v0.6.1, documented retained manual bindings, custom-adapter
+  contract and the immutable pgtestkit example decision in provenance.
+- [ ] Run focused gates, final sequential gates, clear CodeRabbit, push the draft
+  PR and reach merge equilibrium.
 
 ## Surprises & discoveries
 
@@ -146,6 +157,19 @@ delivered head.
   those records with the v0.6.1 source commit and hashes while preserving the
   historical v0.6.0 import evidence.
 
+- Observation: the upstream v0.9.0 pgtestkit guide is an immutable verbatim
+  import whose `guide-bdd-dependencies` example still pins `rstest-bdd = "0.6.0"`
+  and `rstest-bdd-macros = "0.6.0"`. Evidence: `docs/pgtestkit-users-guide.md:186`
+  and `docs/pgtestkit-v0-9-0-provenance.md`. Impact: do not hand-edit the import;
+  repository-authored guidance and manifests use 0.6.1, and the provenance record
+  explains the upstream text.
+- Observation: v0.6.1 `utils/fixtures.rs` is unchanged from 0.6.0 and still
+  supports by-value `Result<T, E>`/`StepResult<T, E>` fixture unwrapping; the
+  upstream test-only `allow_fixture_expansion_lints` macro is private and
+  rejected locally. Evidence: crate-source diff and upstream
+  `tests/result_fixture.rs`. Impact: the migration script adds explicit fallible
+  fixture success and failure propagation tests without the private macro.
+
 ## Decision log
 
 - Decision: use the verified tag commit
@@ -161,6 +185,18 @@ delivered head.
   workaround suites. Rationale: the differential test must show the actual
   one-poll failure on 0.6.0 and completion on 0.6.1, not merely a passing test
   after the bump. Date/Author: 2026-12-28 / agent.
+
+- Decision: keep the remaining index-selected and feature-gated manual
+  bindings in `handshake_bdd.rs`, `preamble.rs`, `server/wireframe/bdd.rs` and
+  `runtime_selection_bdd.rs`, and retain the migration scenario under an
+  external Tokio test. Rationale: these bindings have deliberate selection or
+  regression roles independent of the retired one-poll restriction, while the
+  three workaround suites are proven equivalent under `scenarios!` and
+  `TokioHarness`. Date/Author: 2026-12-29 / agent.
+- Decision: leave the imported `docs/pgtestkit-users-guide.md` bytes unchanged
+  and record its upstream 0.6.0 example in provenance. Rationale: it is a
+  verbatim tag import protected by its checksum and header; local guidance is
+  updated separately. Date/Author: 2026-12-29 / agent.
 
 ## Outcomes & retrospective
 
@@ -443,3 +479,11 @@ delivery steps.
 verified lockfile diff and feature retention, plus the 0.6.0 red / 0.6.1 green
 canary evidence and preserved regression suites. Remaining work is EP-M3
 through EP-M5.
+
+2026-12-29: Recorded EP-M3/EP-M4 implementation progress: three workaround suites
+migrated to `scenarios!` with `TokioHarness`, manual-binding guard retargeted,
+automatic-discovery scenario and fallible-fixture regressions added, UI
+test-mode suspending wrapper and named-harness fixture updated, developers'
+guide and provenance refreshed, and imported-pgtestkit decision recorded.
+Focused lane tests, the full sequential gate record, CodeRabbit review, PR
+publication and merge remain pending.

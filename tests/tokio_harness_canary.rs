@@ -112,7 +112,7 @@ async fn when_async_signal_records(world: &CanaryWorld, event: String) {
     let value = match tokio::time::timeout(Duration::from_secs(5), receiver).await {
         Ok(Ok(value)) => value,
         Ok(Err(err)) => panic!("controlled signal was not delivered: {err}"),
-        Err(_) => panic!("controlled signal timed out after the suspension"),
+        Err(elapsed) => panic!("controlled signal timed out after the suspension: {elapsed}"),
     };
     if let Err(err) = sender_task.await {
         panic!("controlled signal task failed: {err}");
@@ -240,10 +240,10 @@ fn error_after_suspending_records_failure_without_pass() {
     let failure = catch_unwind(AssertUnwindSafe(error_after_suspending_probe))
         .err()
         .map(|payload| panic_message(payload.as_ref()));
-    let failure = failure.unwrap_or_else(|| panic!("the error scenario should fail"));
+    let failure_message = failure.unwrap_or_else(|| panic!("the error scenario should fail"));
     assert!(
-        failure.contains("canary step failure"),
-        "failure must carry the step error: {failure}"
+        failure_message.contains("canary step failure"),
+        "failure must carry the step error: {failure_message}"
     );
     let records: Vec<_> = reporting::snapshot()
         .into_iter()
