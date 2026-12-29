@@ -12,6 +12,10 @@
 use std::{
     cell::{Cell, RefCell},
     panic::{AssertUnwindSafe, catch_unwind},
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
     time::Duration,
 };
 
@@ -26,12 +30,30 @@ const ERROR_FEATURE: &str = "tests/features/tokio_harness_canary_error.feature";
 const ERROR_SCENARIO: &str = "An async step error after suspending stops the scenario";
 
 thread_local! {
-    /// Worlds dropped on this thread, so the test invoking an ignored probe
-    /// can observe the generated scenario's fixture teardown.
-    static DROPPED_WORLDS: Cell<u32> = const { Cell::new(0) };
+    /// Counter installed by a probe test before the `world` fixture creates a
+    /// `CanaryWorld`. The fixture captures the handle so the world increments
+    /// it on whichever thread rstest's timeout wrapper drops it.
+    static DROP_CAPTURE: RefCell<Option<Arc<AtomicU32>>> = const { RefCell::new(None) };
 }
 
-fn take_dropped_worlds() -> u32 { DROPPED_WORLDS.with(|count| count.replace(0)) }
+/// Installs a fresh drop counter for one probe test and clears it on drop.
+struct DropCounter {
+    counter: Arc<AtomicU32>,
+}
+
+impl DropCounter {
+    fn install() -> Self {
+        let counter = Arc::new(AtomicU32::new(0));
+        DROP_CAPTURE.with(|slot| *slot.borrow_mut() = Some(Arc::clone(&counter)));
+        Self { counter }
+    }
+
+    fn count(&self) -> u32 { self.counter.load(Ordering::SeqCst) }
+}
+
+impl Drop for DropCounter {
+    fn drop(&mut self) { DROP_CAPTURE.with(|slot| *slot.borrow_mut() = None); }
+}
 
 /// Shared state mutated by synchronous and suspended asynchronous steps.
 struct CanaryWorld {
@@ -39,15 +61,20 @@ struct CanaryWorld {
     value: RefCell<Option<u32>>,
     completed: Cell<bool>,
     runtime_id: RefCell<Option<tokio::runtime::Id>>,
+    drop_counter: Arc<AtomicU32>,
 }
 
 impl CanaryWorld {
     fn new() -> Self {
+        let drop_counter = DROP_CAPTURE
+            .with(|slot| slot.borrow().clone())
+            .unwrap_or_else(|| Arc::new(AtomicU32::new(0)));
         Self {
             events: RefCell::new(Vec::new()),
             value: RefCell::new(None),
             completed: Cell::new(false),
             runtime_id: RefCell::new(None),
+            drop_counter,
         }
     }
 
@@ -56,7 +83,7 @@ impl CanaryWorld {
 
 impl Drop for CanaryWorld {
     fn drop(&mut self) {
-        DROPPED_WORLDS.with(|count| count.set(count.get() + 1));
+        self.drop_counter.fetch_add(1, Ordering::SeqCst);
         if self.completed.get() && !std::thread::panicking() {
             assert!(
                 !self.events.borrow().is_empty(),
@@ -211,7 +238,7 @@ fn suspended_step_probe(_world: CanaryWorld) {}
 
 #[test]
 fn successful_scenario_tears_down_its_world() {
-    let _ = take_dropped_worlds();
+    let drops = DropCounter::install();
     let failure = catch_unwind(AssertUnwindSafe(suspended_step_probe))
         .err()
         .map(|payload| panic_message(payload.as_ref()));
@@ -220,7 +247,7 @@ fn successful_scenario_tears_down_its_world() {
         "suspended-step scenario failed: {failure:?}"
     );
     assert_eq!(
-        take_dropped_worlds(),
+        drops.count(),
         1,
         "the scenario must drop its world exactly once"
     );
@@ -236,7 +263,7 @@ fn error_after_suspending_probe(_world: CanaryWorld) {}
 
 #[test]
 fn error_after_suspending_records_failure_without_pass() {
-    let _ = take_dropped_worlds();
+    let drops = DropCounter::install();
     let failure = catch_unwind(AssertUnwindSafe(error_after_suspending_probe))
         .err()
         .map(|payload| panic_message(payload.as_ref()));
@@ -261,8 +288,8 @@ fn error_after_suspending_records_failure_without_pass() {
         "a failed scenario must never be recorded as passed"
     );
     assert_eq!(
-        take_dropped_worlds(),
+        drops.count(),
         1,
-        "the failed scenario must still drop its world exactly once"
+        "the failed scenario must still drop its world exactly once",
     );
 }
