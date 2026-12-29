@@ -85,8 +85,14 @@ Diesel edge. A fresh isolated consumer with no inherited lockfile resolved
   regression for upstream behaviour rather than a daemon production path.
 - Existing protocol and startup paths: the repository's SQLite, PostgreSQL,
   wireframe-only, workspace-member, migration, startup/audit and validator
-  suites are run through the normal local gates and hosted pull-request CI
-  (link the candidate pull-request run once available).
+  suites are run through the normal local gates and hosted pull-request CI. The
+  qualifying hosted CI run is
+  <https://github.com/leynos/mxd/actions/runs/52613906598> at candidate
+  `43038c68739f4bdfb8c7de98c2697afc1c95c8f4`: the coverage job ran 809 SQLite
+  tests (809 passed, 1 pre-existing skip) and 781 PostgreSQL tests (781 passed,
+  1 pre-existing skip), with `generate-coverage` reporting `provider=external`,
+  and all three `build-test` legs, `validator-sqlite`, `docs-tooling`,
+  `build-test-result`, `Kani` and the other workflows passed.
 
 ## Baseline and candidate differences
 
@@ -130,6 +136,15 @@ baseline revision; this was unrelated to the Diesel upgrade. A focused lockfile
 update moved `tiny_http` to the advisory-patched 0.12.2 within `stateright`'s
 `0.12` requirement, so `make audit` passes with no new exception.
 
+The lockfile update exposed a CI cache interaction rather than a dependency
+defect: the shared `generate-coverage` action's built-in GitHub cache restored
+an older `~/.cargo/registry` archive (`Linux-llvmcov-*`) after the job's
+`cargo fetch --locked` had downloaded `tiny_http` 0.12.2, so the offline
+coverage resolver saw only 0.12.0 in run `52607824735` at `0aece09`. Passing
+`cache-provider: external` on the coverage steps leaves registry ownership with
+the job's setup-rust and `Swatinem/rust-cache`; a workflow contract pins the
+setting. This is a repository CI fix, not an upstream `diesel-cte-ext` finding.
+
 PR #863 and issue #361 proposed removing the temporary Git pin for a released
 extension version. This beta adoption supersedes that intermediate change;
 stable v0.4.0 adoption remains a follow-up once upstream publishes and MXD
@@ -153,8 +168,10 @@ published and requalified.
 No confirmed upstream defect was found in the beta for the exercised paths. The
 `WithCte` prepared-statement identity correction behaves as documented,
 recursive CTEs resolve correctly on both backends, and `pgtestkit` 0.9.1
-remains compatible. The remaining full suites and hosted pull-request CI are
-still to be recorded before this report is final. Paths not exercised:
-production non-recursive `WithCte` (MXD has no production call site), a locally
-statically linked SQLite build (no static library on the host), and performance
-benchmarking (no comparable methodology).
+remains compatible. The full local gates and hosted pull-request CI are
+recorded in pull request #907; hosted run `52613906598` at `43038c6` is green
+on the required checks (`coverage`, `validator-sqlite`, `build-test-result`)
+and the full test suites. Paths not exercised: production non-recursive
+`WithCte` (MXD has no production call site), a locally statically linked SQLite
+build (no static library on the host), and performance benchmarking (no
+comparable methodology).

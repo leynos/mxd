@@ -123,19 +123,20 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
 - [x] (2026-12-29 04:15Z) `EP-M1` Manifests, lockfile and resolution matrix
   upgraded to the exact beta and coherent Diesel 2.4 family; fresh isolated
   resolution recorded.
-- [ ] `EP-M2` Audit assessment (#709), pgtestkit qualification and any required
+- [x] `EP-M2` Audit assessment (#709), pgtestkit qualification and any required
   compatibility code changes completed. Audit exception removed and
   `make audit` passed; all three feature-set typechecks passed; SQLite Clippy
-  and Whitaker passed in `make lint-sqlite`.
-- [ ] `EP-M3` Cross-backend CTE path coverage and prepared-statement identity
+  and Whitaker passed in `make lint-sqlite`; hosted `build-test` Clippy and
+  Whitaker legs for all three feature sets passed in run `52613906598`.
+- [x] `EP-M3` Cross-backend CTE path coverage and prepared-statement identity
   regression added and passing on SQLite and PostgreSQL. All seven shared
   scenarios and the legacy-upgrade test passed on SQLite (8 tests) and on
   embedded PostgreSQL (8 tests), and the three `cte_statement_cache` tests
   passed, including the swapped typed projections.
-- [ ] `EP-M4` Documentation, adoption report, local gates and hosted CI
-  qualification completed. Docs draft complete and SQLite binding version
-  corrected from build evidence; PostgreSQL and wireframe-only Clippy/Whitaker
-  gates and hosted CI pending.
+- [x] `EP-M4` Documentation, adoption report, local gates and hosted CI
+  qualification completed. Hosted run `52613906598` at `43038c6` passed all
+  jobs, including coverage (809 SQLite tests, 781 PostgreSQL tests, both with
+  one pre-existing skip) after the `cache-provider: external` workflow fix.
 - [ ] `EP-M5` Draft PR reviewed through CodeRabbit, reconciled with #361/#863
   and merged to equilibrium.
 
@@ -197,6 +198,14 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
   `stateright`'s `0.12` requirement, after which `make audit` passes with only
   the removed #709 exception absent and no new audit exception. Evidence:
   hosted job 162786030362 and local `make audit`.
+- Observation: the hosted `coverage` job then failed offline with `tiny_http`
+  locked to 0.12.2 but only 0.12.0 visible in the crates.io index. The shared
+  `generate-coverage` action restored its own older `Linux-llvmcov-*` Cargo
+  registry archive on top of the job's fresh `cargo fetch --locked`. Passing
+  `cache-provider: external` disables that action cache; a workflow contract
+  (`tests/workflow_contracts/test_coverage_cache_provider.py`) pins the setting
+  on all three coverage jobs. Evidence: job 162790293659 log and the workflow
+  contract test.
 - Observation: the PostgreSQL shared CTE scenarios and legacy upgrade passed
   against offline cached pgtestkit 19.0.0 binaries with `PG_BINARY_CACHE_DIR`,
   `PG_EMBEDDED_WORKER` and `PG_PASSWORD` supplied. Evidence:
@@ -265,12 +274,19 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
 
 ## Outcomes & retrospective
 
-Not yet complete. At completion this section will compare candidate behaviour
-against the baseline on equivalent fixtures, record compiler/lock/runtime
-findings, link any upstream issues, state which CTE paths were exercised and
-which tests were not applicable, and summarize migration guidance and the
-follow-up for replacing the beta pin with stable `0.4.0` once published and
-qualified.
+Hosted CI run <https://github.com/leynos/mxd/actions/runs/52613906598> at
+`43038c6` passed all jobs: the SQLite coverage suite (809 passed, 1 skipped),
+PostgreSQL coverage suite (781 passed, 1 skipped), all three `build-test`
+Clippy/Whitaker legs, `validator-sqlite`, `docs-tooling`, `build-test-result`,
+`Kani` and the release/analysis workflows. The shared CTE scenarios,
+legacy-upgrade checks and prepared-statement regression preserve the baseline
+rows, ordering, errors and rollback semantics on both backends; no upstream
+`diesel-cte-ext` defect was found. Migration friction was limited to the
+explicit beta pin, the required `async` feature, the coherent Diesel 2.4 family
+upgrade, and two CI-side issues fixed here: the pre-existing `tiny_http`
+advisory and the `generate-coverage` action's stale Cargo registry cache.
+Stable v0.4.0 adoption remains a follow-up after upstream publishes and MXD
+requalifies it.
 
 ## Context and orientation
 
@@ -539,3 +555,8 @@ and hosted CI follow.
 Revision 7, 2026-12-29: recorded the hosted-CI audit finding for `tiny_http`
 and its focused lockfile fix; draft PR #907 opened and the next hosted CI run
 will qualify the corrected tip.
+
+Revision 8, 2026-12-29: recorded the second hosted CI failure—the
+`generate-coverage` action restoring a stale Cargo registry over the fresh
+fetch—and its `cache-provider: external` fix with a workflow contract; the
+corrected tip is qualifying in hosted CI.
