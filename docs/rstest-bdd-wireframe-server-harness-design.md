@@ -337,14 +337,14 @@ mxd pins `wireframe` v0.3.0, so the first implementation adds
 step with the `wireframe` version in use. Table 1 lists what each version
 offers.
 
-| Capability                 | v0.3.0              | v0.4.0-alpha1 (HEAD)                                                                         | Decision                                                               |
-| -------------------------- | ------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `unused_listener()`        | Present             | Present                                                                                      | Use now; binding before spawn removes the port race.                   |
-| Codec and fragment drivers | Present             | Present; decode helpers now borrow                                                           | Use in component tests.                                                |
-| `ObservabilityHandle`      | Present             | Present                                                                                      | Opt in; global logger and thread-local metrics constrain parallel use. |
-| Server lifecycle harness   | Absent              | `spawn_wireframe_server`, `spawn_wireframe_server_on`, `spawn_wireframe_server_with_options` | Available in alpha2; migration is verified, blocker 5 is closed.       |
-| `WireframePair`            | Default client only | Default client only, delegating to the lifecycle harness                                     | Do not use; its client cannot speak Hotline.                           |
-| Echo envelope and factory  | Present             | Present                                                                                      | Do not use; they test Wireframe, not mxd's application graph.          |
+| Capability                 | v0.3.0              | v0.4.0-alpha1 (HEAD)                                                                         | Decision                                                                                            |
+| -------------------------- | ------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `unused_listener()`        | Present             | Present                                                                                      | Use now; binding before spawn removes the port race.                                                |
+| Codec and fragment drivers | Present             | Present; decode helpers now borrow                                                           | Use in component tests.                                                                             |
+| `ObservabilityHandle`      | Present             | Present                                                                                      | Opt in; global logger and thread-local metrics constrain parallel use.                              |
+| Server lifecycle harness   | Absent              | `spawn_wireframe_server`, `spawn_wireframe_server_on`, `spawn_wireframe_server_with_options` | Available in alpha2; candidate migration is verified in PR #911, blocker 5 is closed pending merge. |
+| `WireframePair`            | Default client only | Default client only, delegating to the lifecycle harness                                     | Do not use; its client cannot speak Hotline.                                                        |
+| Echo envelope and factory  | Present             | Present                                                                                      | Do not use; they test Wireframe, not mxd's application graph.                                       |
 
 _Table 1: `wireframe_testing` capabilities by version, and the decision for the
 mxd harness._
@@ -390,13 +390,13 @@ later, not a dependency of this harness.
 ### 9.3. Migration completed for the upstream harness
 
 The lifecycle harness requires Wireframe v0.4.0-alpha2, which issue 767 now
-provides. Changes from the earlier baseline that affected this design were:
-the application is built once and prepared immutably while per-connection
-state is created from `ConnectionView`; preamble validation is stricter
-(five-second timeout and a failing success callback closes the connection);
-shutdown ends idle connections as section 7 describes; and the dependency uses
-a caret requirement locked to `0.4.0-alpha2`, with further alpha or stable
-tracks remaining future work.
+provides. Changes from the earlier baseline that affected this design were: the
+application is built once and prepared immutably while per-connection state is
+created from `ConnectionView`; preamble validation is stricter (five-second
+timeout and a failing success callback closes the connection); shutdown ends
+idle connections as section 7 describes; and the dependency uses a caret
+requirement locked to `0.4.0-alpha2`, with further alpha or stable tracks
+remaining future work.
 
 ## 10. Migration, layout, and verification
 
@@ -504,9 +504,9 @@ two working applications, not speculative type parameters.
 A byte adapter cannot force `WireframePair` to fit because the mismatch occurs
 at the client's transport codec and preamble typestate.
 
-The connection-model migration has now landed separately in issue 767, so the
-harness can build directly on the published lifecycle handle rather than a
-local wrapper.
+The connection-model migration is separately verified as a candidate in issue
+767 (PR #911), so the harness can build directly on the published lifecycle
+handle rather than a local wrapper.
 
 ## 12. Blockers to close before implementation
 
@@ -514,13 +514,13 @@ Table 2 lists what must be settled before the harness is built. The first four
 block the first implementation. The fifth blocks only the end state in which
 mxd deletes its local lifecycle wrapper.
 
-| No. | Blocker                                              | Blocks                     | Close by                                                                                                                         | Tracked by    |
-| --- | ---------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| 1   | Wireframe baseline is undecided                      | First implementation       | Confirm the harness targets the alpha2 pin with `spawn_wireframe_server_on` rather than a local wrapper.                          | Roadmap 1.7.4 |
-| 2   | No shared server builder exists                      | First implementation       | Landing a behaviour-preserving refactor that extracts `build_server` from `WireframeBootstrap::run`, with the daemon calling it. | Issue 768     |
-| 3   | The custom-harness macro contract is unproven in mxd | First implementation       | Adding `rstest-bdd-harness` as a direct dependency and a passing `tests/rstest-bdd-ui` case for a custom adapter.                | Issue 769     |
-| 4   | Parallel in-process servers are unproven             | Suite migration            | A spike that runs two harness scenarios concurrently and asserts isolation.                                                      | Roadmap 1.7.4 |
-| 5   | mxd cannot adopt Wireframe v0.4.0 as written         | Upstream lifecycle harness | Closed: issue 767 migrated mxd to v0.4.0-alpha2 with connection-owned setup state and verified the production builder/harness. | Issue 767     |
+| No. | Blocker                                              | Blocks                     | Close by                                                                                                                                                                  | Tracked by    |
+| --- | ---------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| 1   | Wireframe baseline is undecided                      | First implementation       | Confirm the harness targets the alpha2 pin with `spawn_wireframe_server_on` rather than a local wrapper.                                                                  | Roadmap 1.7.4 |
+| 2   | No shared server builder exists                      | First implementation       | Landing a behaviour-preserving refactor that extracts `build_server` from `WireframeBootstrap::run`, with the daemon calling it.                                          | Issue 768     |
+| 3   | The custom-harness macro contract is unproven in mxd | First implementation       | Adding `rstest-bdd-harness` as a direct dependency and a passing `tests/rstest-bdd-ui` case for a custom adapter.                                                         | Issue 769     |
+| 4   | Parallel in-process servers are unproven             | Suite migration            | A spike that runs two harness scenarios concurrently and asserts isolation.                                                                                               | Roadmap 1.7.4 |
+| 5   | mxd cannot adopt Wireframe v0.4.0 as written         | Upstream lifecycle harness | Candidate verified in PR #911; issue 767 has migrated mxd to v0.4.0-alpha2 with connection-owned setup state and verified the production builder/harness; awaiting merge. | Issue 767     |
 
 _Table 2: Blockers for the planned harness, how each is closed, and where it is
 tracked._
@@ -530,10 +530,10 @@ sub-tasks.
 
 ### 12.1. Decide the Wireframe baseline
 
-The lifecycle primitive this design wanted exists in v0.4.0-alpha2, and mxd
-now pins alpha2 after issue 767. The earlier v0.3.0 baseline recommendation is
-superseded: the first implementation can target the published lifecycle
-harness after confirming the remaining blockers in section 12.
+The lifecycle primitive this design wanted exists in v0.4.0-alpha2, and mxd now
+pins alpha2 after issue 767. The earlier v0.3.0 baseline recommendation is
+superseded: the first implementation can target the published lifecycle harness
+after confirming the remaining blockers in section 12.
 
 ### 12.2. Extract the shared server builder
 
@@ -568,20 +568,21 @@ and shuts down cleanly when its client has closed.
 
 ### 12.5. Wireframe v0.4.0-alpha2 migration (complete)
 
-Issue 767 has landed the migration to `wireframe` and `wireframe_testing`
-v0.4.0-alpha2. The production application is built once and prepared
-immutably; per-connection session, compatibility, peer, outbound identity and
-RAII cleanup live in connection-owned setup state created from
-`ConnectionView<'static>`. No task-local or task-ID handshake registry remains
-on the production path.
+Issue 767 has candidate verification against `wireframe` and
+`wireframe_testing` v0.4.0-alpha2 on PR #911; the migration has not yet landed
+on `main`. The production application is built once and prepared immutably;
+per-connection session, compatibility, peer, outbound identity and RAII cleanup
+live in connection-owned setup state created from `ConnectionView<'static>`. No
+task-local or task-ID handshake registry remains on the production path.
 
 The migration's focused real-socket suites exercise the production builder and
 the published `wireframe_testing::spawn_wireframe_server_on` lifecycle harness,
 including two overlapping clients, invalid/stalled/aborted preambles, teardown,
 preemption and runtime-drop cleanup. The owning evidence and adaptation record
-are in `docs/execplans/issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.md`
-and `docs/wireframe-v0-3-0-to-v0-4-0-alpha2-migration-guide.md`.[^2] The
-upstream lifecycle harness is therefore available for this design; the local
+are in
+`docs/execplans/issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.md` and
+`docs/wireframe-v0-3-0-to-v0-4-0-alpha2-migration-guide.md`.[^2] The upstream
+lifecycle harness is therefore available for this design; the local
 `RunningMxdServer` wrapper is no longer required to work around v0.3.0. What
 remains for this document's programme is the custom harness itself and its
 blockers 1 to 4, not a missing Wireframe lifecycle primitive.
@@ -616,8 +617,7 @@ and do not propose a generic pair upstream on mxd's behalf.
 The Wireframe v0.4.0-alpha2 migration in issue 767 is complete; mxd can use
 `spawn_wireframe_server_on` and swap out the local lifecycle wrapper without
 redesigning Gherkin steps, the driver protocol, or the `rstest-bdd` context
-contract. Blocker 5 is closed; blockers 1 to 4 remain for the harness
-programme.
+contract. Blocker 5 is closed; blockers 1 to 4 remain for the harness programme.
 
 [^1]: `rstest-bdd` issue 820, "Support multi-poll async steps in harness-driven
     Tokio scenarios": <https://github.com/leynos/rstest-bdd/issues/820>
