@@ -194,49 +194,63 @@ On the locked 0.6.1 graph the same focused suite passed (4 passed, 0 failed, 2
 intentionally ignored probes). The probes separately confirm world teardown and
 that a failed scenario is never recorded as passed.
 
-After retiring the workaround bindings, the focused SQLite lane command
+After retiring the workaround bindings, three focused feature lanes ran the
+same eight selected test targets with `CARGO_NET_OFFLINE=true` set (gate logs
+below use the `issue904-...-<branch>-named` `/tmp` suffix abbreviated):
 
 ```sh
-CARGO_NET_OFFLINE=true cargo test --offline --locked --features "sqlite test-support" \
+cargo test --offline --locked --features "sqlite test-support" \
+  --test create_user_bdd --test wireframe_handshake_metadata \
+  --test wireframe_transaction_encoding --test bdd_binding_coverage \
+  --test tokio_harness_canary --test rstest_bdd_migration \
+  --test transaction_streaming --test outbound_messaging_bdd
+
+cargo test --offline --locked --no-default-features \
+  --features "postgres test-support legacy-networking" \
+  --test create_user_bdd --test wireframe_handshake_metadata \
+  --test wireframe_transaction_encoding --test bdd_binding_coverage \
+  --test tokio_harness_canary --test rstest_bdd_migration \
+  --test transaction_streaming --test outbound_messaging_bdd
+
+cargo test --offline --locked --no-default-features \
+  --features "sqlite toml test-support" \
   --test create_user_bdd --test wireframe_handshake_metadata \
   --test wireframe_transaction_encoding --test bdd_binding_coverage \
   --test tokio_harness_canary --test rstest_bdd_migration \
   --test transaction_streaming --test outbound_messaging_bdd
 ```
 
-passed with these per-target results: `bdd_binding_coverage` 5 passed; the
-three migrated suites 2 passed (`create_user_bdd`), 3 passed
-(`wireframe_handshake_metadata`) and 11 passed
+The first command (SQLite lane) passed the following per-target results:
+`bdd_binding_coverage` 5 passed; the three migrated suites 2 passed
+(`create_user_bdd`), 3 passed (`wireframe_handshake_metadata`) and 11 passed
 (`wireframe_transaction_encoding`, including the newly discovered empty
 `Transaction` `TryFrom` scenario); `tokio_harness_canary` 4 passed and 2
 ignored probes; `rstest_bdd_migration` 8 passed and 1 ignored probe (aliased
 `Result`, fixture keys, fallible fixture success, and failing fixture error
 propagation); `transaction_streaming` 3 passed and `outbound_messaging_bdd` 2
-passed. The new
+passed. The new `wireframe_transaction_encoding` test
 `wireframe_transaction_encoding_encodes_a_valid_empty_transaction_via_tryfrom_and_matches_legacy_encoding`
-test appeared and passed with no Rust binding, proving automatic discovery.
-The first run exposed two compile errors in the new code (an `include_str!`
-path that needed `runtime_selection_bdd.rs` relative to `tests/`, and a missing
+appeared and passed with no Rust binding, proving automatic discovery. The
+first run exposed two compile errors in the new code (an `include_str!` path
+that needed `runtime_selection_bdd.rs` relative to `tests/`, and a missing
 `given` macro import in `tests/rstest_bdd_migration.rs`); both were fixed and
 the rerun is the evidence above. Evidence:
-`/tmp/migration-tests-issue904-issue-904-adopt-rstest-bdd-v0-6-1-and-retire-the-tokio-harness-workaround-2.out`.
-The same eight selected targets passed under the focused PostgreSQL lane
-(`--offline --locked --no-default-features --features "postgres test-support legacy-networking"`):
-`bdd_binding_coverage` 5 passed; `create_user_bdd` 0 tests (its crate is
-`#![cfg(feature = "sqlite")]`, so it is intentionally empty in the PostgreSQL
-lane); `outbound_messaging_bdd` 2, `rstest_bdd_migration` 8 passed and 1
-ignored probe, `tokio_harness_canary` 4 passed and 2 ignored probes,
-`transaction_streaming` 3, `wireframe_handshake_metadata` 3 and
-`wireframe_transaction_encoding` 11 passed. Evidence:
-`/tmp/migration-tests-postgres-issue904-issue-904-adopt-rstest-bdd-v0-6-1-and-retire-the-tokio-harness-workaround.out`.
-The same eight selected targets passed under the focused SQLite-plus-TOML lane
-(`--offline --locked --no-default-features --features "sqlite toml test-support"`):
-`bdd_binding_coverage` 5 passed; `create_user_bdd` 2 passed;
-`outbound_messaging_bdd` 2 passed; `rstest_bdd_migration` 8 passed and 1
-ignored probe; `tokio_harness_canary` 4 passed and 2 ignored probes;
-`transaction_streaming` 3 passed; `wireframe_handshake_metadata` 3 passed; and
-`wireframe_transaction_encoding` 11 passed. Evidence:
-`/tmp/migration-tests-wireframe-issue904-issue-904-adopt-rstest-bdd-v0-6-1-and-retire-the-tokio-harness-workaround.out`.
+`/tmp/migration-tests-issue904-...-2.out`.
+
+The second command (PostgreSQL lane) passed: `bdd_binding_coverage` 5 passed;
+`create_user_bdd` 0 tests (its crate is `#![cfg(feature = "sqlite")]`, so it is
+intentionally empty in the PostgreSQL lane); `outbound_messaging_bdd` 2,
+`rstest_bdd_migration` 8 passed and 1 ignored probe, `tokio_harness_canary` 4
+passed and 2 ignored probes, `transaction_streaming` 3,
+`wireframe_handshake_metadata` 3 and `wireframe_transaction_encoding` 11
+passed. Evidence: `/tmp/migration-tests-postgres-issue904-...out`.
+
+The third command (SQLite-plus-TOML lane) passed: `bdd_binding_coverage` 5
+passed; `create_user_bdd` 2 passed; `outbound_messaging_bdd` 2 passed;
+`rstest_bdd_migration` 8 passed and 1 ignored probe; `tokio_harness_canary` 4
+passed and 2 ignored probes; `transaction_streaming` 3 passed;
+`wireframe_handshake_metadata` 3 passed; and `wireframe_transaction_encoding`
+11 passed. Evidence: `/tmp/migration-tests-wireframe-issue904-...out`.
 `make test-rstest-bdd-ui` passed with 16 tests (0 skipped) through a warmed
 nested trybuild build under locked offline Cargo. The compile-pass fixture
 `tests/ui/pass_named_harness.rs` compiled with its suspending `TokioHarness`
@@ -245,8 +259,7 @@ still failed as expected, and the test-mode `fixture_scenarios` wrappers
 executed `named_scenario`, `async_mutable_world` and
 `tokio_harness_suspends_mutable_world`; the latter yields with
 `tokio::task::yield_now().await`, mutates the borrowed world and is checked by
-a synchronous `Then`. Evidence:
-`/tmp/ui3-issue904-issue-904-adopt-rstest-bdd-v0-6-1-and-retire-the-tokio-harness-workaround.out`.
+a synchronous `Then`. Evidence: `/tmp/ui3-issue904-...out`.
 
 ### Final sequential gate record
 
