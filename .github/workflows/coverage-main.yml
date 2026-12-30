@@ -85,7 +85,7 @@ jobs:
         env:
           CARGO_NET_OFFLINE: 'true'
         run: make validator-sqlite-server validator-postgres-server
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39  # v2.91.6
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
         with:
           tool: cargo-llvm-cov
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6  # v2
@@ -203,7 +203,7 @@ jobs:
         env:
           CARGO_NET_OFFLINE: 'true'
         run: make validator-sqlite-server validator-postgres-server
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39  # v2.91.6
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
         with:
           tool: cargo-llvm-cov
       - name: Compile the SQLite instrumented tests
