@@ -11,8 +11,11 @@ use std::{
 };
 
 use serde::Deserialize;
-use test_util::fixture_fs::read_to_string;
+use test_util::fixture_fs::read_to_string_bounded;
 use thiserror::Error;
+
+/// Source bytes per validator file, including comments and whitespace.
+const CONFIG_LIMIT: u64 = 4096;
 
 /// Environment variable that points at an alternate validator config file.
 pub const VALIDATOR_CONFIG_ENV_VAR: &str = "MXD_VALIDATOR_CONFIG";
@@ -94,15 +97,22 @@ impl ValidatorConfig {
     ) -> Result<Self, ValidatorConfigError> {
         let default_path = Self::default_config_path();
         let config_path = override_path.unwrap_or(default_path.as_path());
-        let mut config = if config_path.exists() {
-            Self::from_file(config_path)?
-        } else if override_path.is_some() {
-            return Err(ValidatorConfigError::MissingConfigFile(
-                config_path.to_path_buf(),
-            ));
-        } else {
-            Self::default()
-        };
+        let mut config =
+            if config_path
+                .try_exists()
+                .map_err(|source| ValidatorConfigError::ReadConfig {
+                    path: config_path.to_path_buf(),
+                    source,
+                })?
+            {
+                Self::from_file(config_path)?
+            } else if override_path.is_some() {
+                return Err(ValidatorConfigError::MissingConfigFile(
+                    config_path.to_path_buf(),
+                ));
+            } else {
+                Self::default()
+            };
         config.apply_env(env_source)?;
         Ok(config)
     }
@@ -112,9 +122,11 @@ impl ValidatorConfig {
     }
 
     fn from_file(path: &Path) -> Result<Self, ValidatorConfigError> {
-        let contents = read_to_string(path).map_err(|source| ValidatorConfigError::ReadConfig {
-            path: path.to_path_buf(),
-            source,
+        let contents = read_to_string_bounded(path, CONFIG_LIMIT).map_err(|source| {
+            ValidatorConfigError::ReadConfig {
+                path: path.to_path_buf(),
+                source,
+            }
         })?;
         let parsed: FileConfig =
             toml::from_str(&contents).map_err(|source| ValidatorConfigError::ParseConfig {
@@ -225,6 +237,8 @@ fn parse_bool_env(env_var: &'static str, value: &str) -> Result<bool, ValidatorC
 #[cfg(test)]
 mod tests {
     //! Unit tests for validator configuration loading.
+
+    mod limits;
 
     use std::collections::BTreeMap;
 

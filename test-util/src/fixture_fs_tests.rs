@@ -195,3 +195,38 @@ fn binary_fixture_rejects_text_reads_without_losing_bytes() {
         "text decoding changed the fixture"
     );
 }
+
+#[rstest]
+#[case::empty(0, 0)]
+#[case::exact(4, 4)]
+#[case::excess(1024, 5)]
+fn bounded_read_stops_after_probe(#[case] size: usize, #[case] consumed: u64) {
+    let mut input = io::Cursor::new(vec![b'x'; size]);
+    let result = read_bounded(&mut input, 4);
+    assert_eq!(
+        input.position(),
+        consumed,
+        "reader consumed beyond the needed bytes"
+    );
+    assert_eq!(
+        result.is_ok(),
+        size <= 4,
+        "unexpected result for {size} bytes: {result:?}"
+    );
+}
+
+#[test]
+fn unrepresentable_probe_consumes_nothing() {
+    let mut input = io::Cursor::new(b"x");
+    let error = read_bounded(&mut input, u64::MAX).expect_err("probe would overflow");
+    assert_eq!(
+        error.kind(),
+        io::ErrorKind::InvalidInput,
+        "expected invalid limit"
+    );
+    assert_eq!(
+        input.position(),
+        0,
+        "invalid limit must fail before reading"
+    );
+}
