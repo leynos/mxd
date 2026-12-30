@@ -6,14 +6,17 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 be kept up to date as work proceeds.
 
 Status: IN PROGRESS (implementation, baseline/static-linkage evidence, hosted
-CI and the review-`6564284221` repairs are complete; hosted CI run
-`52799708726` at `94c2213` and run `52810265145` at `a6e6919` (base `4f6be42`)
-passed all jobs, including 812 SQLite and 784 PostgreSQL tests (including the
-two new `cte_statement_cache_postgres` tests) and `provider=external`, and
-CodeScene passed on `94c2213` and `a6e6919`. The branch was rebased onto `main`
-at `4f6be42` after PR #909 landed the `tiny_http`/coverage-cache fixes;
-remaining gates are the review-`6564853400` documentation repairs, renewed
-assessments, approval and merge)
+CI and the documentation repairs from reviews `6564284221` and `6564853400` are
+complete; hosted CI runs `52799708726` at `94c2213`, `52810265145` at `a6e6919`
+and `52818868284` at `82a90a7` (base `4f6be42`) passed all jobs, including 812
+SQLite and 784 PostgreSQL tests (including the two new
+`cte_statement_cache_postgres` tests) and `provider=external`, and CodeScene
+passed on `94c2213`, `a6e6919` and `82a90a7`, and CodeRabbit reviewed `4fe25fa`
+with no actionable comments and all 14 pre-merge checks passing. The branch was
+rebased onto `main` at `4f6be42` after PR #909 landed the
+`tiny_http`/coverage-cache fixes, and then onto `766f1a7` after PR #908
+(rstest-bdd v0.6.1, issue #904) landed; remaining gates are hosted CI and
+CodeRabbit review of the rebased head, renewed assessments, approval and merge)
 
 Branch:
 
@@ -213,9 +216,13 @@ merged.
   adoption report's footnotes in order of appearance; mark the review repairs
   complete in the ExecPlan Status) and the Module-Level Documentation pre-merge
   warning for the one-line module doc in
-  `src/db/tests/cte_path_tests/upgrade.rs`; these are repaired in the following
-  commit. Still open: push the repair, renew CodeRabbit assessments and formal
-  approval, #361/#863 and #709 reconciliation and merge.
+  `src/db/tests/cte_path_tests/upgrade.rs`. Those repairs were committed and
+  pushed as `82a90a7`; hosted CI run `52818868284` at `82a90a7` passed all jobs
+  (812 SQLite, 784 PostgreSQL tests, `provider=external`; all other workflows
+  and CodeScene green) and local `cs delta 4f6be42 82a90a7 --error-on-warnings`
+  is clean. Still open: the resumed CodeRabbit review of `82a90a7`, renewed
+  ExecPlan and original-issue assessments, formal approval, #361/#863 and #709
+  reconciliation and merge.
 
 ## Surprises & discoveries
 
@@ -465,23 +472,26 @@ Later qualifying hosted runs: 52671660584[^3] at `be32100` (812 SQLite and 782
 PostgreSQL tests passed, one pre-existing skip each, all required checks),
 52702982237[^4] at `ecf896d` (same test counts, `provider=external`, all jobs),
 52784141316[^5] at rebased head `4ce1834` (base `4f6be42`, same test counts,
-`provider=external`, all jobs, CodeScene passed), and 52799708726[^6] at head
-`94c2213` (812 SQLite and 784 PostgreSQL tests passed, one pre-existing skip
-each, `provider=external`, all jobs, CodeScene passed). The cross-backend CTE
-scenarios and legacy-upgrade checks preserve the baseline rows, ordering,
-errors and rollback semantics on both backends. The prepared-statement identity
-regression has a SQLite target (five tests) and an embedded PostgreSQL target
-(two tests, added for review `6563252177`); the SQLite target serves as the
-negative control: it fails twice on the baseline Git pin and passes on beta1,
-and the PostgreSQL target passes on beta1 as recorded above. No new upstream
-`diesel-cte-ext` defect was found in beta1 (the negative control did reveal the
-statement-cache identity defect in the baseline Git pin recorded above).
-Migration friction was limited to the explicit beta pin, the required `async`
-feature, the coherent Diesel 2.4 family upgrade, and two CI-side issues
-discovered during qualification and since landed on `main` as PR #909: the
-pre-existing `tiny_http` advisory and the `generate-coverage` action's stale
-Cargo registry cache. Stable v0.4.0 adoption remains a follow-up after upstream
-publishes and MXD requalifies it.
+`provider=external`, all jobs, CodeScene passed), 52799708726[^6] at `94c2213`
+(812 SQLite and 784 PostgreSQL tests passed, one pre-existing skip each,
+`provider=external`, all jobs, CodeScene passed), and 52818868284[^7] at
+`82a90a7` (base `4f6be42`; the same 812 SQLite and 784 PostgreSQL test counts,
+`provider=external`, all jobs, CodeScene passed; run `52810265145` at `a6e6919`
+repeated the same counts and green checks as the first documentation repair
+landed). The cross-backend CTE scenarios and legacy-upgrade checks preserve the
+baseline rows, ordering, errors and rollback semantics on both backends. The
+prepared-statement identity regression has a SQLite target (five tests) and an
+embedded PostgreSQL target (two tests, added for review `6563252177`); the
+SQLite target serves as the negative control: it fails twice on the baseline
+Git pin and passes on beta1, and the PostgreSQL target passes on beta1 as
+recorded above. No new upstream `diesel-cte-ext` defect was found in beta1 (the
+negative control did reveal the statement-cache identity defect in the baseline
+Git pin recorded above). Migration friction was limited to the explicit beta
+pin, the required `async` feature, the coherent Diesel 2.4 family upgrade, and
+two CI-side issues discovered during qualification and since landed on `main`
+as PR #909: the pre-existing `tiny_http` advisory and the `generate-coverage`
+action's stale Cargo registry cache. Stable v0.4.0 adoption remains a follow-up
+after upstream publishes and MXD requalifies it.
 
 ## Context and orientation
 
@@ -911,6 +921,31 @@ confirmed correctness defect and pointed to the blocking module-doc gate, which
 this revision repairs. Remaining work: push the repair, obtain renewed
 assessments and formal approval, merge, then reconcile #361/#863 and #709.
 
+Revision 22, 2026-12-30: recorded hosted CI run `52818868284`[^7] at repair
+commit `82a90a7` (base `4f6be42`), which passed all jobs with 812 SQLite and
+784 PostgreSQL tests (including the two new `cte_statement_cache_postgres`
+tests), `provider=external`, and CodeScene; local
+`cs delta 4f6be42 82a90a7 --error-on-warnings` is also clean. Updated the
+adoption report's hosted-run citation and footnotes to cite this latest run,
+noted run `52810265145` at `a6e6919`, and moved the review-`6564853400` repairs
+out of the open-work list in the Status line and EP-M5. Remaining work: observe
+the resumed CodeRabbit review of `82a90a7`, renew the ExecPlan completeness
+(Revision 22) and original-issue assessments, obtain formal approval, merge,
+then reconcile issues 361, 863 and 709.
+
+Revision 23, 2026-12-30: PR #908 (rstest-bdd v0.6.1, issue #904) landed on
+`main` as `766f1a7a997831a91f90ea123b7bd5e45da47413` after the previous base
+`4f6be42`. The branch was rebased onto `766f1a7` with no conflicts; the
+resulting tree equals the previously computed merge tree,
+`cargo metadata --locked --offline` accepts the combined lockfile, and the
+rebase combined the `rstest-bdd` 0.6.1 entries with the unchanged
+`diesel-cte-ext` beta1 and Diesel 2.4 entries as issue #905 requires for a
+combined candidate. The rebased candidate is requalified by hosted pull-request
+CI and CodeScene on the new base/head; the ExecPlan and original-issue
+assessments are renewed for that candidate. Remaining work: observe the
+CodeRabbit review of the rebased head, obtain renewed assessments and formal
+approval, merge, then reconcile issues 361, 863 and 709.
+
 [^1]: <https://github.com/leynos/mxd/issues/905>
 
 [^2]: <https://github.com/leynos/mxd/actions/runs/52613906598>
@@ -922,3 +957,5 @@ assessments and formal approval, merge, then reconcile #361/#863 and #709.
 [^5]: <https://github.com/leynos/mxd/actions/runs/52784141316>
 
 [^6]: <https://github.com/leynos/mxd/actions/runs/52799708726>
+
+[^7]: <https://github.com/leynos/mxd/actions/runs/52818868284>

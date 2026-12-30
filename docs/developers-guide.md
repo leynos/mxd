@@ -11,7 +11,7 @@ codebase, plus the PostgreSQL helper needed for integration coverage.
   CI checks the supported feature lanes on that stable compiler.
 - `diesel-cte-ext` 0.4.0-beta1 declares a Rust 1.88 minimum. The pinned nightly
   and the 1.94.0 application floor both satisfy it. See
-  [the `diesel-cte-ext` contract](#diesel-cte-ext-dependency-and-feature-contract).
+  [`diesel-cte-ext` contract](#diesel-cte-ext-dependency-and-feature-contract).
 - `cargo` and `make` available on your `PATH`.
 - `cargo-audit` available for `make audit`; CI installs it with
   `cargo binstall --no-confirm cargo-audit`.
