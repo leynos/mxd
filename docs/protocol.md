@@ -54,7 +54,8 @@ header followed by an optional parameter block.
 | 12     | 4    | **Total size** | Entire byte count of the transaction’s parameter block **across all fragments**.                                                                                                              |
 | 16     | 4    | **Data size**  | Size of the parameter bytes **in *this* fragment**. If `Data size < Total size`, further fragments with identical header values follow until the accumulated data length equals `Total size`. |
 
-*Header length = 20 bytes.*
+*Header length = 20 bytes.* Both size fields exclude the header. See the
+[fragmentation rules](#3-fragmentation-rules) for MXD's limits.
 
 ______________________________________________________________________
 
@@ -62,9 +63,9 @@ ______________________________________________________________________
 
 If `Data size > 0`, the parameter bytes begin with:
 
-| Offset | Size | Field           | Meaning                                       |
-| -----: | ---- | --------------- | --------------------------------------------- |
-| 0      | 2    | **Param-count** | Number of field/value pairs in this fragment. |
+| Offset | Size | Field           | Meaning                                      |
+| -----: | ---- | --------------- | -------------------------------------------- |
+| 0      | 2    | **Param-count** | Number of pairs in the complete transaction. |
 
 Immediately afterwards, *Param-count* **records** follow:
 
@@ -130,6 +131,19 @@ ______________________________________________________________________
 
 ### 3 Fragmentation rules
 
+MXD distinguishes the physical frame from the logical transaction.
+`MAX_FRAME_DATA` limits a physical payload to 32 KiB (32,768 bytes).
+`MAX_PAYLOAD_SIZE` sets the default logical budget to 1 MiB (1,048,576 bytes).
+The transaction reader can override that budget with `with_max_payload`. These
+limits describe framing. The public Wireframe decoder can still reject a larger
+reassembled message as tracked in
+[issue #777](https://github.com/leynos/mxd/issues/777).
+
+- **Progress:** When `Total size` is positive, every fragment, including the
+  first, must carry at least one byte and at most the number of bytes still
+  outstanding. For example, after 32,768 bytes of a 32,769-byte transaction,
+  only a one-byte continuation is valid. Zero data bytes are valid at the
+  framing layer only for a single frame with zero total size.
 - **Single-part transaction:** `Total size == Data size`; one frame only.
 - **Multi-part transaction:** the first fragment carries part 0. Subsequent
   fragments repeat the same header (with appropriate `Data size`) and deliver
