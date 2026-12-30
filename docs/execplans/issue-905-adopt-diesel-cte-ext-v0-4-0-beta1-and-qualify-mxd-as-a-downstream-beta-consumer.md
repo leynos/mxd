@@ -5,14 +5,15 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS (implementation, baseline/static-linkage evidence, and
-hosted CI are complete; hosted CI run `52799708726` at `94c2213` (base
-`4f6be42`) passed all jobs, including 812 SQLite and 784 PostgreSQL tests
-(including the two new `cte_statement_cache_postgres` tests) and
-`provider=external`, and CodeScene passed on `94c2213`. The branch was rebased
-onto `main` at `4f6be42` after PR #909 landed the `tiny_http`/coverage-cache
-fixes; remaining gates are the follow-up CodeRabbit repairs for review
-`6564284221`, renewed assessments, approval and merge)
+Status: IN PROGRESS (implementation, baseline/static-linkage evidence, hosted
+CI and the review-`6564284221` repairs are complete; hosted CI run
+`52799708726` at `94c2213` and run `52810265145` at `a6e6919` (base `4f6be42`)
+passed all jobs, including 812 SQLite and 784 PostgreSQL tests (including the
+two new `cte_statement_cache_postgres` tests) and `provider=external`, and
+CodeScene passed on `94c2213` and `a6e6919`. The branch was rebased onto `main`
+at `4f6be42` after PR #909 landed the `tiny_http`/coverage-cache fixes;
+remaining gates are the review-`6564853400` documentation repairs, renewed
+assessments, approval and merge)
 
 Branch:
 
@@ -201,8 +202,19 @@ merged.
   pre-merge warnings (User-Facing Documentation: update
   `docs/mxd-v0-2-0-change-guide.md` SQLite capability audit; Developer
   Documentation: document the `diesel-cte-ext` dependency and feature contract
-  in `docs/developers-guide.md`); these are repaired in the following commit.
-  Still open: push the repair, renew CodeRabbit assessments and formal
+  in `docs/developers-guide.md`); these were repaired and pushed as `a6e6919`;
+  hosted CI run `52810265145` at `a6e6919` passed all jobs (812 SQLite, 784
+  PostgreSQL tests, `provider=external`; all other workflows and CodeScene
+  green), and the ExecPlan and original-issue assessments on `a6e6919`
+  (Revision 20) reported no confirmed correctness defect but flagged the
+  blocking CodeRabbit Module-Level Documentation pre-merge gate. CodeRabbit
+  formal review `6564853400` on `a6e6919` reported three minor documentation
+  findings (wrap the developers' guide link line at 80 columns; renumber the
+  adoption report's footnotes in order of appearance; mark the review repairs
+  complete in the ExecPlan Status) and the Module-Level Documentation pre-merge
+  warning for the one-line module doc in
+  `src/db/tests/cte_path_tests/upgrade.rs`; these are repaired in the following
+  commit. Still open: push the repair, renew CodeRabbit assessments and formal
   approval, #361/#863 and #709 reconciliation and merge.
 
 ## Surprises & discoveries
@@ -869,7 +881,7 @@ PostgreSQL), added `tests/cte_statement_cache_postgres.rs` (two tests, passed
 on embedded PostgreSQL 19.0), qualified the `3.46.1` probe output as
 host-specific, and updated the adoption report, developers' guide, CTE design
 and design notes to match. Remaining work: push the repair, renew CodeRabbit
-assessments and formal approval, merge, then reconcile #361/#863 and #709.
+assessments and formal approval, merge, then reconcile issues 361, 863 and 709.
 
 Revision 20, 2026-12-30: recorded hosted CI run `52799708726` at `94c2213` (base
 `4f6be42`), which passed all jobs with 812 SQLite and 784 PostgreSQL tests
@@ -885,6 +897,19 @@ guide and adding the `diesel-cte-ext` dependency and feature contract section to
 also cite hosted run `52799708726` in the adoption report. Remaining work: push
 the repair, renew CodeRabbit assessments and formal approval, merge, then
 reconcile issues 361, 863 and 709.
+
+Revision 21, 2026-12-30: addressed CodeRabbit formal review `6564853400` on
+`a6e6919` and the pre-merge Module-Level Documentation warning: expanded the
+module docstring of `src/db/tests/cte_path_tests/upgrade.rs` to state the
+scenario's purpose, utility, function and fixture relationships; wrapped the
+`diesel-cte-ext` contract link in `docs/developers-guide.md` at 80 columns;
+renumbered the adoption report's footnotes in order of appearance; and marked
+the review-`6564284221` repairs as complete in the Status line while recording
+the review-`6564853400` repairs and their push as remaining work. The ExecPlan
+completeness (Revision 20) and original-issue assessments on `a6e6919` found no
+confirmed correctness defect and pointed to the blocking module-doc gate, which
+this revision repairs. Remaining work: push the repair, obtain renewed
+assessments and formal approval, merge, then reconcile #361/#863 and #709.
 
 [^1]: <https://github.com/leynos/mxd/issues/905>
 

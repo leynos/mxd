@@ -1,4 +1,11 @@
-//! Legacy-schema upgrade scenario for CTE path resolution.
+//! `SQLite`-only legacy-schema upgrade scenario for CTE path resolution.
+//!
+//! The scenario proves that news rows created before the 4.1.1 schema
+//! alignment remain reachable through the bundle, category and article path
+//! CTE helpers after migrations run. It reuses the schema-alignment fixture
+//! `setup_sqlite_legacy_schema`, applies migrations, checks path listings and
+//! inserted article IDs, and runs under the `sqlite` feature gate from
+//! `cte_path_tests/mod.rs`.
 
 #![cfg(feature = "sqlite")]
 

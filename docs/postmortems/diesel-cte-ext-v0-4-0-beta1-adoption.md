@@ -103,13 +103,13 @@ Diesel edge. A fresh isolated consumer with no inherited lockfile resolved
 - Existing protocol and startup paths: the repository's SQLite, PostgreSQL,
   wireframe-only, workspace-member, migration, startup/audit and validator
   suites are run through the normal local gates and hosted pull-request CI. The
-  latest qualifying hosted CI run on the rebased candidate is 52799708726[^7] at
+  latest qualifying hosted CI run on the rebased candidate is 52799708726[^4] at
   `94c221371fb564ee417d5f456a9f5a8c6cafa011` (base
   `4f6be426a86288cd10797c550ff95d5edf258ea6`, after PR #909); earlier
-  qualifying runs are 52784141316[^4] at
-  `4ce1834684cf8b8c73b2a7d5173d650e71a07db9`, 52702982237[^5] at
+  qualifying runs are 52784141316[^5] at
+  `4ce1834684cf8b8c73b2a7d5173d650e71a07db9`, 52702982237[^6] at
   `ecf896d4a18c8df7e536b326678d9761137154d1` (pre-rebase base) and
-  52671660584[^6] at `be32100aaace131ee48378339e18e289af71dd09` (earlier repair
+  52671660584[^7] at `be32100aaace131ee48378339e18e289af71dd09` (earlier repair
   tip). The coverage job at `94c2213` ran 812 SQLite tests (812 passed, 1
   pre-existing skip) and 784 PostgreSQL tests (784 passed, 1 pre-existing skip,
   including the two new `cte_statement_cache_postgres` tests), with
@@ -338,10 +338,10 @@ minimal probe crate locked `pkg-config` 0.3.34, while MXD's lockfile uses
 0.3.32), already tracked by rusqlite issue `#510` and pull request `#2057` with
 the minimal probe crate reproduction above; no duplicate issue was filed and
 this is not a `diesel-cte-ext` defect. The full local gates and hosted
-pull-request CI are recorded in pull request #907; hosted run 52799708726[^7] at
+pull-request CI are recorded in pull request #907; hosted run 52799708726[^4] at
 `94c2213` (base `4f6be42`) is green on the required checks (`coverage`,
 `validator-sqlite`, `build-test-result`) and the full test suites, with
-52784141316[^4] at `4ce1834`, 52702982237[^5] at `ecf896d` and 52671660584[^6]
+52784141316[^5] at `4ce1834`, 52702982237[^6] at `ecf896d` and 52671660584[^7]
 at `be32100` covering the earlier heads. Paths not exercised: production
 non-recursive `WithCte` (MXD has no production call site; the PostgreSQL
 qualification is a minimal consumer regression), a host-default
@@ -359,10 +359,10 @@ target passed), and performance benchmarking (no comparable methodology).
 
 [^3]: <https://github.com/leynos/diesel-cte-ext/actions/runs/52431720132>
 
-[^4]: <https://github.com/leynos/mxd/actions/runs/52784141316>
+[^4]: <https://github.com/leynos/mxd/actions/runs/52799708726>
 
-[^5]: <https://github.com/leynos/mxd/actions/runs/52702982237>
+[^5]: <https://github.com/leynos/mxd/actions/runs/52784141316>
 
-[^6]: <https://github.com/leynos/mxd/actions/runs/52671660584>
+[^6]: <https://github.com/leynos/mxd/actions/runs/52702982237>
 
-[^7]: <https://github.com/leynos/mxd/actions/runs/52799708726>
+[^7]: <https://github.com/leynos/mxd/actions/runs/52671660584>
