@@ -536,6 +536,20 @@ for `HotlineTransaction`, enabling the wireframe transport to decode the
 legacy runtime. The codec wraps validation logic and multi-fragment reassembly
 into a single decoding pass.
 
+**Error ownership.** Keep `TransactionError` for callers that inspect framing
+failures. At the codec boundary, `BorrowDecode` and `Encode` return bincode's
+`DecodeError` and `EncodeError`. The decoder maps a continuation mismatch to
+`DecodeError::OtherString` with the name of the changed header field. Mapping
+through `TransactionError::HeaderMismatch` first would discard that field. For
+example, a changed transaction ID and a changed total size would produce the
+same diagnostic.
+
+When extracting shared admission checks, preserve the reason needed by both
+adapters until each constructs its own error. The legacy reader can group
+mismatches while the codec retains field names. Callers must never parse
+diagnostic text to recover a policy decision. Reconsider a shared public error
+type if a caller needs to distinguish those fields programmatically.
+
 **Header validation.** Each frame header is validated against protocol
 constraints before payload processing begins:
 
