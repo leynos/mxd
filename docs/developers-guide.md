@@ -44,11 +44,12 @@ Treat that as a check of the `pkg-config` candidate only. It is not a
 definitive check of the linked library. `libsqlite3-sys` selects the library
 from other sources when they are configured, so a build that sets
 `SQLITE3_LIB_DIR` can link a different one, and `SQLITE3_STATIC=1` requests a
-static link instead of a dynamic one. That request is not honoured through
-`libsqlite3-sys` 0.40.0's `pkg-config` probe (see below), so verify the
-resulting linkage rather than assuming it. The `sqlite3` command-line tool is a
-separate build again, so its version says nothing about the library the binary
-links.
+static link instead of a dynamic one. On `libsqlite3-sys` 0.40.0 the crate's
+`pkg-config` probe passes `--static` and can still emit a non-static
+`rustc-link-lib=sqlite3` when it finds no static archive outside the system
+library roots (see below), so verify the resulting linkage rather than assuming
+it. The `sqlite3` command-line tool is a separate build again, so its version
+says nothing about the library the binary links.
 
 The definitive check is the startup audit, which runs the version, `json_each`
 and recursive-CTE probes against whichever library the running binary is
@@ -73,11 +74,13 @@ development host used for the #905 qualification, `pkg-config` reported system
 SQLite 3.46.1 and the build emitted `cargo:rustc-link-lib=sqlite3`, linking the
 shared library; no static `libsqlite3.a` was installed in the default library
 path. A cached system SQLite 3.46.1 static archive supplied through
-`SQLITE3_LIB_DIR` linked statically only with `SQLITE3_NO_PKG_CONFIG=1`: the
-`pkg-config` probe ignores `SQLITE3_STATIC=1` and emits a non-static
-`rustc-link-lib=sqlite3`, while disabling the probe takes `libsqlite3-sys`'s
-fallback path and emits `rustc-link-lib=static=sqlite3` from `SQLITE3_LIB_DIR`.
-That pkg-config behaviour is tracked upstream as
+`SQLITE3_LIB_DIR` linked statically only with `SQLITE3_NO_PKG_CONFIG=1`: on the
+development host the `pkg-config` probe, despite receiving `--static` from
+`SQLITE3_STATIC=1`, emitted a non-static `rustc-link-lib=sqlite3` because it
+found no static archive outside the system library roots, while disabling the
+probe takes `libsqlite3-sys`'s fallback path and emits
+`rustc-link-lib=static=sqlite3` from `SQLITE3_LIB_DIR`. That pkg-config
+behaviour is tracked upstream as
 [rusqlite issue `#510`](https://github.com/rusqlite/rusqlite/issues/510) and
 [rusqlite pull request `#2057`](https://github.com/rusqlite/rusqlite/pull/2057)
 (see the adoption report's minimal reproduction) rather than a `diesel-cte-ext`

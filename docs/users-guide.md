@@ -20,10 +20,12 @@ floor for MXD's queries. When the system SQLite is below 3.45.3, or
 (or the library named by `SQLITE3_LIB_DIR`/`SQLITE3_STATIC`), and the start-up
 audit still enforces the 3.35.0 capability floor. To force a static link from a
 supplied `SQLITE3_LIB_DIR` archive on `libsqlite3-sys` 0.40.0, also set
-`SQLITE3_NO_PKG_CONFIG=1`: the crate's `pkg-config` probe ignores
-`SQLITE3_STATIC=1` and emits a non-static `rustc-link-lib=sqlite3`, whereas
-disabling the probe takes its fallback path and emits
-`rustc-link-lib=static=sqlite3`.
+`SQLITE3_NO_PKG_CONFIG=1`: the crate's `pkg-config` probe does receive
+`SQLITE3_STATIC=1` (`pkg-config` 0.3.32 passes `--static`), but on the
+development host it still emitted a non-static `rustc-link-lib=sqlite3` because
+`pkg-config` only emits `static=sqlite3` when it finds a `libsqlite3.a` outside
+the system library roots. Disabling the probe takes the crate's fallback path
+and emits `rustc-link-lib=static=sqlite3` from `SQLITE3_LIB_DIR`.
 
 A system SQLite older than 3.54.0 may still be exposed to CVE-2026-119375
 (RUSTSEC-2026-0459) when opening a database file and sibling `-wal` written by
@@ -61,8 +63,9 @@ is what decides.
 If the binary was built to link `SQLite` statically with `SQLITE3_STATIC=1`,
 the library is fixed at build time and upgrading the host changes nothing.
 Rebuild against a newer `SQLite`, or set `SQLITE3_LIB_DIR` to a directory
-holding one, and rebuild. On `libsqlite3-sys` 0.40.0 the `SQLITE3_STATIC=1`
-request is not honoured through the crate's `pkg-config` probe (see the runtime
+holding one, and rebuild. On `libsqlite3-sys` 0.40.0 the crate's `pkg-config`
+probe can still emit a non-static `rustc-link-lib=sqlite3` even with
+`SQLITE3_STATIC=1` set (as observed on the development host; see the runtime
 requirements above), so confirm the resulting linkage with `ldd`, `readelf` or
 the build script's `rustc-link-lib` output before relying on a static link; the
 start-up audit checks SQLite capabilities rather than reporting the library

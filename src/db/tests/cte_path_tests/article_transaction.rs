@@ -43,8 +43,10 @@ const INSTALL_TRIGGER_SQL: &str = concat!(
 );
 
 #[cfg(feature = "postgres")]
-const DROP_TRIGGER_SQL: &str = "DROP TRIGGER force_article_link_failure ON news_articles; DROP \
-                                FUNCTION force_article_link_failure()";
+const DROP_TRIGGER_SQL: &str = concat!(
+    "DROP TRIGGER force_article_link_failure ON news_articles; ",
+    "DROP FUNCTION force_article_link_failure()"
+);
 
 fn article_params(title: &'static str) -> CreateRootArticleParams<'static> {
     CreateRootArticleParams {

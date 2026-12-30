@@ -271,11 +271,12 @@ merged.
   grant control. Evidence: `/tmp/issue-905/test-property-sqlite-path-2.out`,
   `/tmp/issue-905/test-property-postgres-path-3.out`,
   `/tmp/issue-905/test-property-sqlite-cache-3.out`.
-- Observation: `libsqlite3-sys` 0.40.0's `SQLITE3_STATIC=1` request is ignored
-  through the `pkg-config` path: the build script still probes system `sqlite3`
-  without setting statik, and `pkg-config 0.3.34` emits
-  `cargo:rustc-link-lib=sqlite3` (no `static=`). Passing
-  `SQLITE3_NO_PKG_CONFIG=1` forces the fallback, which emits
+- Observation: on this host, `libsqlite3-sys` 0.40.0's `pkg-config` probe
+  emitted a non-static `cargo:rustc-link-lib=sqlite3` despite
+  `SQLITE3_STATIC=1` and `SQLITE3_LIB_DIR`: `pkg-config` 0.3.32 does read
+  `SQLITE3_STATIC` and passes `--static`, but it only emits `static=sqlite3`
+  when it finds a `libsqlite3.a` outside the system library roots (`/usr`).
+  Passing `SQLITE3_NO_PKG_CONFIG=1` forces the fallback, which emits
   `cargo:rustc-link-lib=static=sqlite3` and links the archive supplied through
   `SQLITE3_LIB_DIR`; a minimal probe crate with `libsqlite3-sys = "=0.40.0"`
   and no MXD code compiled and ran with `ldd` showing no `libsqlite3.so`
@@ -383,11 +384,11 @@ merged.
   Date/Author: 2026-12-30, agent.
 - D13. Decision: qualify static SQLite linkage by supplying a cached system
   SQLite 3.46.1 static archive through `SQLITE3_LIB_DIR` with
-  `SQLITE3_NO_PKG_CONFIG=1` (and note that `SQLITE3_STATIC=1` alone is ignored
-  via pkg-config); record the upstream `libsqlite3-sys`/`pkg-config`
-  observation as non-`diesel-cte-ext` friction, tracked by rusqlite issue
-  `#510` and pull request `#2057` with the probe crate as a minimal
-  reproduction. Date/Author: 2026-12-30, agent.
+  `SQLITE3_NO_PKG_CONFIG=1` (and note that on this host the pkg-config probe
+  emitted a non-static link despite `SQLITE3_STATIC=1`); record the upstream
+  `libsqlite3-sys`/`pkg-config` observation as non-`diesel-cte-ext` friction,
+  tracked by rusqlite issue `#510` and pull request `#2057` with the probe
+  crate as a minimal reproduction. Date/Author: 2026-12-30, agent.
 
 ## Outcomes & retrospective
 
@@ -395,9 +396,11 @@ Hosted CI run 52613906598[^2] at `43038c6` passed all jobs: the SQLite coverage
 suite (809 passed, 1 skipped), PostgreSQL coverage suite (781 passed, 1
 skipped), all three `build-test` Clippy/Whitaker legs, `validator-sqlite`,
 `docs-tooling`, `build-test-result`, `Kani` and the release/analysis workflows.
-The shared CTE scenarios, legacy-upgrade checks and prepared-statement
-regression preserve the baseline rows, ordering, errors and rollback semantics
-on both backends; no upstream `diesel-cte-ext` defect was found. Migration
+The cross-backend CTE scenarios and legacy-upgrade checks preserve the baseline
+rows, ordering, errors and rollback semantics on both backends. The
+prepared-statement identity regression runs on SQLite only and serves as the
+negative control: it fails twice on the baseline Git pin and passes on beta1,
+as recorded above. No upstream `diesel-cte-ext` defect was found. Migration
 friction was limited to the explicit beta pin, the required `async` feature,
 the coherent Diesel 2.4 family upgrade, and two CI-side issues fixed here: the
 pre-existing `tiny_http` advisory and the `generate-coverage` action's stale
@@ -708,15 +711,15 @@ Git pin and 5/5 on beta1 as the EP-M3 red negative control), recorded the
 static SQLite archive qualification (`SQLITE3_LIB_DIR` +
 `SQLITE3_NO_PKG_CONFIG=1`, 9 CTE path + 57 `db::audit` + 5 statement-cache
 tests passing, no `libsqlite3.so` dependency and
-`rustc-link-lib=static=sqlite3`; `SQLITE3_STATIC=1` alone is ignored through
-pkg-config), updated the developer guide with the linkage finding, updated
-EP-M5 Progress with the exact 1788-net-code-line test-only over-budget and
-base-divergence observations, and recorded D12 (test-only over-budget
-escalation disposition) and D13 (static-linkage qualification). Remaining work:
-commit/push these corrections, renew CodeRabbit assessments for the new head,
-mark the PR ready after green hosted CI and CodeScene, obtain formal approval
-and merge, then reconcile #361/#863 and #709 and record the stable-v0.4.0
-follow-up.
+`rustc-link-lib=static=sqlite3`; the pkg-config probe linked dynamically on
+this host despite `SQLITE3_STATIC=1`), updated the developer guide with the
+linkage finding, updated EP-M5 Progress with the exact 1788-net-code-line
+test-only over-budget and base-divergence observations, and recorded D12
+(test-only over-budget escalation disposition) and D13 (static-linkage
+qualification). Remaining work: commit/push these corrections, renew CodeRabbit
+assessments for the new head, mark the PR ready after green hosted CI and
+CodeScene, obtain formal approval and merge, then reconcile #361/#863 and #709
+and record the stable-v0.4.0 follow-up.
 
 Revision 13, 2026-12-30: updated EP-M5 Progress and the adoption report to cite
 hosted run `52692146418` on documentation-only follow-up `16db745`, and
@@ -730,12 +733,12 @@ Revision 14, 2026-12-30: addressed CodeRabbit's assessment reply on Revision 13
 regression fails on the old static-QueryId behaviour while compatibility tests
 pass on both revisions), qualified the developers' and users' guide statements
 that `SQLITE3_STATIC=1` links statically because `libsqlite3-sys` 0.40.0's
-pkg-config probe ignores it (tell readers to verify linkage and set
-`SQLITE3_NO_PKG_CONFIG=1` when supplying a static archive), and linked upstream
-rusqlite issue `#510` and pull request `#2057` with the minimal probe
-reproduction in the adoption report. Remaining work: commit and push, then
-request confirmation on the new head and proceed to readiness, formal review
-and merge.
+pkg-config probe emitted a non-static link on this host (tell readers to verify
+linkage and set `SQLITE3_NO_PKG_CONFIG=1` when supplying a static archive), and
+linked upstream rusqlite issue `#510` and pull request `#2057` with the minimal
+probe reproduction in the adoption report. Remaining work: commit and push,
+then request confirmation on the new head and proceed to readiness, formal
+review and merge.
 
 Revision 15, 2026-12-30: addressed CodeRabbit's assessment reply on Revision 14
 (`d9ad58b`): removed the users' guide claim that the start-up audit's reported
@@ -746,6 +749,22 @@ pull request `#2057` in the developers' guide and adoption report, and added
 the accessible probe-crate source and commands to the report. Remaining work:
 commit and push, request confirmation on the new head, then proceed to
 readiness, formal review and merge.
+
+Revision 16, 2026-12-30: addressed the formal CodeRabbit review on `51e281b`
+and Codex finding 5095345876: replaced the backslash-escaped newline in
+`DROP_TRIGGER_SQL` with `concat!()`, corrected the ExecPlan Outcomes summary so
+the cross-backend compatibility tests preserve baseline behaviour while the
+SQLite-only statement-cache regression is the negative control, added `ldd`
+checks and `cargo -vv` link directives to both probe reproduction commands, and
+corrected the `pkg-config` wording in both guides and the report: `pkg-config`
+0.3.32 does read `SQLITE3_STATIC` and passes `--static`, and only emits
+`static=sqlite3` when it finds an archive outside the system library roots; the
+non-static link is the observed development-host result, not a guarantee for
+every successful probe. The `SQLITE3_LIB_DIR` plus `SQLITE3_NO_PKG_CONFIG=1`
+fallback and the explicit `=0.4.0-beta1` requirement hold: the issue explicitly
+asks for the exact pre-release requirement, which overrides the general caret
+mandate for this beta pin. Remaining work: commit and push, then request
+confirmation on the new head and proceed to formal approval and merge.
 
 [^1]: <https://github.com/leynos/mxd/issues/905>
 
