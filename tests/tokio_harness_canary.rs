@@ -7,7 +7,7 @@
 //! them runs the steps to completion on the same current-thread runtime and
 //! `LocalSet`, keeping borrowed world state shared across steps and tears the
 //! world down cleanly. The error scenario separately pins failure propagation
-//! and reporting after suspension.
+//! and the absence of a pass record after suspension.
 
 use std::{
     cell::{Cell, RefCell},
