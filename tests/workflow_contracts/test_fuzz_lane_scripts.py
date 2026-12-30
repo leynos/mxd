@@ -12,6 +12,7 @@ covers the built harness, through the replay script these tests hold to account.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess  # noqa: S404 - the lane's shell logic is run against fixtures
 import tarfile
@@ -47,9 +48,21 @@ def _run_step(name: str, cwd: Path) -> subprocess.CompletedProcess[str]:
     """Run a workflow step's script under bash as the runner does."""
     bash = shutil.which("bash")
     assert bash, "bash is required to run a workflow step"
+    docker = cwd / "docker"
+    docker.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = build ]; then exit 17; fi\n'
+        'printf "%s\\n" "$@" > docker.args\n'
+    )
+    docker.chmod(0o700)
     return subprocess.run(  # noqa: S603 - fixed interpreter, repository-owned script
         [bash, "-e", "-c", _step_script(name)],
         cwd=cwd,
+        env={
+            **os.environ,
+            "PATH": f"{cwd}:{os.environ['PATH']}",
+            "GITHUB_WORKSPACE": str(cwd),
+        },
         capture_output=True,
         text=True,
         timeout=30,
@@ -193,3 +206,26 @@ def test_replay_refuses_a_missing_harness(tmp_path: Path) -> None:
     )
     assert result.returncode == 1
     assert "missing or not executable" in result.stderr
+
+
+def test_missing_output_needs_neither_docker_nor_tar(tmp_path: Path) -> None:
+    """A failed build leaves no output and must cause no secondary errors."""
+    assert _run_step("Build fuzzing container", tmp_path).returncode == 17
+    for name in ("Triage crashes", "Archive the artefacts"):
+        result = _run_step(name, tmp_path)
+        assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "docker.args").exists()
+    assert not list(tmp_path.glob("*.tgz"))
+
+
+def test_failed_check_preserves_saved_output(tmp_path: Path) -> None:
+    """Triage still receives saved crashes and the archive retains raw evidence."""
+    _afl_output(tmp_path, stats="", crashes=("id:000001",))
+    assert _run_step("Check AFL++ ran", tmp_path).returncode != 0
+    result = _run_step("Triage crashes", tmp_path)
+    assert result.returncode == 0, result.stderr
+    args = (tmp_path / "docker.args").read_text().splitlines()
+    assert "--pull=never" in args and "artifacts/main/crashes" in args
+    assert _run_step("Archive the artefacts", tmp_path).returncode == 0
+    with tarfile.open(tmp_path / "fuzz-output.tgz") as archive:
+        assert "./main/crashes/id:000001" in archive.getnames()

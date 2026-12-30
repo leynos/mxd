@@ -163,20 +163,20 @@ def test_a_saved_crash_fails_the_lane_but_not_the_uploads(
     assert names.index("Fail when AFL++ saved a crash") < names.index(
         "Upload crash corpus"
     ), names
-    assert fuzz_steps["Upload crash corpus"].get("if") == "always()"
 
 
 def test_the_uploads_run_after_a_failed_check(
     fuzz_steps: cabc.Mapping[str, dict[str, object]],
 ) -> None:
     """The artefacts matter most when the lane failed."""
-    for name in (
-        "Triage crashes",
-        "Archive the artefacts",
-        "Upload crash corpus",
-        "Upload full artefacts",
-    ):
-        assert fuzz_steps[name].get("if") == "always()", name
+    build = fuzz_steps["Build fuzzing container"]
+    assert build["id"] == "build" and not build.get("continue-on-error")
+    for name in ("Triage crashes", "Archive the artefacts"):
+        assert fuzz_steps[name]["if"] == "always() && steps.build.outcome == 'success'"
+    for name in ("Upload crash corpus", "Upload full artefacts"):
+        step = fuzz_steps[name]
+        path = step["with"]["path"]  # type: ignore[index]
+        assert step["if"] == f"always() && hashFiles('{path}') != ''"
 
 
 def test_the_run_and_the_triage_do_not_leave_root_owned_output(

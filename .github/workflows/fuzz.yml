@@ -46,6 +46,7 @@ jobs:
         run: make test-fuzz-harness
 
       - name: Build fuzzing container
+        id: build
         run: docker build -t mxd-fuzz -f fuzz/Dockerfile .
 
       - name: Run AFL++
@@ -98,11 +99,12 @@ jobs:
           fi
 
       - name: Triage crashes
-        if: always()
+        if: always() && steps.build.outcome == 'success'
         run: |
-          docker run --rm \
+          test -d artifacts/main/crashes || exit 0
+          docker run --pull=never --rm \
             --user "$(id -u):$(id -g)" \
-            -v ${{ github.workspace }}:/work \
+            -v "$GITHUB_WORKSPACE":/work \
             -w /work \
             --entrypoint bash \
             mxd-fuzz \
@@ -111,8 +113,9 @@ jobs:
       # AFL names its files `id:000000,...`, and the upload action refuses a
       # colon in a path, so the artefacts travel as archives.
       - name: Archive the artefacts
-        if: always()
+        if: always() && steps.build.outcome == 'success'
         run: |
+          test -d artifacts/. || exit 0
           tar -czf fuzz-output.tgz -C artifacts .
           if [ -d artifacts/main/crashes/unique ]; then
             tar -czf crashes.tgz -C artifacts/main/crashes unique
@@ -121,14 +124,14 @@ jobs:
           fi
 
       - name: Upload crash corpus
-        if: always()
+        if: always() && hashFiles('crashes.tgz') != ''
         uses: actions/upload-artifact@v7
         with:
           name: crashes
           path: crashes.tgz
 
       - name: Upload full artefacts
-        if: always()
+        if: always() && hashFiles('fuzz-output.tgz') != ''
         uses: actions/upload-artifact@v7
         with:
           name: fuzz-artifacts
