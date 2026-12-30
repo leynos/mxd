@@ -5,7 +5,7 @@ This ExecPlan is a living document. Keep `Constraints`, `Tolerances`, `Risks`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan`
 current.
 
-Status: IN PROGRESS
+Status: COMPLETE
 
 ## Purpose / big picture
 
@@ -173,7 +173,18 @@ delivered head.
   not checked off and the developers' guide lacked a canary paragraph). The
   repair commit attributes each focused lane and gate to its commit, checks off
   roadmap item 6.2.4, and adds the canary paragraph.
-- [ ] Reach CodeRabbit review approval and merge equilibrium.
+- [x] (2026-12-30) Cleared CodeRabbit's second review round and merged PR #908.
+  CodeRabbit's review `6564023105` on `2c5f1b8` raised two minor inline
+  findings (the ExecPlan claimed `9adc3ae` ran hosted CI, and the fixture path
+  was relative to `tests/rstest-bdd-ui` instead of the repository) and a Title
+  check warning about roadmap item 6.2.4. Both were fixed in `366866a`; its
+  commit body quoted the skip marker literally, which made GitHub skip CI, so
+  the message was amended to `4b823a6`. The PR title became "Adopt rstest-bdd
+  v0.6.1 and retire the Tokio harness workaround (6.2.4) (#904)". Hosted CI
+  passed every check on `4b823a6`, all review threads were resolved, CodeRabbit
+  approved `4b823a6` (review `6565129231`) with all 14 pre-merge checks
+  passing, and the PR was squash-merged as
+  `766f1a7a997831a91f90ea123b7bd5e45da47413` at 19:11 UTC.
 
 ## Surprises & discoveries
 
@@ -269,7 +280,8 @@ all sequential gates (`check-fmt`, the three lint lanes plus interrogate,
 `typecheck`, `check-locked`, `test`, `test-rstest-bdd-ui`, `markdownlint`,
 `nixie`, `test-workflow-contracts`) pass on head `9919254` after CodeRabbit
 review raised and the branch cleared its findings (final review: zero
-findings). Hosted CI, draft PR publication and merge remain.
+findings). Hosted CI, draft PR publication and merge followed, as recorded
+below.
 
 After the prerequisite PR #909 merged into `main`, the branch was rebased onto
 `4f6be426a86288cd10797c550ff95d5edf258ea6` and the complete sequential gate
@@ -282,8 +294,14 @@ checks. The documentation-only heads `9adc3ae`, `3332e9b` and `114ccfd` ran
 followed it. CodeRabbit's review of `114ccfd` required per-commit attribution
 of the validation lanes and gates, plus checking off roadmap item 6.2.4 and
 documenting the canary in the developers' guide; those documentation repairs
-landed before the final review request. What remains is CodeRabbit review
-approval and the merge.
+landed before the final review request. CodeRabbit's second review round raised
+two minor documentation findings, fixed in `4b823a6`; the review `6565129231`
+then approved `4b823a6` with zero actionable comments and 14/14 pre-merge
+checks passing, hosted CI passed every check on `4b823a6`, and PR #908 was
+squash-merged into `main` as `766f1a7a997831a91f90ea123b7bd5e45da47413`,
+closing issue #904. The task is complete; the upstream rstest-bdd repository
+needs no change because the v0.6.1 harness repair is already published, and no
+local workaround remains.
 
 ## Surprises & discoveries (continued)
 
@@ -589,3 +607,13 @@ pre-rebase `lint-pg2` Whitaker failure on `a213cf9` fixed in `896fa12`, and the
 heads and hosted CI runs are recorded, roadmap item 6.2.4 is checked off with
 its completion note, and the developers' guide describes
 `tests/tokio_harness_canary.rs`. The final review request and merge remain.
+
+2026-12-30: Recorded the final state. CodeRabbit's review of `2c5f1b8` raised
+two minor documentation findings (an overstated hosted-CI claim for `9adc3ae`
+and a fixture path relative to the wrong directory) and a Title check warning;
+all three were fixed in `4b823a6`, including the PR title carrying `(6.2.4)`. A
+commit message that quoted the skip marker literally had caused GitHub to skip
+CI for `366866a`; amending the message fixed it. CodeRabbit approved `4b823a6`
+(review `6565129231`, 14/14 pre-merge checks), hosted CI passed, and PR #908
+merged as `766f1a7a997831a91f90ea123b7bd5e45da47413`, closing issue #904. The
+plan status is COMPLETE; no follow-on work remains in scope.
