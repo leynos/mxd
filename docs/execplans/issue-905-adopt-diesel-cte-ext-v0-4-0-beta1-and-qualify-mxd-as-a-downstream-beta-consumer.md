@@ -737,6 +737,16 @@ reproduction in the adoption report. Remaining work: commit and push, then
 request confirmation on the new head and proceed to readiness, formal review
 and merge.
 
+Revision 15, 2026-12-30: addressed CodeRabbit's assessment reply on Revision 14
+(`d9ad58b`): removed the users' guide claim that the start-up audit's reported
+library can confirm static linkage (the audit checks capabilities and reports
+no library path or linkage mode; readers now verify with `ldd`, `readelf` or
+the build script's `rustc-link-lib` output), linked rusqlite issue `#510` and
+pull request `#2057` in the developers' guide and adoption report, and added
+the accessible probe-crate source and commands to the report. Remaining work:
+commit and push, request confirmation on the new head, then proceed to
+readiness, formal review and merge.
+
 [^1]: <https://github.com/leynos/mxd/issues/905>
 
 [^2]: <https://github.com/leynos/mxd/actions/runs/52613906598>

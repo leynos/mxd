@@ -167,14 +167,16 @@ remains unexercised because none is installed there. The `SQLITE3_LIB_DIR`
 fallback remains the documented way to select a specific library; the
 `SQLITE3_STATIC=1` pkg-config interaction is recorded as upstream
 `libsqlite3-sys`/`pkg-config` friction rather than a `diesel-cte-ext` defect.
-Upstream, rusqlite issue `#510` tracks explicit
-`SQLITE3_LIB_DIR`/`SQLITE3_STATIC` selection being ignored in favour of
-`pkg-config`, and rusqlite pull request `#2057` describes the related
-`SQLITE3_STATIC=1`/`SQLITE3_LIB_DIR` case. The minimal reproduction is the
-probe crate above: with `SQLITE3_LIB_DIR` pointing at a directory holding
-`libsqlite3.a` (no `pkgconfig/sqlite3.pc`) and `SQLITE3_STATIC=1`, the build
-script's `pkg-config` probe succeeds against the host system library and emits
-`cargo:rustc-link-lib=sqlite3` with
+Upstream,
+[rusqlite issue `#510`](https://github.com/rusqlite/rusqlite/issues/510) tracks
+explicit `SQLITE3_LIB_DIR`/`SQLITE3_STATIC` selection being ignored in favour of
+`pkg-config`, and
+[rusqlite pull request `#2057`](https://github.com/rusqlite/rusqlite/pull/2057)
+describes the related `SQLITE3_STATIC=1`/`SQLITE3_LIB_DIR` case. The minimal
+reproduction is the probe crate above: with `SQLITE3_LIB_DIR` pointing at a
+directory holding `libsqlite3.a` (no `pkgconfig/sqlite3.pc`) and
+`SQLITE3_STATIC=1`, the build script's `pkg-config` probe succeeds against the
+host system library and emits `cargo:rustc-link-lib=sqlite3` with
 `cargo:rustc-link-search=native=/usr/lib64`, so the binary dynamically links
 `libsqlite3.so.0` rather than the archive in `SQLITE3_LIB_DIR`; expected, the
 archive in `SQLITE3_LIB_DIR` is linked statically
@@ -182,6 +184,49 @@ archive in `SQLITE3_LIB_DIR` is linked statically
 described. Setting `SQLITE3_NO_PKG_CONFIG=1` yields the expected static link.
 No new upstream issue was filed because these tracking items already cover the
 finding; the `diesel-cte-ext` beta itself showed no defect.
+
+The reproduction is two source files. `Cargo.toml` declares the same
+`libsqlite3-sys` 0.40.0 feature set MXD uses:
+
+```toml
+[package]
+name = "static-probe"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+libsqlite3-sys = { version = "=0.40.0", default-features = false, features = [
+    "bundled_bindings", "min_sqlite_version_3_45_3", "pkg-config", "vcpkg",
+] }
+```
+
+`src/main.rs` prints the version of the library the binary actually links:
+
+```rust
+fn main() {
+    let version = unsafe { std::ffi::CStr::from_ptr(libsqlite3_sys::sqlite3_libversion()) };
+    println!("sqlite version: {}", version.to_str().unwrap_or("invalid"));
+}
+```
+
+With a static archive copied to `/tmp/sqlite-static/lib/libsqlite3.a` (no
+`pkgconfig/sqlite3.pc` beside it), run the two cases from the crate directory:
+
+```sh
+# actual: pkg-config probe succeeds against the host library and emits
+# cargo:rustc-link-lib=sqlite3; ldd shows libsqlite3.so.0
+SQLITE3_LIB_DIR=/tmp/sqlite-static/lib SQLITE3_STATIC=1 \
+    cargo run --offline --target-dir target/pkg-config
+
+# expected: SQLITE3_NO_PKG_CONFIG=1 takes the fallback, emits
+# cargo:rustc-link-lib=static=sqlite3 from SQLITE3_LIB_DIR, and ldd lists
+# no libsqlite3.so
+SQLITE3_LIB_DIR=/tmp/sqlite-static/lib SQLITE3_STATIC=1 SQLITE3_NO_PKG_CONFIG=1 \
+    cargo run --offline --target-dir target/static
+```
+
+Both print `sqlite version: 3.46.1`; the difference is the linkage reported by
+`ldd`.
 
 No performance claim is made: the shared-host wall times are not comparable
 across revisions.

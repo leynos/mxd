@@ -77,11 +77,13 @@ path. A cached system SQLite 3.46.1 static archive supplied through
 `pkg-config` probe ignores `SQLITE3_STATIC=1` and emits a non-static
 `rustc-link-lib=sqlite3`, while disabling the probe takes `libsqlite3-sys`'s
 fallback path and emits `rustc-link-lib=static=sqlite3` from `SQLITE3_LIB_DIR`.
-That pkg-config behaviour is tracked upstream as rusqlite issue `#510` and pull
-request `#2057` (see the adoption report's minimal reproduction) rather than a
-`diesel-cte-ext` defect; verify the linkage of any static build with
-`ldd`/`readelf` or the build script's `rustc-link-lib` output before relying on
-it.
+That pkg-config behaviour is tracked upstream as
+[rusqlite issue `#510`](https://github.com/rusqlite/rusqlite/issues/510) and
+[rusqlite pull request `#2057`](https://github.com/rusqlite/rusqlite/pull/2057)
+(see the adoption report's minimal reproduction) rather than a `diesel-cte-ext`
+defect; verify the linkage of any static build with `ldd`, `readelf` or the
+build script's `rustc-link-lib` output before relying on it. The start-up audit
+checks SQLite capabilities and does not report the library path or linkage mode.
 
 RUSTSEC-2026-0459 affects `libsqlite3-sys` before 0.39.0. Its vulnerable path
 is the SQLite copy bundled by that crate; a build linking a system SQLite is
