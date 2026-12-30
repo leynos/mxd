@@ -9,7 +9,11 @@ needed before replacing the beta pin with stable v0.4.0.
 ## Scope and verified inputs
 
 - MXD candidate revision: working branch
-  `issue-905-adopt-diesel-cte-ext-v0-4-0-beta1-and-qualify-mxd-as-a-downstream-beta-consumer`,
+
+  ```text
+  issue-905-adopt-diesel-cte-ext-v0-4-0-beta1-and-qualify-mxd-as-a-downstream-beta-consumer
+  ```
+
   rebased onto `main` at `766f1a7a997831a91f90ea123b7bd5e45da47413` (which
   includes PR #908, the rstest-bdd v0.6.1 adoption from issue #904, and
   transitively the prerequisite `tiny_http`/coverage-cache fixes from PR #909);
@@ -213,11 +217,9 @@ static `SQLITE3_LIB_DIR` path and runtime capability audit are exercised;
 remains unexercised because none is installed there. The `SQLITE3_LIB_DIR`
 fallback remains the documented way to select a specific library; the
 pkg-config interaction is recorded as upstream `libsqlite3-sys`/`pkg-config`
-friction rather than a `diesel-cte-ext` defect. Upstream,
-[rusqlite issue `#510`](https://github.com/rusqlite/rusqlite/issues/510) tracks
-explicit `SQLITE3_LIB_DIR`/`SQLITE3_STATIC` selection being ignored in favour of
-`pkg-config`, and
-[rusqlite pull request `#2057`](https://github.com/rusqlite/rusqlite/pull/2057)
+friction rather than a `diesel-cte-ext` defect. Upstream, rusqlite issue
+`#510`[^10] tracks explicit `SQLITE3_LIB_DIR`/`SQLITE3_STATIC` selection being
+ignored in favour of `pkg-config`, and rusqlite pull request `#2057`[^11]
 describes the related `SQLITE3_STATIC=1`/`SQLITE3_LIB_DIR` case. The minimal
 reproduction is the probe crate above: with `SQLITE3_LIB_DIR` pointing at a
 directory holding `libsqlite3.a` (no `pkgconfig/sqlite3.pc`) and
@@ -352,13 +354,13 @@ upstream friction observed is in `libsqlite3-sys` 0.40.0/`pkg-config` (on the
 development host the `pkg-config` probe emitted a non-static
 `rustc-link-lib=sqlite3` despite `SQLITE3_STATIC=1` and `SQLITE3_LIB_DIR`; the
 minimal probe crate locked `pkg-config` 0.3.34, while MXD's lockfile uses
-0.3.32), already tracked by rusqlite issue `#510` and pull request `#2057` with
-the minimal probe crate reproduction above; no duplicate issue was filed and
-this is not a `diesel-cte-ext` defect. The full local gates and hosted
-pull-request CI are recorded in pull request #907; hosted run 52825665953[^4] at
-`d119bcd` (base `766f1a7`) is green on the required checks (`coverage`,
-`validator-sqlite`, `build-test-result`) and the full test suites, with
-52818868284[^5] at `82a90a7`, 52822892231 at `4fe25fa`, 52799708726[^6] at
+0.3.32), already tracked by rusqlite issue `#510`[^10] and pull request
+`#2057`[^11] with the minimal probe crate reproduction above; no duplicate
+issue was filed and this is not a `diesel-cte-ext` defect. The full local gates
+and hosted pull-request CI are recorded in pull request #907; hosted run
+52825665953[^4] at `d119bcd` (base `766f1a7`) is green on the required checks
+(`coverage`, `validator-sqlite`, `build-test-result`) and the full test suites,
+with 52818868284[^5] at `82a90a7`, 52822892231 at `4fe25fa`, 52799708726[^6] at
 `94c2213`, 52784141316[^7] at `4ce1834`, 52702982237[^8] at `ecf896d` and
 52671660584[^9] at `be32100` covering the earlier heads. Paths not exercised:
 production non-recursive `WithCte` (MXD has no production call site; the
@@ -388,3 +390,7 @@ target passed), and performance benchmarking (no comparable methodology).
 [^8]: <https://github.com/leynos/mxd/actions/runs/52702982237>
 
 [^9]: <https://github.com/leynos/mxd/actions/runs/52671660584>
+
+[^10]: <https://github.com/rusqlite/rusqlite/issues/510>
+
+[^11]: <https://github.com/rusqlite/rusqlite/pull/2057>

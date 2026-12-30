@@ -31,17 +31,18 @@ No `PLANS.md` was found in the repository root.
 
 ## Purpose / big picture
 
-MXD currently pins `diesel-cte-ext` to the Git revision `1457bb19` because the
-published `0.2.0` crate requires `diesel-async` 0.7 while MXD uses 0.9. The
-published `diesel-cte-ext = "=0.4.0-beta1"` release targets Diesel 2.4 and
-`diesel-async` 0.10, makes the `sqlite` and `postgres` features independent,
-requires an explicit `async` feature, and fixes prepared-statement cache
-identity for the `WithCte` query type. Adopting it is a real downstream
-qualification, not only a version bump: MXD must resolve the published crate
-without path or Git overrides, run its recursive CTE paths on both SQLite and
-PostgreSQL, prove the prepared-statement fix behaves correctly, assess the
-SQLite advisory exception in #709, and report upstream defects with minimal
-reproducers if any are found.
+The adoption baseline pinned `diesel-cte-ext` to the Git revision `1457bb19`
+because the published `0.2.0` crate requires `diesel-async` 0.7 while the
+baseline used 0.9; the candidate instead uses the published
+`diesel-cte-ext = "=0.4.0-beta1"` release with `diesel-async` 0.10. The
+published beta targets Diesel 2.4 and `diesel-async` 0.10, makes the `sqlite`
+and `postgres` features independent, requires an explicit `async` feature, and
+fixes prepared-statement cache identity for the `WithCte` query type. Adopting
+it is a real downstream qualification, not only a version bump: MXD must
+resolve the published crate without path or Git overrides, run its recursive
+CTE paths on both SQLite and PostgreSQL, prove the prepared-statement fix
+behaves correctly, assess the SQLite advisory exception in #709, and report
+upstream defects with minimal reproducers if any are found.
 
 Success is observable when the manifests and lockfile use the published beta
 and a single coherent Diesel family; the locked feature matrices contain no
@@ -221,8 +222,17 @@ merged.
   pushed as `82a90a7`; hosted CI run `52818868284` at `82a90a7` passed all jobs
   (812 SQLite, 784 PostgreSQL tests, `provider=external`; all other workflows
   and CodeScene green) and local `cs delta 4f6be42 82a90a7 --error-on-warnings`
-  is clean. Still open: the resumed CodeRabbit review of `82a90a7`, renewed
-  ExecPlan and original-issue assessments, formal approval, #361/#863 and #709
+  is clean. After PR #908 landed on `main` as `766f1a7`, the branch was rebased
+  onto it (head `d119bcd`); hosted CI run `52825665953` at `d119bcd` passed all
+  jobs (822 SQLite, 794 PostgreSQL tests, 4 skips per lane matching main run
+  `52820610904`, `provider=external`; CodeScene passed; local
+  `cs delta 766f1a7 d119bcd --error-on-warnings` clean). CodeRabbit reviewed
+  `d119bcd` and requested documentation-record corrections only; those were
+  pushed as `0028337` (591-package lockfile count with the 466 `cargo metadata`
+  explanation, rebased-head run citation, footnote ordering, fenced branch
+  identifier, baseline wording, Revision 24). Still open: the CodeRabbit review
+  of the documentation-record head, renewed ExecPlan (Revision 24) and
+  original-issue assessments, formal approval, #361/#863 and #709
   reconciliation and merge.
 
 ## Surprises & discoveries
@@ -963,6 +973,18 @@ Outcomes accordingly as the CodeRabbit assessments on `d119bcd` requested.
 Remaining work: complete the CodeRabbit review of `d119bcd`, obtain renewed
 assessments (Revision 24) and formal approval, merge, then reconcile issues
 361, 863 and 709.
+
+Revision 25, 2026-12-30: CodeRabbit formal review `6565700226` on `d119bcd`
+requested documentation-record corrections only (move the long branch
+identifier into a fenced code block; distinguish the earlier `4f6be42`-based
+qualification from the `766f1a7` rebase; move the rusqlite tracking links into
+footnotes; identify the Git pin as the baseline) and a Developer Documentation
+pre-merge warning that repeated the Status and package-count points. Those
+corrections were committed on top of the run-citation update as `0028337`;
+`make fmt`, `check-fmt`, `markdownlint`, `nixie` and `spelling` pass. Remaining
+work: observe the CodeRabbit review of `0028337`, renew the ExecPlan (Revision
+25) and original-issue assessments, obtain formal approval, merge, then
+reconcile issues 361, 863 and 709.
 
 [^1]: <https://github.com/leynos/mxd/issues/905>
 
