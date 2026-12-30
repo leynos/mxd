@@ -95,15 +95,15 @@ impl Drop for CanaryWorld {
 
 #[fixture]
 fn world() -> CanaryWorld {
-    let world = CanaryWorld::new();
-    world
+    // Each scenario needs its own world so teardown is observed per run.
+    CanaryWorld::new()
 }
 
 /// The fallible async step overrides this fixture with its returned value.
 #[fixture]
 fn actual() -> u32 {
-    let value = 0;
-    value
+    // Replaced by the fallible step's returned value.
+    0
 }
 
 #[given("a tokio harness world with an empty event log")]

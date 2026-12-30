@@ -12,8 +12,8 @@ struct World {
 
 #[fixture]
 fn world() -> World {
-    let world = World::default();
-    world
+    // The suspending scenario records into this world.
+    World::default()
 }
 
 #[given("a mutable world")]
