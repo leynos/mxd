@@ -144,8 +144,10 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
 - [ ] (2026-12-30) `EP-M5` progress: hosted CI for repair tip `be32100` passed
   (run `52671660584`: 812 SQLite and 782 PostgreSQL tests passed, one
   pre-existing skip each; all build-test legs, validator-sqlite, docs-tooling,
-  build-test-result, Kani and other workflows passed), CodeScene's hosted
-  review passed all six gates, local
+  build-test-result, Kani and other workflows passed); the documentation-only
+  follow-up `16db745` also passed its own run `52692146418` (812 and 782 tests,
+  `provider=external`, all required checks and CodeScene green), CodeScene's
+  hosted review passed all six gates, local
   `cs delta ca5719a..be32100 --error-on-warnings` was clean, and CodeRabbit
   confirmed both pre-merge warnings resolved. The corrected documentation
   commit records the report property wording, the baseline replay negative

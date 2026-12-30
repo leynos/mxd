@@ -90,14 +90,17 @@ Diesel edge. A fresh isolated consumer with no inherited lockfile resolved
   wireframe-only, workspace-member, migration, startup/audit and validator
   suites are run through the normal local gates and hosted pull-request CI. The
   qualifying hosted CI run is 52671660584[^4] at candidate
-  `be32100aaace131ee48378339e18e289af71dd09`: the coverage job ran 812 SQLite
-  tests (812 passed, 1 pre-existing skip) and 782 PostgreSQL tests (782 passed,
-  1 pre-existing skip), with `generate-coverage` reporting `provider=external`;
-  the PostgreSQL coverage leg ran validator login and XOR integration tests
-  against the PostgreSQL server (`validator::login` and `validator::xor_compat`
-  passed), and all three `build-test` legs, `validator-sqlite`, `docs-tooling`,
-  `build-test-result`, `Kani` and the other workflows passed. CodeScene's
-  hosted review on `be32100` passed all six quality gates and
+  `be32100aaace131ee48378339e18e289af71dd09` (documentation-only follow-up
+  `16db745df3a65a38da5a6f0bfb3d80e2e69874d5` passed its own run 52692146418,
+  and later documentation-only commits do not change the qualified code): the
+  coverage job ran 812 SQLite tests (812 passed, 1 pre-existing skip) and 782
+  PostgreSQL tests (782 passed, 1 pre-existing skip), with `generate-coverage`
+  reporting `provider=external`; the PostgreSQL coverage leg ran validator
+  login and XOR integration tests against the PostgreSQL server
+  (`validator::login` and `validator::xor_compat` passed), and all three
+  `build-test` legs, `validator-sqlite`, `docs-tooling`, `build-test-result`,
+  `Kani` and the other workflows passed. CodeScene's hosted review on `be32100`
+  passed all six quality gates and
   `cs delta ca5719a..be32100 --error-on-warnings` is clean.
 
 ### Property-based qualification
