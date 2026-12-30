@@ -129,11 +129,12 @@ fn load_recursive(conn: &mut SqliteConnection, limit: u8) -> TestResult<Vec<i32>
 /// query reused the first prepared statement and returned `(1, Some(30))`.
 fn load_typed_cte(
     conn: &mut SqliteConnection,
+    name: &'static str,
     columns: &'static [&'static str],
 ) -> TestResult<Vec<(i32, Option<i32>)>> {
     let rows = conn
         .with_cte(
-            "news_categories",
+            name,
             columns,
             CteParts::new(
                 news_bundles::table.select((news_bundles::id, news_bundles::parent_bundle_id)),
@@ -156,19 +157,19 @@ fn typed_with_cte_queries_honour_their_runtime_column_lists() -> TestResult<()> 
     // With `id` first, the CTE binds bundle id -> id and parent id -> bundle_id.
     ensure_equal(
         "news_categories (id, bundle_id)",
-        &load_typed_cte(&mut conn, &["id", "bundle_id"])?,
+        &load_typed_cte(&mut conn, "news_categories", &["id", "bundle_id"])?,
         &[(1, Some(30))],
     )?;
     // Swapping the runtime column list swaps the projected values: (30, Some(1)).
     ensure_equal(
         "news_categories (bundle_id, id)",
-        &load_typed_cte(&mut conn, &["bundle_id", "id"])?,
+        &load_typed_cte(&mut conn, "news_categories", &["bundle_id", "id"])?,
         &[(30, Some(1))],
     )?;
     // The first query must still keep its own identity after the second run.
     ensure_equal(
         "news_categories (id, bundle_id) repeated",
-        &load_typed_cte(&mut conn, &["id", "bundle_id"])?,
+        &load_typed_cte(&mut conn, "news_categories", &["id", "bundle_id"])?,
         &[(1, Some(30))],
     )?;
     Ok(())
@@ -307,24 +308,6 @@ fn with_cte_sequences_keep_per_query_rows() -> TestResult<()> {
     Ok(())
 }
 
-fn load_generated_typed_cte(
-    conn: &mut SqliteConnection,
-    name: &'static str,
-    columns: &'static [&'static str],
-) -> TestResult<Vec<(i32, Option<i32>)>> {
-    let rows = conn
-        .with_cte(
-            name,
-            columns,
-            CteParts::new(
-                news_bundles::table.select((news_bundles::id, news_bundles::parent_bundle_id)),
-                news_categories::table.select((news_categories::id, news_categories::bundle_id)),
-            ),
-        )
-        .load(conn)?;
-    Ok(rows)
-}
-
 /// Generated sequences of static-ID typed CTEs with differing runtime column
 /// lists must each return the projection selected by their own column list.
 #[test]
@@ -344,7 +327,7 @@ fn typed_with_cte_sequences_keep_per_query_projections() -> TestResult<()> {
             return Err(TestCaseError::fail("typed statement cache test connection missing"));
         };
         for columns in steps {
-            let rows = load_generated_typed_cte(&mut conn, "news_categories", columns);
+            let rows = load_typed_cte(&mut conn, "news_categories", columns);
             let expected = if columns == ["id", "bundle_id"] {
                 vec![(1, Some(30))]
             } else {

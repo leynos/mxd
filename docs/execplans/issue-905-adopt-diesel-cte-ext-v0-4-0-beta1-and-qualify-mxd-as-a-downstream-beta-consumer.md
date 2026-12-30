@@ -142,7 +142,8 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
 - [ ] `EP-M5` Draft PR reviewed through CodeRabbit, reconciled with #361/#863
   and merged to equilibrium. CodeRabbit's two pre-merge warnings (developer
   documentation for the CTE path harness and property-based coverage) have been
-  addressed and are awaiting the corrected CI tip and review.
+  addressed; the repair tip is awaiting hosted CI, CodeScene and assessment
+  clearance.
 
 ## Surprises & discoveries
 
@@ -602,6 +603,14 @@ property tests for path resolution and statement-cache sequences, the SQLite
 below-3.45.3 fallback documentation, a true post-insert rollback scenario and a
 positive visibility control; recorded the new qualification logs and updated
 the adoption report.
+
+Revision 11, 2026-12-30: recorded the hosted Whitaker complexity findings on
+`da05f32` (rollback body complexity, bumpy path checks) and CodeScene's Large
+Method/Code Duplication findings; decomposed those helpers, unified the typed
+CTE loader, replaced the path checks with combined match predicates that also
+satisfy Clippy, re-ran targeted SQLite (14 tests) and PostgreSQL (9 tests)
+suites plus focused Clippy for both backend feature sets, and verified a clean
+CodeScene delta for the repair.
 
 [^1]: <https://github.com/leynos/mxd/issues/905>
 

@@ -133,20 +133,23 @@ fn check_news_path(
     expected: &NewsExpectation,
     actual: &Result<Vec<String>, PathLookupError>,
 ) -> Result<(), String> {
-    match expected {
-        NewsExpectation::Names(names) => match actual {
-            Ok(actual_names) if actual_names == names => Ok(()),
-            other => Err(format!(
-                "valid news path {path:?} should list {names:?}, got {other:?}"
-            )),
-        },
-        NewsExpectation::Invalid => match actual {
-            Err(PathLookupError::InvalidPath) => Ok(()),
-            other => Err(format!(
-                "invalid news path {path:?} should return InvalidPath, got {other:?}"
-            )),
-        },
+    let is_match = match (expected, actual) {
+        (NewsExpectation::Names(names), Ok(actual_names)) => actual_names == names,
+        (NewsExpectation::Invalid, Err(PathLookupError::InvalidPath)) => true,
+        _ => false,
+    };
+    if is_match {
+        return Ok(());
     }
+    let message = match expected {
+        NewsExpectation::Names(_) => {
+            format!("valid news path {path:?} should list {expected:?}, got {actual:?}")
+        }
+        NewsExpectation::Invalid => {
+            format!("invalid news path {path:?} should return InvalidPath, got {actual:?}")
+        }
+    };
+    Err(message)
 }
 
 fn check_file_path(
@@ -154,26 +157,29 @@ fn check_file_path(
     expected: &FileExpectation,
     actual: &Result<Option<crate::models::FileNode>, FileNodeLookupError>,
 ) -> Result<(), String> {
-    match expected {
-        FileExpectation::Node(name, id) => match actual {
-            Ok(Some(node)) if node.name == *name && node.id == *id => Ok(()),
-            other => Err(format!(
-                "valid file path {path:?} should resolve ({name:?}, {id}), got {other:?}"
-            )),
-        },
-        FileExpectation::Absent => match actual {
-            Ok(None) => Ok(()),
-            other => Err(format!(
-                "absent or root file path {path:?} should resolve to None, got {other:?}"
-            )),
-        },
-        FileExpectation::Invalid => match actual {
-            Err(FileNodeLookupError::InvalidPath) => Ok(()),
-            other => Err(format!(
-                "invalid file path {path:?} should return InvalidPath, got {other:?}"
-            )),
-        },
+    let is_match = match (expected, actual) {
+        (FileExpectation::Node(name, id), Ok(Some(node))) => node.name == *name && node.id == *id,
+        // Paths under `Docs` are valid even when absent, while invalid paths
+        // must raise the lookup error rather than resolve to `None`.
+        (FileExpectation::Absent, Ok(None))
+        | (FileExpectation::Invalid, Err(FileNodeLookupError::InvalidPath)) => true,
+        _ => false,
+    };
+    if is_match {
+        return Ok(());
     }
+    let message = match expected {
+        FileExpectation::Node(..) => {
+            format!("valid file path {path:?} should resolve {expected:?}, got {actual:?}")
+        }
+        FileExpectation::Absent => {
+            format!("absent or root file path {path:?} should resolve to None, got {actual:?}")
+        }
+        FileExpectation::Invalid => {
+            format!("invalid file path {path:?} should return InvalidPath, got {actual:?}")
+        }
+    };
+    Err(message)
 }
 
 async fn check_path_against_models(

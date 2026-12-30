@@ -55,74 +55,78 @@ pub(crate) async fn file_node_path_matrix_body(conn: &mut DbConnection) -> Resul
     Ok(())
 }
 
+struct FileNodeSpec<'a> {
+    kind: FileNodeKind,
+    name: &'a str,
+    parent_id: Option<i32>,
+    alias_target_id: Option<i32>,
+    object_key: Option<&'a str>,
+    size: Option<i64>,
+}
+
+impl<'a> FileNodeSpec<'a> {
+    fn new(kind: FileNodeKind, name: &'a str, parent_id: Option<i32>) -> Self {
+        Self {
+            kind,
+            name,
+            parent_id,
+            alias_target_id: None,
+            object_key: None,
+            size: None,
+        }
+    }
+}
+
+async fn create_seeded_file_node(
+    conn: &mut DbConnection,
+    creator_id: i32,
+    spec: &FileNodeSpec<'_>,
+) -> Result<i32, AnyError> {
+    create_file_node(
+        conn,
+        &NewFileNode {
+            kind: spec.kind.as_str(),
+            name: spec.name,
+            parent_id: spec.parent_id,
+            alias_target_id: spec.alias_target_id,
+            object_key: spec.object_key,
+            size: spec.size,
+            comment: None,
+            is_dropbox: false,
+            creator_id,
+        },
+    )
+    .await
+    .map_err(AnyError::from)
+}
+
 pub(super) async fn seed_file_tree(conn: &mut DbConnection) -> Result<SeededFileTree, AnyError> {
-    let user_id = create_test_user(conn, "cte-file-user").await?;
-    let folder_id = create_file_node(
+    let owner = create_test_user(conn, "cte-file-user").await?;
+    let folder = create_seeded_file_node(
         conn,
-        &NewFileNode {
-            kind: FileNodeKind::Folder.as_str(),
-            name: "Docs",
-            parent_id: None,
-            alias_target_id: None,
-            object_key: None,
-            size: None,
-            comment: Some("top-level docs"),
-            is_dropbox: false,
-            creator_id: user_id,
-        },
+        owner,
+        &FileNodeSpec::new(FileNodeKind::Folder, "Docs", None),
     )
     .await?;
-    let subfolder_id = create_file_node(
+    let subfolder = create_seeded_file_node(
         conn,
-        &NewFileNode {
-            kind: FileNodeKind::Folder.as_str(),
-            name: "Nested",
-            parent_id: Some(folder_id),
-            alias_target_id: None,
-            object_key: None,
-            size: None,
-            comment: None,
-            is_dropbox: false,
-            creator_id: user_id,
-        },
+        owner,
+        &FileNodeSpec::new(FileNodeKind::Folder, "Nested", Some(folder)),
     )
     .await?;
-    let file_id = create_file_node(
-        conn,
-        &NewFileNode {
-            kind: FileNodeKind::File.as_str(),
-            name: "guide.txt",
-            parent_id: Some(subfolder_id),
-            alias_target_id: None,
-            object_key: Some("objects/guide.txt"),
-            size: Some(42),
-            comment: None,
-            is_dropbox: false,
-            creator_id: user_id,
-        },
-    )
-    .await?;
-    let alias_id = create_file_node(
-        conn,
-        &NewFileNode {
-            kind: FileNodeKind::Alias.as_str(),
-            name: "guide-link",
-            parent_id: None,
-            alias_target_id: Some(file_id),
-            object_key: None,
-            size: None,
-            comment: None,
-            is_dropbox: false,
-            creator_id: user_id,
-        },
-    )
-    .await?;
+    let mut file_spec = FileNodeSpec::new(FileNodeKind::File, "guide.txt", Some(subfolder));
+    file_spec.object_key = Some("objects/guide.txt");
+    file_spec.size = Some(42);
+    let file = create_seeded_file_node(conn, owner, &file_spec).await?;
+    let mut alias_spec = FileNodeSpec::new(FileNodeKind::Alias, "guide-link", None);
+    alias_spec.alias_target_id = Some(file);
+    let alias = create_seeded_file_node(conn, owner, &alias_spec).await?;
     Ok(SeededFileTree {
-        owner: user_id,
-        folder: folder_id,
-        subfolder: subfolder_id,
-        file: file_id,
-        alias: alias_id,
+        owner,
+        folder,
+        subfolder,
+        file,
+        alias,
     })
 }
 

@@ -64,6 +64,14 @@ fn article_params(title: &'static str) -> CreateRootArticleParams<'static> {
 pub(crate) async fn article_transaction_rollback_body(
     conn: &mut DbConnection,
 ) -> Result<(), AnyError> {
+    create_general_category(conn).await?;
+    assert_missing_path_rejected(conn).await?;
+    let first = create_root_article(conn, "/General", article_params("First")).await?;
+    assert_forced_link_failure_rolls_back(conn, first).await?;
+    assert_retry_links_articles(conn, first).await
+}
+
+async fn create_general_category(conn: &mut DbConnection) -> Result<(), AnyError> {
     create_category(
         conn,
         &NewCategory {
@@ -76,15 +84,22 @@ pub(crate) async fn article_transaction_rollback_body(
         },
     )
     .await?;
+    Ok(())
+}
 
+async fn assert_missing_path_rejected(conn: &mut DbConnection) -> Result<(), AnyError> {
     let failed = create_root_article(conn, "/missing", article_params("Rolled back")).await;
     anyhow::ensure!(
         matches!(&failed, Err(PathLookupError::InvalidPath)),
         "invalid article path should return InvalidPath, got {failed:?}"
     );
-    ensure_article_count(conn, 0).await?;
+    ensure_article_count(conn, 0).await
+}
 
-    let first = create_root_article(conn, "/General", article_params("First")).await?;
+async fn assert_forced_link_failure_rolls_back(
+    conn: &mut DbConnection,
+    first: i32,
+) -> Result<(), AnyError> {
     conn.batch_execute(INSTALL_TRIGGER_SQL).await?;
     let failed_link = create_root_article(conn, "/General", article_params("Forced failure")).await;
     anyhow::ensure!(
@@ -99,8 +114,11 @@ pub(crate) async fn article_transaction_rollback_body(
             .is_some_and(|article| article.next_article_id.is_none()),
         "rolled-back link update should leave the first article unlinked, got {first_article:?}"
     );
-
     conn.batch_execute(DROP_TRIGGER_SQL).await?;
+    Ok(())
+}
+
+async fn assert_retry_links_articles(conn: &mut DbConnection, first: i32) -> Result<(), AnyError> {
     let inserted = create_root_article(conn, "/General", article_params("After rollback")).await?;
     anyhow::ensure!(
         inserted != first,
