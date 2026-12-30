@@ -167,6 +167,21 @@ remains unexercised because none is installed there. The `SQLITE3_LIB_DIR`
 fallback remains the documented way to select a specific library; the
 `SQLITE3_STATIC=1` pkg-config interaction is recorded as upstream
 `libsqlite3-sys`/`pkg-config` friction rather than a `diesel-cte-ext` defect.
+Upstream, rusqlite issue `#510` tracks explicit
+`SQLITE3_LIB_DIR`/`SQLITE3_STATIC` selection being ignored in favour of
+`pkg-config`, and rusqlite pull request `#2057` describes the related
+`SQLITE3_STATIC=1`/`SQLITE3_LIB_DIR` case. The minimal reproduction is the
+probe crate above: with `SQLITE3_LIB_DIR` pointing at a directory holding
+`libsqlite3.a` (no `pkgconfig/sqlite3.pc`) and `SQLITE3_STATIC=1`, the build
+script's `pkg-config` probe succeeds against the host system library and emits
+`cargo:rustc-link-lib=sqlite3` with
+`cargo:rustc-link-search=native=/usr/lib64`, so the binary dynamically links
+`libsqlite3.so.0` rather than the archive in `SQLITE3_LIB_DIR`; expected, the
+archive in `SQLITE3_LIB_DIR` is linked statically
+(`rustc-link-lib=static=sqlite3`, no `libsqlite3.so` in `ldd`), actual as
+described. Setting `SQLITE3_NO_PKG_CONFIG=1` yields the expected static link.
+No new upstream issue was filed because these tracking items already cover the
+finding; the `diesel-cte-ext` beta itself showed no defect.
 
 No performance claim is made: the shared-host wall times are not comparable
 across revisions.
@@ -221,17 +236,22 @@ published and requalified.
 No confirmed upstream defect was found in the beta for the exercised paths. The
 `WithCte` prepared-statement identity correction behaves as documented,
 recursive CTEs resolve correctly on both backends, and `pgtestkit` 0.9.1
-remains compatible. The full local gates and hosted pull-request CI are
-recorded in pull request #907; hosted run `52671660584` at `be32100` is green
-on the required checks (`coverage`, `validator-sqlite`, `build-test-result`)
-and the full test suites. Paths not exercised: production non-recursive
-`WithCte` (MXD has no production call site), a host-default `SQLITE3_STATIC=1`
-build through pkg-config (no static `libsqlite3.a` in the default library path,
-and `SQLITE3_STATIC=1` alone is ignored through pkg-config; the cached archive
-`SQLITE3_LIB_DIR` with `SQLITE3_NO_PKG_CONFIG=1` check is recorded above), a
-separately invoked local `make test-validator-postgres` (the hosted PostgreSQL
-coverage leg ran its validator tests; the SQLite validator target passed), and
-performance benchmarking (no comparable methodology).
+remains compatible. The only upstream friction observed is in `libsqlite3-sys`
+0.40.0/`pkg-config` (`SQLITE3_STATIC=1` ignored through the `pkg-config`
+probe), already tracked by rusqlite issue `#510` and pull request `#2057` with
+the minimal probe crate reproduction above; no duplicate issue was filed and
+this is not a `diesel-cte-ext` defect. The full local gates and hosted
+pull-request CI are recorded in pull request #907; hosted run `52671660584` at
+`be32100` is green on the required checks (`coverage`, `validator-sqlite`,
+`build-test-result`) and the full test suites. Paths not exercised: production
+non-recursive `WithCte` (MXD has no production call site), a host-default
+`SQLITE3_STATIC=1` build through pkg-config (no static `libsqlite3.a` in the
+default library path, and `SQLITE3_STATIC=1` alone is ignored through
+pkg-config; the cached archive `SQLITE3_LIB_DIR` with `SQLITE3_NO_PKG_CONFIG=1`
+check is recorded above), a separately invoked local
+`make test-validator-postgres` (the hosted PostgreSQL coverage leg ran its
+validator tests; the SQLite validator target passed), and performance
+benchmarking (no comparable methodology).
 
 [^1]: <https://github.com/leynos/diesel-cte-ext/releases/tag/v0.4.0-beta1>
 

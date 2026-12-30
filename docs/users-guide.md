@@ -61,7 +61,12 @@ is what decides.
 If the binary was built to link `SQLite` statically with `SQLITE3_STATIC=1`,
 the library is fixed at build time and upgrading the host changes nothing.
 Rebuild against a newer `SQLite`, or set `SQLITE3_LIB_DIR` to a directory
-holding one, and rebuild.
+holding one, and rebuild. On `libsqlite3-sys` 0.40.0 the `SQLITE3_STATIC=1`
+request is not honoured through the crate's `pkg-config` probe (see the runtime
+requirements above), so confirm the resulting linkage with `ldd`/`readelf` or
+the startup audit's reported library before relying on a static link; when
+supplying a static archive through `SQLITE3_LIB_DIR`, also set
+`SQLITE3_NO_PKG_CONFIG=1` so the fallback links it statically.
 
 To confirm the fix, rerun the command that previously failed and require it to
 reach the point where the audit has demonstrably finished. Do not read the

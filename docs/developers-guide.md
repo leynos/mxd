@@ -43,10 +43,12 @@ pkg-config --modversion sqlite3
 Treat that as a check of the `pkg-config` candidate only. It is not a
 definitive check of the linked library. `libsqlite3-sys` selects the library
 from other sources when they are configured, so a build that sets
-`SQLITE3_LIB_DIR` can link a different one, and a build that sets
-`SQLITE3_STATIC=1` links SQLite statically instead of dynamically. The
-`sqlite3` command-line tool is a separate build again, so its version says
-nothing about the library the binary links.
+`SQLITE3_LIB_DIR` can link a different one, and `SQLITE3_STATIC=1` requests a
+static link instead of a dynamic one. That request is not honoured through
+`libsqlite3-sys` 0.40.0's `pkg-config` probe (see below), so verify the
+resulting linkage rather than assuming it. The `sqlite3` command-line tool is a
+separate build again, so its version says nothing about the library the binary
+links.
 
 The definitive check is the startup audit, which runs the version, `json_each`
 and recursive-CTE probes against whichever library the running binary is
@@ -75,6 +77,11 @@ path. A cached system SQLite 3.46.1 static archive supplied through
 `pkg-config` probe ignores `SQLITE3_STATIC=1` and emits a non-static
 `rustc-link-lib=sqlite3`, while disabling the probe takes `libsqlite3-sys`'s
 fallback path and emits `rustc-link-lib=static=sqlite3` from `SQLITE3_LIB_DIR`.
+That pkg-config behaviour is tracked upstream as rusqlite issue `#510` and pull
+request `#2057` (see the adoption report's minimal reproduction) rather than a
+`diesel-cte-ext` defect; verify the linkage of any static build with
+`ldd`/`readelf` or the build script's `rustc-link-lib` output before relying on
+it.
 
 RUSTSEC-2026-0459 affects `libsqlite3-sys` before 0.39.0. Its vulnerable path
 is the SQLite copy bundled by that crate; a build linking a system SQLite is

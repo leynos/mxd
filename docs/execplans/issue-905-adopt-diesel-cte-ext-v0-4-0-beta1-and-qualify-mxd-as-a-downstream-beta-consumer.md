@@ -37,10 +37,12 @@ Success is observable when the manifests and lockfile use the published beta
 and a single coherent Diesel family; the locked feature matrices contain no
 unintended duplicate Diesel packages or backend leakage; the existing SQLite,
 PostgreSQL, wireframe-only, workspace-member, validator, migration, startup and
-protocol paths still pass; new CTE and prepared-statement regression tests fail
-on the old code and pass on the candidate; `cargo audit` is rerun and #709 is
-reconciled against the actually selected SQLite library; a concise adoption
-report and hosted CI evidence exist; and a draft PR is reviewed and merged.
+protocol paths still pass; the prepared-statement identity regression fails on
+the old static-QueryId behaviour and passes on beta1, while compatibility tests
+that preserve baseline behaviour pass on both revisions; `cargo audit` is rerun
+and #709 is reconciled against the actually selected SQLite library; a concise
+adoption report and hosted CI evidence exist; and a draft PR is reviewed and
+merged.
 
 ## Constraints
 
@@ -279,10 +281,15 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
   and no MXD code compiled and ran with `ldd` showing no `libsqlite3.so`
   (`sqlite version: 3.46.1`). This is an upstream `libsqlite3-sys`/`pkg-config`
   behaviour, not a `diesel-cte-ext` beta defect. Evidence: probe crate
-  `mxd.scratch/evidence/pr-907-review/static-probe` and log
-  `/tmp/issue-905/static-probe-run.out`. The MXD SQLite static-archive test run
-  with `SQLITE3_LIB_DIR` and `SQLITE3_NO_PKG_CONFIG=1` passed the 9 CTE path
-  tests, 57 `db::audit` tests and 5 `cte_statement_cache` tests
+  `mxd.scratch/evidence/pr-907-review/static-probe` and logs
+  `/tmp/issue-905/static-probe-run.out`,
+  `/tmp/issue-905/static-probe-dyn-fallback.out` and
+  `/tmp/issue-905/static-probe-pkg.out` (the latter links `libsqlite3.so.0`
+  dynamically). The upstream tracking is rusqlite issue `#510` and pull request
+  `#2057`; no new issue was filed because they cover the finding. The MXD
+  SQLite static-archive test run with `SQLITE3_LIB_DIR` and
+  `SQLITE3_NO_PKG_CONFIG=1` passed the 9 CTE path tests, 57 `db::audit` tests
+  and 5 `cte_statement_cache` tests
   (`/tmp/issue-905/static-candidate-tests.out`); `ldd` on the built `mxd`
   binaries shows no `libsqlite3.so` dependency, and the build script output
   records `cargo:rustc-link-lib=static=sqlite3`.
@@ -378,7 +385,9 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
   SQLite 3.46.1 static archive through `SQLITE3_LIB_DIR` with
   `SQLITE3_NO_PKG_CONFIG=1` (and note that `SQLITE3_STATIC=1` alone is ignored
   via pkg-config); record the upstream `libsqlite3-sys`/`pkg-config`
-  observation as non-`diesel-cte-ext` friction. Date/Author: 2026-12-30, agent.
+  observation as non-`diesel-cte-ext` friction, tracked by rusqlite issue
+  `#510` and pull request `#2057` with the probe crate as a minimal
+  reproduction. Date/Author: 2026-12-30, agent.
 
 ## Outcomes & retrospective
 
@@ -715,6 +724,18 @@ clarified that later documentation-only commits carry their own hosted checks
 without changing the qualified code. No code changed. Remaining work is
 unchanged: CodeRabbit assessment follow-up on the corrected head, readiness,
 formal approval, reconciliation of #361/#863 and #709, and merge.
+
+Revision 14, 2026-12-30: addressed CodeRabbit's assessment reply on Revision 13
+(`aa97af8`): aligned the success-summary paragraph with EP-M3 (the identity
+regression fails on the old static-QueryId behaviour while compatibility tests
+pass on both revisions), qualified the developers' and users' guide statements
+that `SQLITE3_STATIC=1` links statically because `libsqlite3-sys` 0.40.0's
+pkg-config probe ignores it (tell readers to verify linkage and set
+`SQLITE3_NO_PKG_CONFIG=1` when supplying a static archive), and linked upstream
+rusqlite issue `#510` and pull request `#2057` with the minimal probe
+reproduction in the adoption report. Remaining work: commit and push, then
+request confirmation on the new head and proceed to readiness, formal review
+and merge.
 
 [^1]: <https://github.com/leynos/mxd/issues/905>
 
