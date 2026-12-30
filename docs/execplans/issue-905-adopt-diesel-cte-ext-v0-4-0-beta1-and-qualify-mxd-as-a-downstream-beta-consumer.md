@@ -7,16 +7,17 @@ be kept up to date as work proceeds.
 
 Status: IN PROGRESS (implementation, baseline/static-linkage evidence, hosted
 CI and the documentation repairs from reviews `6564284221` and `6564853400` are
-complete; hosted CI runs `52799708726` at `94c2213`, `52810265145` at `a6e6919`
-and `52818868284` at `82a90a7` (base `4f6be42`) passed all jobs, including 812
-SQLite and 784 PostgreSQL tests (including the two new
-`cte_statement_cache_postgres` tests) and `provider=external`, and CodeScene
-passed on `94c2213`, `a6e6919` and `82a90a7`, and CodeRabbit reviewed `4fe25fa`
-with no actionable comments and all 14 pre-merge checks passing. The branch was
-rebased onto `main` at `4f6be42` after PR #909 landed the
-`tiny_http`/coverage-cache fixes, and then onto `766f1a7` after PR #908
-(rstest-bdd v0.6.1, issue #904) landed; remaining gates are hosted CI and
-CodeRabbit review of the rebased head, renewed assessments, approval and merge)
+complete; hosted CI run `52825665953` at the rebased head `d119bcd` (base
+`766f1a7`) passed all jobs, including 822 SQLite and 794 PostgreSQL tests (the
+four skips per lane match main run `52820610904` at `766f1a7`), including the
+two new `cte_statement_cache_postgres` tests, and `provider=external`, with
+CodeScene passing on `d119bcd`. Earlier hosted runs `52799708726` at `94c2213`,
+`52810265145` at `a6e6919` and `52818868284` at `82a90a7` (base `4f6be42`) also
+passed, and CodeRabbit reviewed `4fe25fa` with no actionable comments and all
+14 pre-merge checks passing. The branch was rebased onto `main` at `4f6be42`
+after PR #909 landed the `tiny_http`/coverage-cache fixes, and then onto
+`766f1a7` after PR #908 (rstest-bdd v0.6.1, issue #904) landed; remaining gates
+are the CodeRabbit review of `d119bcd`, renewed assessments, approval and merge)
 
 Branch:
 
@@ -474,12 +475,15 @@ PostgreSQL tests passed, one pre-existing skip each, all required checks),
 52784141316[^5] at rebased head `4ce1834` (base `4f6be42`, same test counts,
 `provider=external`, all jobs, CodeScene passed), 52799708726[^6] at `94c2213`
 (812 SQLite and 784 PostgreSQL tests passed, one pre-existing skip each,
-`provider=external`, all jobs, CodeScene passed), and 52818868284[^7] at
-`82a90a7` (base `4f6be42`; the same 812 SQLite and 784 PostgreSQL test counts,
+`provider=external`, all jobs, CodeScene passed), 52818868284[^7] at `82a90a7`
+(base `4f6be42`; the same 812 SQLite and 784 PostgreSQL test counts,
 `provider=external`, all jobs, CodeScene passed; run `52810265145` at `a6e6919`
 repeated the same counts and green checks as the first documentation repair
-landed). The cross-backend CTE scenarios and legacy-upgrade checks preserve the
-baseline rows, ordering, errors and rollback semantics on both backends. The
+landed), and 52825665953[^8] at the rebased head `d119bcd` (base `766f1a7`; 822
+SQLite and 794 PostgreSQL tests passed, 4 skips per lane matching main run
+`52820610904` at `766f1a7`, `provider=external`, all jobs, CodeScene passed).
+The cross-backend CTE scenarios and legacy-upgrade checks preserve the baseline
+rows, ordering, errors and rollback semantics on both backends. The
 prepared-statement identity regression has a SQLite target (five tests) and an
 embedded PostgreSQL target (two tests, added for review `6563252177`); the
 SQLite target serves as the negative control: it fails twice on the baseline
@@ -946,6 +950,20 @@ assessments are renewed for that candidate. Remaining work: observe the
 CodeRabbit review of the rebased head, obtain renewed assessments and formal
 approval, merge, then reconcile issues 361, 863 and 709.
 
+Revision 24, 2026-12-30: recorded hosted CI run `52825665953`[^8] at the
+rebased head `d119bcd` (base `766f1a7`), which passed all jobs with 822 SQLite
+and 794 PostgreSQL tests (including the two new `cte_statement_cache_postgres`
+tests), 4 skips per lane matching main run `52820610904` at `766f1a7`,
+`provider=external`, and CodeScene; local
+`cs delta 766f1a7 d119bcd --error-on-warnings` is clean. Corrected the adoption
+report's locked-graph count (591 `[[package]]` entries at this head; 586 at the
+baseline; 466 is the `cargo metadata` dependency graph count), updated its
+hosted-run citations and footnotes to cite this run, and updated the Status and
+Outcomes accordingly as the CodeRabbit assessments on `d119bcd` requested.
+Remaining work: complete the CodeRabbit review of `d119bcd`, obtain renewed
+assessments (Revision 24) and formal approval, merge, then reconcile issues
+361, 863 and 709.
+
 [^1]: <https://github.com/leynos/mxd/issues/905>
 
 [^2]: <https://github.com/leynos/mxd/actions/runs/52613906598>
@@ -959,3 +977,5 @@ approval, merge, then reconcile issues 361, 863 and 709.
 [^6]: <https://github.com/leynos/mxd/actions/runs/52799708726>
 
 [^7]: <https://github.com/leynos/mxd/actions/runs/52818868284>
+
+[^8]: <https://github.com/leynos/mxd/actions/runs/52825665953>

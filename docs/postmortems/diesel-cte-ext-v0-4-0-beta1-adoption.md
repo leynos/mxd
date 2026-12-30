@@ -20,13 +20,15 @@ needed before replacing the beta pin with stable v0.4.0.
   and checksum
   `3cf03560e2802e1cf69e55b6bacfb77432f85332a1387bf6af26980031af65ac`.
 - Release notes[^1]; migration guide[^2]; publication workflow run[^3].
-- Locked graph (root `Cargo.lock`, 466 packages; root requirement `diesel`
-  `2.4`, `diesel-async` `0.10`, `diesel_migrations` `2.4`): `diesel` 2.4.1,
-  `diesel-async` 0.10.1, `diesel_migrations` 2.4.0, `diesel_derives` 2.4.1,
-  `diesel-cte-ext` 0.4.0-beta1 from
-  `registry+https://github.com/rust-lang/crates.io-index`, `libsqlite3-sys`
-  0.40.0, and `pq-sys` 0.7.5. `pgtestkit` remains 0.9.1 in the PostgreSQL test
-  graph only.
+- Locked graph (root `Cargo.lock`, 591 `[[package]]` entries at this rebased
+  head; 586 at the pre-adoption baseline and 466 in the unmodified dependency
+  graph reported by `cargo metadata`, which excludes workspace members and
+  optional edges; root requirement `diesel` `2.4`, `diesel-async` `0.10`,
+  `diesel_migrations` `2.4`): `diesel` 2.4.1, `diesel-async` 0.10.1,
+  `diesel_migrations` 2.4.0, `diesel_derives` 2.4.1, `diesel-cte-ext`
+  0.4.0-beta1 from `registry+https://github.com/rust-lang/crates.io-index`,
+  `libsqlite3-sys` 0.40.0, and `pq-sys` 0.7.5. `pgtestkit` remains 0.9.1 in the
+  PostgreSQL test graph only.
 - Baseline graph (revision `5b86c0c`) had `diesel` 2.3.14, `diesel-async`
   0.9.2, `diesel_migrations` 2.3.2, `diesel_derives` 2.3.4, `libsqlite3-sys`
   0.35.0, and the Git-pinned `diesel-cte-ext` 0.1.0 at
@@ -104,28 +106,34 @@ Diesel edge. A fresh isolated consumer with no inherited lockfile resolved
 - Existing protocol and startup paths: the repository's SQLite, PostgreSQL,
   wireframe-only, workspace-member, migration, startup/audit and validator
   suites are run through the normal local gates and hosted pull-request CI. The
-  latest qualifying hosted CI run on the rebased candidate is 52818868284[^4] at
+  latest qualifying hosted CI run on the rebased candidate is 52825665953[^4] at
+  `d119bcd75dfcfabf54a93df8c6dcdcae00573d75` (base
+  `766f1a7a997831a91f90ea123b7bd5e45da47413`, after PR #908 combined the
+  rstest-bdd v0.6.1 adoption with this change); its coverage job ran 822 SQLite
+  tests (822 passed, 4 skips) and 794 PostgreSQL tests (794 passed, 4 skips,
+  including the two new `cte_statement_cache_postgres` tests) with
+  `generate-coverage` reporting `provider=external`, and all three `build-test`
+  legs, `validator-sqlite`, `docs-tooling`, `build-test-result`, Kani, Loom,
+  Proofs, Release Dry Run, CodeQL and the analysis workflows passed. The four
+  skips per lane match the main coverage run `52820610904` at the same base
+  `766f1a7` (808 SQLite and 784 PostgreSQL tests with 4 skips each); they are
+  the three scenario skips introduced by PR #908 plus one pre-existing skip.
+  Earlier qualifying runs are 52818868284[^5] at
   `82a90a7418a774636edd08b11613f8171cd8cec0` (base
-  `4f6be426a86288cd10797c550ff95d5edf258ea6`, after PR #909); earlier
-  qualifying runs are 52799708726[^5] at
-  `94c221371fb564ee417d5f456a9f5a8c6cafa011`, 52784141316[^6] at
-  `4ce1834684cf8b8c73b2a7d5173d650e71a07db9`, 52702982237[^7] at
-  `ecf896d4a18c8df7e536b326678d9761137154d1` (pre-rebase base) and
-  52671660584[^8] at `be32100aaace131ee48378339e18e289af71dd09` (earlier repair
-  tip). The coverage job at `82a90a7` and `94c2213` ran 812 SQLite tests (812
-  passed, 1 pre-existing skip) and 784 PostgreSQL tests (784 passed, 1
-  pre-existing skip, including the two new `cte_statement_cache_postgres`
-  tests), with `generate-coverage` reporting `provider=external`; runs
-  `4ce1834`, `ecf896d` and `be32100` ran 812 SQLite and 782 PostgreSQL tests
-  (all passing, one pre-existing skip each), also with `provider=external`; the
+  `4f6be426a86288cd10797c550ff95d5edf258ea6`, after PR #909; 812 SQLite and 784
+  PostgreSQL tests passed, 1 skip each), 52822892231 at `4fe25fa` (same 812/784
+  counts), 52810265145 at `a6e6919`, 52799708726[^6] at
+  `94c221371fb564ee417d5f456a9f5a8c6cafa011`, 52784141316[^7] at
+  `4ce1834684cf8b8c73b2a7d5173d650e71a07db9` (812 SQLite and 782 PostgreSQL
+  tests), 52702982237[^8] at `ecf896d4a18c8df7e536b326678d9761137154d1`
+  (pre-rebase base) and 52671660584[^9] at
+  `be32100aaace131ee48378339e18e289af71dd09` (earlier repair tip). The
   PostgreSQL coverage leg ran validator login and XOR integration tests against
   the PostgreSQL server (`validator::login` and `validator::xor_compat`
-  passed), and all three `build-test` legs, `validator-sqlite`, `docs-tooling`,
-  `build-test-result`, `Kani` and the other workflows passed. CodeScene's
-  hosted review passed on `82a90a7`, `94c2213` and `4ce1834` (all six quality
-  gates), and local `cs delta 4f6be42 82a90a7 --error-on-warnings` is clean;
-  the earlier `94c2213`, `be32100`, `ecf896d` and `4ce1834` reviews and deltas
-  were also clean.
+  passed). CodeScene's hosted review passed on `d119bcd`, `82a90a7`, `94c2213`
+  and `4ce1834` (all six quality gates), and local
+  `cs delta 766f1a7 d119bcd --error-on-warnings` is clean; the earlier
+  `4f6be42..82a90a7`, `4f6be42..94c2213` and other deltas were also clean.
 
 ### Property-based qualification
 
@@ -347,21 +355,21 @@ minimal probe crate locked `pkg-config` 0.3.34, while MXD's lockfile uses
 0.3.32), already tracked by rusqlite issue `#510` and pull request `#2057` with
 the minimal probe crate reproduction above; no duplicate issue was filed and
 this is not a `diesel-cte-ext` defect. The full local gates and hosted
-pull-request CI are recorded in pull request #907; hosted run 52818868284[^4] at
-`82a90a7` (base `4f6be42`) is green on the required checks (`coverage`,
+pull-request CI are recorded in pull request #907; hosted run 52825665953[^4] at
+`d119bcd` (base `766f1a7`) is green on the required checks (`coverage`,
 `validator-sqlite`, `build-test-result`) and the full test suites, with
-52799708726[^5] at `94c2213`, 52784141316[^6] at `4ce1834`, 52702982237[^7] at
-`ecf896d` and 52671660584[^8] at `be32100` covering the earlier heads. Paths
-not exercised: production non-recursive `WithCte` (MXD has no production call
-site; the PostgreSQL qualification is a minimal consumer regression), a
-host-default `SQLITE3_STATIC=1` build through pkg-config against a static
-archive outside the system library roots (no static `libsqlite3.a` is installed
-in the default library path; on this host the probe still linked the shared
-library, and the cached archive `SQLITE3_LIB_DIR` with
-`SQLITE3_NO_PKG_CONFIG=1` check is recorded above), a separately invoked local
-`make test-validator-postgres` (the hosted PostgreSQL coverage leg ran its
-validator tests; the SQLite validator target passed), and performance
-benchmarking (no comparable methodology).
+52818868284[^5] at `82a90a7`, 52822892231 at `4fe25fa`, 52799708726[^6] at
+`94c2213`, 52784141316[^7] at `4ce1834`, 52702982237[^8] at `ecf896d` and
+52671660584[^9] at `be32100` covering the earlier heads. Paths not exercised:
+production non-recursive `WithCte` (MXD has no production call site; the
+PostgreSQL qualification is a minimal consumer regression), a host-default
+`SQLITE3_STATIC=1` build through pkg-config against a static archive outside
+the system library roots (no static `libsqlite3.a` is installed in the default
+library path; on this host the probe still linked the shared library, and the
+cached archive `SQLITE3_LIB_DIR` with `SQLITE3_NO_PKG_CONFIG=1` check is
+recorded above), a separately invoked local `make test-validator-postgres` (the
+hosted PostgreSQL coverage leg ran its validator tests; the SQLite validator
+target passed), and performance benchmarking (no comparable methodology).
 
 [^1]: <https://github.com/leynos/diesel-cte-ext/releases/tag/v0.4.0-beta1>
 
@@ -369,12 +377,14 @@ benchmarking (no comparable methodology).
 
 [^3]: <https://github.com/leynos/diesel-cte-ext/actions/runs/52431720132>
 
-[^4]: <https://github.com/leynos/mxd/actions/runs/52818868284>
+[^4]: <https://github.com/leynos/mxd/actions/runs/52825665953>
 
-[^5]: <https://github.com/leynos/mxd/actions/runs/52799708726>
+[^5]: <https://github.com/leynos/mxd/actions/runs/52818868284>
 
-[^6]: <https://github.com/leynos/mxd/actions/runs/52784141316>
+[^6]: <https://github.com/leynos/mxd/actions/runs/52799708726>
 
-[^7]: <https://github.com/leynos/mxd/actions/runs/52702982237>
+[^7]: <https://github.com/leynos/mxd/actions/runs/52784141316>
 
-[^8]: <https://github.com/leynos/mxd/actions/runs/52671660584>
+[^8]: <https://github.com/leynos/mxd/actions/runs/52702982237>
+
+[^9]: <https://github.com/leynos/mxd/actions/runs/52671660584>
