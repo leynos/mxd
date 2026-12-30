@@ -280,7 +280,8 @@ all sequential gates (`check-fmt`, the three lint lanes plus interrogate,
 `typecheck`, `check-locked`, `test`, `test-rstest-bdd-ui`, `markdownlint`,
 `nixie`, `test-workflow-contracts`) pass on head `9919254` after CodeRabbit
 review raised and the branch cleared its findings (final review: zero
-findings). Hosted CI, draft PR publication and merge remain.
+findings). Hosted CI, draft PR publication and merge followed, as recorded
+below.
 
 After the prerequisite PR #909 merged into `main`, the branch was rebased onto
 `4f6be426a86288cd10797c550ff95d5edf258ea6` and the complete sequential gate
