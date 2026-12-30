@@ -1,10 +1,10 @@
 # rstest-bdd v0.6.0/v0.6.1 migration evidence
 
 Status: v0.6.1 migration implementation complete; full sequential gates passed
-on head `9919254` after CodeRabbit review (hosted CI, PR and merge pending).
-Local notes are separate from the immutable upstream copies. This document
-records the current v0.6.1 import and adoption evidence, and preserves the
-historical v0.6.0 migration record below.
+on head `16450f3` after the rebase onto merged `main` (hosted CI green; PR
+review and merge pending). Local notes are separate from the immutable upstream
+copies. This document records the current v0.6.1 import and adoption evidence,
+and preserves the historical v0.6.0 migration record below.
 
 ## Authoritative imports
 
@@ -311,8 +311,38 @@ status captured under `/tmp`:
 | `make interrogate`             | exit 0 | `final6-interrogate-issue904-...out` (1 s)                    |
 | `make test-workflow-contracts` | exit 0 | `final6-workflow-issue904-...out` (8 s)                       |
 
-The third CodeRabbit agent review on `9919254` reported zero findings. Hosted
-CI, draft PR publication and merge remain pending.
+The third CodeRabbit agent review on `9919254` reported zero findings.
+
+### Post-rebase gate record
+
+PR #909 (the prerequisite that updated `tiny_http` to 0.12.2 for `make audit`
+and added `cache-provider: external` to the coverage workflows) was merged into
+`main` as `4f6be426a86288cd10797c550ff95d5edf258ea6`. The migration branch was
+rebased onto that commit, replaying 16 commits to head
+`16450f3faf61970f288127024df9e0e449a63c52`.
+
+The complete sequential gate suite was rerun on `16450f3`, each with its exit
+status captured under `/tmp`:
+
+| Gate                           | Result | Evidence                                                        |
+| ------------------------------ | ------ | --------------------------------------------------------------- |
+| `make check-fmt`               | exit 0 | `main1-fmt-issue904-...out` (2 s)                               |
+| `make lint-postgres`           | exit 0 | `main1-lint-pg-issue904-...out` (232 s)                         |
+| `make lint-sqlite`             | exit 0 | `main1-lint-sqlite-issue904-...out` (253 s)                     |
+| `make lint-wireframe-only`     | exit 0 | `main1-lint-wf-issue904-...out` (94 s)                          |
+| `make typecheck`               | exit 0 | `main1-typecheck-issue904-...out` (38 s)                        |
+| `make check-locked`            | exit 0 | `main1-locked-issue904-...out` (2 s)                            |
+| `make test`                    | exit 0 | `main1-test-issue904-...out` (980 s; same lane counts as above) |
+| `make test-rstest-bdd-ui`      | exit 0 | `main1-ui-issue904-...out` (32 s; 16 tests, 0 skipped)          |
+| `make markdownlint`            | exit 0 | `main1-mdlint-issue904-...out` (10 s; spelling gate included)   |
+| `make nixie`                   | exit 0 | `main1-nixie-issue904-...out` (1 s)                             |
+| `make interrogate`             | exit 0 | `main1-interrogate-issue904-...out` (1 s)                       |
+| `make test-workflow-contracts` | exit 0 | `main1-workflow-issue904-...out` (9 s; 436 passed)              |
+| `make audit`                   | exit 0 | `main1-audit-issue904-...out` (3 s)                             |
+
+Hosted pull-request CI on `16450f3` passed every check, including the required
+`coverage`, `validator-sqlite` and `build-test-result` checks. Hosted CI, draft
+PR publication and merge remain pending at the time of writing.
 
 ### Scenario inventory comparison and ignored controls
 

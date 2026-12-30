@@ -150,7 +150,15 @@ delivered head.
   review raised one comment-wording finding, fixed in `9919254`. The full
   sequential gate suite reran clean on `9919254` (all exit 0), and the third
   CodeRabbit agent review reported zero findings.
-- [ ] Push the draft PR, clear hosted CI and reach merge equilibrium.
+- [x] (2026-12-30) Landed the prerequisite PR #909 (merging as
+  `4f6be426a86288cd10797c550ff95d5edf258ea6`): it pinned `tiny_http` 0.12.2 so
+  `make audit` survives RUSTSEC-2026-0729/0730 and set
+  `cache-provider: external` on every coverage `generate-coverage` step so the
+  offline resolver keeps the 0.6.1 registry. Rebased this branch onto merged
+  `main` (16 commits, head `16450f3`) and opened draft PR #908. Hosted CI on
+  `16450f3` passed every check, including required `coverage`,
+  `validator-sqlite` and `build-test-result`.
+- [ ] Reach CodeRabbit review approval and merge equilibrium.
 
 ## Surprises & discoveries
 
@@ -247,6 +255,12 @@ all sequential gates (`check-fmt`, the three lint lanes plus interrogate,
 `nixie`, `test-workflow-contracts`) pass on head `9919254` after CodeRabbit
 review raised and the branch cleared its findings (final review: zero
 findings). Hosted CI, draft PR publication and merge remain.
+
+After the prerequisite PR #909 merged into `main`, the branch was rebased onto
+`4f6be426a86288cd10797c550ff95d5edf258ea6` and the complete sequential gate
+suite reran clean on `16450f3`; hosted CI on that head passed every check,
+including the required `coverage`, `validator-sqlite` and `build-test-result`
+checks. What remains is CodeRabbit review approval and the merge.
 
 ## Surprises & discoveries (continued)
 
@@ -540,3 +554,7 @@ PR publication and merge remain.
 head `9919254`; CodeRabbit review now reports zero findings. Remaining EP-M5
 work is pushing the branch, opening the draft PR, clearing hosted CI and
 merging at equilibrium.
+
+2026-12-30: Recorded the prerequisite PR #909 merge, the rebase onto `main`
+(head `16450f3`), the post-rebase sequential gate rerun, and the green hosted
+CI run. Remaining work is CodeRabbit review approval and merge.
