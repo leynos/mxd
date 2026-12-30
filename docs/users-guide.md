@@ -18,7 +18,12 @@ floor for MXD's queries. When the system SQLite is below 3.45.3, or
 `pkg-config` cannot find it, the probe does not fail the build:
 `libsqlite3-sys` falls back to linking the system `sqlite3` library directly
 (or the library named by `SQLITE3_LIB_DIR`/`SQLITE3_STATIC`), and the start-up
-audit still enforces the 3.35.0 capability floor.
+audit still enforces the 3.35.0 capability floor. To force a static link from a
+supplied `SQLITE3_LIB_DIR` archive on `libsqlite3-sys` 0.40.0, also set
+`SQLITE3_NO_PKG_CONFIG=1`: the crate's `pkg-config` probe ignores
+`SQLITE3_STATIC=1` and emits a non-static `rustc-link-lib=sqlite3`, whereas
+disabling the probe takes its fallback path and emits
+`rustc-link-lib=static=sqlite3`.
 
 A system SQLite older than 3.54.0 may still be exposed to CVE-2026-119375
 (RUSTSEC-2026-0459) when opening a database file and sibling `-wal` written by

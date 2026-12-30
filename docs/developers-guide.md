@@ -69,8 +69,12 @@ back to linking the system `sqlite3` library directly; check the `pkg-config`,
 `SQLITE3_LIB_DIR` or `SQLITE3_STATIC` selection as described above. On the
 development host used for the #905 qualification, `pkg-config` reported system
 SQLite 3.46.1 and the build emitted `cargo:rustc-link-lib=sqlite3`, linking the
-shared library; no static `libsqlite3.a` was installed, so `SQLITE3_STATIC=1`
-could not be built locally.
+shared library; no static `libsqlite3.a` was installed in the default library
+path. A cached system SQLite 3.46.1 static archive supplied through
+`SQLITE3_LIB_DIR` linked statically only with `SQLITE3_NO_PKG_CONFIG=1`: the
+`pkg-config` probe ignores `SQLITE3_STATIC=1` and emits a non-static
+`rustc-link-lib=sqlite3`, while disabling the probe takes `libsqlite3-sys`'s
+fallback path and emits `rustc-link-lib=static=sqlite3` from `SQLITE3_LIB_DIR`.
 
 RUSTSEC-2026-0459 affects `libsqlite3-sys` before 0.39.0. Its vulnerable path
 is the SQLite copy bundled by that crate; a build linking a system SQLite is

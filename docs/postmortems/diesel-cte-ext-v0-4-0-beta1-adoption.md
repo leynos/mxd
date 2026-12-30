@@ -16,7 +16,8 @@ needed before replacing the beta pin with stable v0.4.0.
   and checksum
   `3cf03560e2802e1cf69e55b6bacfb77432f85332a1387bf6af26980031af65ac`.
 - Release notes[^1]; migration guide[^2]; publication workflow run[^3].
-- Locked graph (root `Cargo.lock`, 466 packages): `diesel` 2.4.1,
+- Locked graph (root `Cargo.lock`, 466 packages; root requirement `diesel`
+  `2.4`, `diesel-async` `0.10`, `diesel_migrations` `2.4`): `diesel` 2.4.1,
   `diesel-async` 0.10.1, `diesel_migrations` 2.4.0, `diesel_derives` 2.4.1,
   `diesel-cte-ext` 0.4.0-beta1 from
   `registry+https://github.com/rust-lang/crates.io-index`, `libsqlite3-sys`
@@ -62,34 +63,42 @@ Diesel edge. A fresh isolated consumer with no inherited lockfile resolved
   the same shared scenarios. All seven shared SQLite scenarios, the generated
   path property test and the legacy-upgrade test passed (9 tests in
   `/tmp/issue-905/test-property-sqlite-path-2.out`); the seven PostgreSQL
-  adapters, the generated path property test and the PostgreSQL legacy-upgrade
-  test also passed (9 tests in
-  `/tmp/issue-905/test-property-postgres-path-3.out`).
+  adapters and the generated path property test also passed (8 tests in
+  `/tmp/issue-905/test-property-postgres-repair-1.out`).
 - Legacy-schema upgrade paths: SQLite's pre-4.1.1 schema upgraded with
   migrations resolves seeded legacy bundle/category/article rows through the
   CTE helpers and then creates a new root article; the PostgreSQL legacy
-  upgrade test resolves the same seeded rows through read-only CTE path
-  queries. Both passed.
+  upgrade test resolves the same seeded rows through read-only CTE path queries
+  (it ran in the separate schema-alignment suite, not in the 8-test targeted
+  filter above; it passed in hosted PostgreSQL coverage). Both passed.
 - The beta prepared-statement identity correction:
   `tests/cte_statement_cache.rs` executes typed `WithCte` queries with
   different runtime column lists on one SQLite connection and checks the
   swapped projected rows `(1, Some(30))` and `(30, Some(1))`; it also checks
-  raw-SQL CTE rendering; the generated sequence properties execute 32
+  raw-SQL CTE rendering. The generated raw-SQL sequence property executes 32
   pinned-seed sequences of up to eight CTE queries per single SQLite connection
-  and compare each step with a fresh connection. All five tests passed
-  (`/tmp/issue-905/test-property-sqlite-cache-3.out`). MXD production code uses
-  only recursive `WithRecursive` through the path helpers and does not call
-  non-recursive `WithCte`, so this test is explicitly a minimal consumer
-  regression for upstream behaviour rather than a daemon production path.
+  and compares each step with both an explicit expected value and a fresh
+  connection. The generated typed projection property executes 32 pinned-seed
+  sequences of up to eight runtime column lists on a shared connection and
+  checks explicit expected projections `(1, Some(30))` or `(30, Some(1))`. All
+  five tests passed (`/tmp/issue-905/test-property-sqlite-cache-repair-2.out`).
+  MXD production code uses only recursive `WithRecursive` through the path
+  helpers and does not call non-recursive `WithCte`, so this test is explicitly
+  a minimal consumer regression for upstream behaviour rather than a daemon
+  production path.
 - Existing protocol and startup paths: the repository's SQLite, PostgreSQL,
   wireframe-only, workspace-member, migration, startup/audit and validator
   suites are run through the normal local gates and hosted pull-request CI. The
-  qualifying hosted CI run is 52613906598[^4] at candidate
-  `43038c68739f4bdfb8c7de98c2697afc1c95c8f4`: the coverage job ran 809 SQLite
-  tests (809 passed, 1 pre-existing skip) and 781 PostgreSQL tests (781 passed,
-  1 pre-existing skip), with `generate-coverage` reporting `provider=external`,
-  and all three `build-test` legs, `validator-sqlite`, `docs-tooling`,
-  `build-test-result`, `Kani` and the other workflows passed.
+  qualifying hosted CI run is 52671660584[^4] at candidate
+  `be32100aaace131ee48378339e18e289af71dd09`: the coverage job ran 812 SQLite
+  tests (812 passed, 1 pre-existing skip) and 782 PostgreSQL tests (782 passed,
+  1 pre-existing skip), with `generate-coverage` reporting `provider=external`;
+  the PostgreSQL coverage leg ran validator login and XOR integration tests
+  against the PostgreSQL server (`validator::login` and `validator::xor_compat`
+  passed), and all three `build-test` legs, `validator-sqlite`, `docs-tooling`,
+  `build-test-result`, `Kani` and the other workflows passed. CodeScene's
+  hosted review on `be32100` passed all six quality gates and
+  `cs delta ca5719a..be32100 --error-on-warnings` is clean.
 
 ### Property-based qualification
 
@@ -99,32 +108,62 @@ SQLite and embedded PostgreSQL, comparing `list_names_at_path` and
 `resolve_file_node_path` against an in-memory model that includes valid,
 unknown, empty interior and over-depth paths. `tests/cte_statement_cache.rs`
 runs 32 pinned-seed sequences of generated `WithCte` specifications on one
-SQLite connection and compares each step with a fresh connection; a second
-property generates sequences of typed CTE projections with alternating runtime
-column lists to cover the prepared-statement identity path. Both generated
-properties passed alongside the fixed cases (5 tests in
-`/tmp/issue-905/test-property-sqlite-cache-3.out`).
+SQLite connection and compares each step with both its expected value and a
+fresh connection; a second property generates sequences of typed CTE
+projections with alternating runtime column lists on the shared connection and
+checks explicit expected projections to cover the prepared-statement identity
+path. Both generated properties passed alongside the fixed cases (5 tests in
+`/tmp/issue-905/test-property-sqlite-cache-repair-2.out`).
 
 ## Baseline and candidate differences
 
-No production CTE query semantics changed: the same bundle/category, file-node
-and article fixtures return the same rows, ordering, and error variants in the
-shared SQLite/PostgreSQL scenarios. The beta's `WithRecursive` is non-static,
-and the prepared-statement regression confirms that runtime CTE SQL is not
-reused across distinct queries. The migration from the Git pin to crates.io
-required no code changes beyond the manifest/feature updates; no compiler or
+No production CTE query semantics changed in the code diff: no production
+(non-test) source file under `src/` was edited for this adoption, and the
+baseline CI receipts show the existing production path, migration and protocol
+suites passing. The new shared scenarios were also replayed on the known-good
+Git-pinned baseline at `5b86c0c9f1dddd7ae4d3c642955ea3084bce9800` with the same
+test files copied onto that revision: the SQLite path suite passed 9/9
+(`/tmp/issue-905/baseline-cte-path-tests.out`) and the PostgreSQL path suite
+passed 8/8 (`/tmp/issue-905/baseline-cte-path-postgres-tests.out`). The only
+candidate-versus-baseline behavioural difference demonstrated by the new tests
+is the prepared-statement identity correction: on the Git pin, the replayed
+`tests/cte_statement_cache.rs` failed 2 of 5 tests with
+`typed_with_cte_queries_honour_their_runtime_column_lists` returning
+`(1, Some(30))` for the swapped `(bundle_id, id)` column list and
+`typed_with_cte_sequences_keep_per_query_projections` failing on its first
+generated sequence (`/tmp/issue-905/baseline-statement-cache.out`); on beta1
+all 5 pass (`/tmp/issue-905/test-property-sqlite-cache-repair-2.out`). The
+beta's `WithRecursive` is non-static and recursive CTE rendering already passed
+for both revisions. The migration from the Git pin to crates.io required no
+production code changes beyond the manifest/feature updates; no compiler or
 resolution defect was found in the beta during these paths.
 
 SQLite linkage changed from `libsqlite3-sys` 0.35.0 to 0.40.0. Diesel 2.4
 enables the crate's `bundled_bindings` feature, so the compiled bindings are
 the pregenerated SQLite 3.54.1 set; the build script still probes `pkg-config`
 for at least 3.45.3 and emitted `cargo:rustc-link-lib=sqlite3`, so MXD linked
-the system shared library (development host `pkg-config` reported 3.46.1). No
-static `libsqlite3.a` was installed on the qualification host, so
-`SQLITE3_STATIC=1` could not be exercised locally; the default system linkage,
-`pkg-config` path, and runtime capability audit were exercised. The
-`SQLITE3_LIB_DIR` fallback remains the documented way to select a specific
-library.
+the system shared library (development host `pkg-config` reported 3.46.1). A
+static `libsqlite3.a` is not installed in the host's default library path, so a
+cached system SQLite 3.46.1 static archive from an existing container layer was
+supplied through `SQLITE3_LIB_DIR` with `SQLITE3_STATIC=1`,
+`SQLITE3_NO_PKG_CONFIG=1`. This matters because `libsqlite3-sys` 0.40.0's
+`SQLITE3_STATIC=1` request is ignored through its pkg-config probe: the probe
+still emits `cargo:rustc-link-lib=sqlite3` without `static=`, and setting
+`SQLITE3_NO_PKG_CONFIG=1` forces the fallback that emits
+`cargo:rustc-link-lib=static=sqlite3` and links the archive from
+`SQLITE3_LIB_DIR`. A minimal probe crate with `libsqlite3-sys = "=0.40.0"` and
+no MXD code confirmed this: it compiled and ran with `ldd` showing no
+`libsqlite3.so` (`sqlite version: 3.46.1`). The same variables were used for
+the MXD SQLite static-archive test run, which passed 9 CTE path tests, 57
+`db::audit` tests and 5 `cte_statement_cache` tests
+(`/tmp/issue-905/static-candidate-tests.out`); the built `mxd` binaries have no
+`libsqlite3.so` dependency. The default system linkage, `pkg-config` path,
+static `SQLITE3_LIB_DIR` path and runtime capability audit are exercised;
+`SQLITE3_STATIC=1` against a host static archive in the default library path
+remains unexercised because none is installed there. The `SQLITE3_LIB_DIR`
+fallback remains the documented way to select a specific library; the
+`SQLITE3_STATIC=1` pkg-config interaction is recorded as upstream
+`libsqlite3-sys`/`pkg-config` friction rather than a `diesel-cte-ext` defect.
 
 No performance claim is made: the shared-host wall times are not comparable
 across revisions.
@@ -180,12 +219,16 @@ No confirmed upstream defect was found in the beta for the exercised paths. The
 `WithCte` prepared-statement identity correction behaves as documented,
 recursive CTEs resolve correctly on both backends, and `pgtestkit` 0.9.1
 remains compatible. The full local gates and hosted pull-request CI are
-recorded in pull request #907; hosted run `52613906598` at `43038c6` is green
+recorded in pull request #907; hosted run `52671660584` at `be32100` is green
 on the required checks (`coverage`, `validator-sqlite`, `build-test-result`)
 and the full test suites. Paths not exercised: production non-recursive
-`WithCte` (MXD has no production call site), a locally statically linked SQLite
-build (no static library on the host), and performance benchmarking (no
-comparable methodology).
+`WithCte` (MXD has no production call site), a host-default `SQLITE3_STATIC=1`
+build through pkg-config (no static `libsqlite3.a` in the default library path,
+and `SQLITE3_STATIC=1` alone is ignored through pkg-config; the cached archive
+`SQLITE3_LIB_DIR` with `SQLITE3_NO_PKG_CONFIG=1` check is recorded above), a
+separately invoked local `make test-validator-postgres` (the hosted PostgreSQL
+coverage leg ran its validator tests; the SQLite validator target passed), and
+performance benchmarking (no comparable methodology).
 
 [^1]: <https://github.com/leynos/diesel-cte-ext/releases/tag/v0.4.0-beta1>
 
@@ -193,4 +236,4 @@ comparable methodology).
 
 [^3]: <https://github.com/leynos/diesel-cte-ext/actions/runs/52431720132>
 
-[^4]: <https://github.com/leynos/mxd/actions/runs/52613906598>
+[^4]: <https://github.com/leynos/mxd/actions/runs/52671660584>

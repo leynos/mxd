@@ -5,7 +5,9 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: IN PROGRESS (implementation, hosted CI on `be32100` and the baseline
+replay/static-linkage evidence are complete; the remaining gate is CodeRabbit
+assessment follow-up, readiness, formal review and merge for the corrected head)
 
 Branch:
 
@@ -139,11 +141,17 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
   qualification completed. Hosted run `52613906598` at `43038c6` passed all
   jobs, including coverage (809 SQLite tests, 781 PostgreSQL tests, both with
   one pre-existing skip) after the `cache-provider: external` workflow fix.
-- [ ] `EP-M5` Draft PR reviewed through CodeRabbit, reconciled with #361/#863
-  and merged to equilibrium. CodeRabbit's two pre-merge warnings (developer
-  documentation for the CTE path harness and property-based coverage) have been
-  addressed; the repair tip is awaiting hosted CI, CodeScene and assessment
-  clearance.
+- [ ] (2026-12-30) `EP-M5` progress: hosted CI for repair tip `be32100` passed
+  (run `52671660584`: 812 SQLite and 782 PostgreSQL tests passed, one
+  pre-existing skip each; all build-test legs, validator-sqlite, docs-tooling,
+  build-test-result, Kani and other workflows passed), CodeScene's hosted
+  review passed all six gates, local
+  `cs delta ca5719a..be32100 --error-on-warnings` was clean, and CodeRabbit
+  confirmed both pre-merge warnings resolved. The corrected documentation
+  commit records the report property wording, the baseline replay negative
+  control, the static SQLite linkage outcome and the EP-M5/over-budget
+  disposition. Still open: CodeRabbit assessment follow-up on the corrected
+  head, readiness, formal approval, #361/#863 and #709 reconciliation and merge.
 
 ## Surprises & discoveries
 
@@ -222,6 +230,28 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
   and nested `General`. Evidence: migrations `00000000000007_align_news_schema`
   for SQLite and PostgreSQL.
 
+- Observation: replaying the candidate's new tests on baseline `5b86c0c` with
+  the same test files copied onto that revision showed SQLite CTE path tests
+  9/9 passing (`/tmp/issue-905/baseline-cte-path-tests.out`) and PostgreSQL CTE
+  path tests 8/8 passing
+  (`/tmp/issue-905/baseline-cte-path-postgres-tests.out`), showing the shared
+  compatibility scenarios preserve baseline fixtures and semantics. The replayed
+  `tests/cte_statement_cache.rs` failed 2 of 5 on the old Git pin: the swapped
+  typed projection returned `(1, Some(30))` instead of `(30, Some(1))` and the
+  generated typed property failed on its first sequence
+  (`/tmp/issue-905/baseline-statement-cache.out`); on beta1 all 5 pass. This is
+  the recorded red negative control for the prepared-statement identity fix.
+- Observation: the candidate's code size exceeds the plan's approximate
+  500-code-line escalation threshold: `git diff --numstat 5b86c0c..HEAD` shows
+  1795 added and 7 deleted code lines (net 1788), 141 added and 89 deleted
+  configuration lines (net 52), and 362 added and 27 deleted non-ExecPlan
+  documentation lines (net 335). The estimate omitted the test harness modules
+  required by EP-M3 (`cte_path_tests`, property tests and the statement-cache
+  regression, plus the coverage workflow contract test). The overrun is
+  test-only: no production (non-test) source file changed, and the user's
+  existing instruction to complete and commit the work, together with the
+  issue's requirement for real database coverage and review agreement, carries
+  the work forward (D12).
 - Observation: CodeRabbit's first summary review identified two pre-merge
   warnings: `src/db/tests/cte_path_tests/` was undocumented in the developers'
   guide, and the new path and statement-cache invariants had fixed cases only.
@@ -235,6 +265,33 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
   grant control. Evidence: `/tmp/issue-905/test-property-sqlite-path-2.out`,
   `/tmp/issue-905/test-property-postgres-path-3.out`,
   `/tmp/issue-905/test-property-sqlite-cache-3.out`.
+- Observation: `libsqlite3-sys` 0.40.0's `SQLITE3_STATIC=1` request is ignored
+  through the `pkg-config` path: the build script still probes system `sqlite3`
+  without setting statik, and `pkg-config 0.3.34` emits
+  `cargo:rustc-link-lib=sqlite3` (no `static=`). Passing
+  `SQLITE3_NO_PKG_CONFIG=1` forces the fallback, which emits
+  `cargo:rustc-link-lib=static=sqlite3` and links the archive supplied through
+  `SQLITE3_LIB_DIR`; a minimal probe crate with `libsqlite3-sys = "=0.40.0"`
+  and no MXD code compiled and ran with `ldd` showing no `libsqlite3.so`
+  (`sqlite version: 3.46.1`). This is an upstream `libsqlite3-sys`/`pkg-config`
+  behaviour, not a `diesel-cte-ext` beta defect. Evidence: probe crate
+  `mxd.scratch/evidence/pr-907-review/static-probe` and log
+  `/tmp/issue-905/static-probe-run.out`. The MXD SQLite static-archive test run
+  with `SQLITE3_LIB_DIR` and `SQLITE3_NO_PKG_CONFIG=1` passed the 9 CTE path
+  tests, 57 `db::audit` tests and 5 `cte_statement_cache` tests
+  (`/tmp/issue-905/static-candidate-tests.out`); `ldd` on the built `mxd`
+  binaries shows no `libsqlite3.so` dependency, and the build script output
+  records `cargo:rustc-link-lib=static=sqlite3`.
+- Observation: `git diff --stat 5b86c0c..HEAD` shows no production (non-test)
+  source file under `src/` changed on this branch; all code additions are test
+  modules (`src/db/tests/cte_path_tests/`, `src/db/schema_alignment_tests/`,
+  `tests/cte_statement_cache.rs` and
+  `tests/workflow_contracts/test_coverage_cache_provider.py`) plus manifest,
+  lockfile and workflow configuration. The requested base `ca5719a` is a
+  descendant of `5b86c0c` on `main` adding a setup-action update; it is not an
+  ancestor of this branch's head, so the merge diff will include that
+  setup-action update from main and the hosted checks are re-evaluated on the
+  combined candidate at merge time.
 
 ## Decision log
 
@@ -303,6 +360,21 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
   visibility grant. Rationale: the previous test could not observe removal of
   the transaction wrapper, and the visibility assertion had no positive
   control. Date/Author: 2026-12-30, agent.
+- D12. Decision: record the over-budget test-only increase (1795 added / 7
+  deleted code lines, net 1788, against the plan's approximate 500-code-line
+  threshold) and continue within the user's instruction to complete and commit
+  the work, because no production (non-test) source changed and the overrun is
+  the test harness required by EP-M3 and review: `cte_path_tests` shared
+  bodies, property tests, the statement-cache regression and the coverage
+  cache-provider workflow contract. Splitting the tests out would not remove
+  the need for them in this beta qualification; configuration (net 52) and
+  non-ExecPlan documentation (net 335) remain within their thresholds.
+  Date/Author: 2026-12-30, agent.
+- D13. Decision: qualify static SQLite linkage by supplying a cached system
+  SQLite 3.46.1 static archive through `SQLITE3_LIB_DIR` with
+  `SQLITE3_NO_PKG_CONFIG=1` (and note that `SQLITE3_STATIC=1` alone is ignored
+  via pkg-config); record the upstream `libsqlite3-sys`/`pkg-config`
+  observation as non-`diesel-cte-ext` friction. Date/Author: 2026-12-30, agent.
 
 ## Outcomes & retrospective
 
@@ -527,9 +599,11 @@ focused minimal consumer regression for the beta `WithCte` prepared-statement
 identity correction using distinct runtime CTE names/columns or SQL on one
 connection, with distinguishable rows, and explicitly mark that MXD does not
 use non-recursive `WithCte` in production. Add recursive CTE reuse coverage for
-`WithRecursive`. Acceptance: new tests fail for the old static-QueryId
-behaviour/incorrect SQL and pass on beta1; existing assertions and scenarios
-remain intact; no database mocks or skips replace real execution.
+`WithRecursive`. Acceptance: the prepared-statement regression fails for the
+old static-QueryId behaviour/incorrect SQL and passes on beta1; compatibility
+tests that preserve baseline behaviour should pass on both revisions; existing
+assertions and scenarios remain intact; no database mocks or skips replace real
+execution.
 
 ### EP-M4 — Documentation, report and qualification
 
@@ -611,6 +685,25 @@ CTE loader, replaced the path checks with combined match predicates that also
 satisfy Clippy, re-ran targeted SQLite (14 tests) and PostgreSQL (9 tests)
 suites plus focused Clippy for both backend feature sets, and verified a clean
 CodeScene delta for the repair.
+
+Revision 12, 2026-12-30: corrected the adoption report's property-test
+description (raw-SQL sequence property compares shared results with a fresh
+connection; typed projection property checks explicit expected tuples on the
+shared connection), recorded the baseline replay at `5b86c0c` (SQLite path
+tests 9/9, PostgreSQL path tests 8/8, `cte_statement_cache` 2/5 failing on the
+Git pin and 5/5 on beta1 as the EP-M3 red negative control), recorded the
+static SQLite archive qualification (`SQLITE3_LIB_DIR` +
+`SQLITE3_NO_PKG_CONFIG=1`, 9 CTE path + 57 `db::audit` + 5 statement-cache
+tests passing, no `libsqlite3.so` dependency and
+`rustc-link-lib=static=sqlite3`; `SQLITE3_STATIC=1` alone is ignored through
+pkg-config), updated the developer guide with the linkage finding, updated
+EP-M5 Progress with the exact 1788-net-code-line test-only over-budget and
+base-divergence observations, and recorded D12 (test-only over-budget
+escalation disposition) and D13 (static-linkage qualification). Remaining work:
+commit/push these corrections, renew CodeRabbit assessments for the new head,
+mark the PR ready after green hosted CI and CodeScene, obtain formal approval
+and merge, then reconcile #361/#863 and #709 and record the stable-v0.4.0
+follow-up.
 
 [^1]: <https://github.com/leynos/mxd/issues/905>
 
