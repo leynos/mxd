@@ -237,10 +237,16 @@ merged.
   assessments (ExecPlan Revision 23 and original issue) found no confirmed
   correctness defect and requested two record corrections: the `466` metadata
   count explanation and the active status listing the `d119bcd` review as
-  outstanding. Those are corrected in the following documentation commit
-  (Revision 26). Still open: the CodeRabbit review of the documentation-repair
-  head, renewed ExecPlan (Revision 26) and original-issue assessments, formal
-  approval, #361/#863 and #709 reconciliation and merge.
+  outstanding. Those were corrected in `939fe81` (Revision 26); hosted CI run
+  `52831503576` at `939fe81` passed all jobs (822 SQLite, 794 PostgreSQL tests,
+  4 skips per lane, `provider=external`, CodeScene passed, local
+  `cs delta 766f1a7 939fe81 --error-on-warnings` clean) and the ExecPlan
+  Revision 26 and original-issue assessments on `939fe81` reported no confirmed
+  correctness defect or remaining implementation omission. CodeRabbit review
+  `6566032209` on `939fe81` (14/14 pre-merge checks passed) reported one minor
+  inline finding (`5102781807`) about the not-exercised static-link wording.
+  Still open: confirm the repair, request final approval, merge, and reconcile
+  issues 361, 863 and 709.
 
 ## Surprises & discoveries
 
@@ -1003,6 +1009,16 @@ of the documentation-repair head. Remaining work: observe the CodeRabbit review
 of the documentation-repair head, renew the ExecPlan (Revision 26) and
 original-issue assessments, obtain formal approval, merge, then reconcile
 issues 361, 863 and 709.
+
+Revision 27, 2026-12-30: CodeRabbit formal review `6566032209` on `939fe81`
+(14/14 pre-merge checks passed) reported one minor inline finding
+(`5102781807`): the not-exercised list named a static archive "outside" the
+system library roots, while the untested case is an archive inside those roots
+because none is installed in the default library path. Corrected the adoption
+report wording and confirmed the ExecPlan and original-issue assessments on
+`939fe81` found no confirmed correctness defect or remaining implementation
+omission. Remaining work: confirm the repair, request final approval, merge,
+and reconcile issues 361, 863 and 709.
 
 [^1]: <https://github.com/leynos/mxd/issues/905>
 

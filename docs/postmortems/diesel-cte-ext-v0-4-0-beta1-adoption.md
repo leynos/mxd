@@ -366,13 +366,14 @@ with 52818868284[^5] at `82a90a7`, 52822892231 at `4fe25fa`, 52799708726[^6] at
 52671660584[^9] at `be32100` covering the earlier heads. Paths not exercised:
 production non-recursive `WithCte` (MXD has no production call site; the
 PostgreSQL qualification is a minimal consumer regression), a host-default
-`SQLITE3_STATIC=1` build through pkg-config against a static archive outside
-the system library roots (no static `libsqlite3.a` is installed in the default
-library path; on this host the probe still linked the shared library, and the
-cached archive `SQLITE3_LIB_DIR` with `SQLITE3_NO_PKG_CONFIG=1` check is
-recorded above), a separately invoked local `make test-validator-postgres` (the
-hosted PostgreSQL coverage leg ran its validator tests; the SQLite validator
-target passed), and performance benchmarking (no comparable methodology).
+`SQLITE3_STATIC=1` build through pkg-config against a static archive inside the
+system library roots (no static `libsqlite3.a` is installed in the default
+library path; the outside-roots case was run in the probe above and still
+linked the shared library, and the cached archive `SQLITE3_LIB_DIR` with
+`SQLITE3_NO_PKG_CONFIG=1` check is recorded above), a separately invoked local
+`make test-validator-postgres` (the hosted PostgreSQL coverage leg ran its
+validator tests; the SQLite validator target passed), and performance
+benchmarking (no comparable methodology).
 
 [^1]: <https://github.com/leynos/diesel-cte-ext/releases/tag/v0.4.0-beta1>
 
