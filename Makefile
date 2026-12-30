@@ -148,6 +148,8 @@ check-fmt: ## Verify formatting for Rust and Markdown sources
 
 check-locked: ## Refuse a lockfile the manifest does not admit
 	$(CARGO) metadata --locked --format-version 1 >/dev/null
+	sha256sum Cargo.lock
+	$(CARGO) tree --locked --workspace --depth 1 --prefix none
 
 # Serial: 177 contract tests in 7 s in CI (jobs API, run 48788452287), so xdist's
 # worker start-up would cost more than it saves.

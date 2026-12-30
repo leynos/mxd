@@ -58,6 +58,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
+      - name: Validate the submitted dependency graph
+        run: make check-locked
       - name: Build release binary
         uses: >-
           leynos/shared-actions/.github/actions/rust-build-release@7d751eded578e48dacf43ab173d5820e6437c474
@@ -65,6 +67,8 @@ jobs:
           target: ${{ inputs.target }}
           bin-name: ${{ inputs.bin-name }}
 
+      - name: Verify the submitted lockfile is unchanged
+        run: git diff --exit-code HEAD -- Cargo.lock
       - name: Stage man page for packaging
         if: inputs.platform == 'linux'
         shell: bash

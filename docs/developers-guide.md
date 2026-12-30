@@ -1809,6 +1809,14 @@ to cancel a real run and tight enough to catch a wedged one, until
 way. Every other cargo invocation may rewrite the lockfile, and silently
 resolves such a mismatch away rather than reporting it.
 
+The build matrix, validator, coverage (including main and its warm-up) and
+release packaging run the same preflight before application builds. It logs the
+SHA-256 digest and direct workspace dependency versions under default features.
+Each job compares the lockfile with the checkout after building. The dependency
+list describes resolution. Individual jobs keep their own feature choices. The
+offline workflow fixture changes a local package version and requires Cargo to
+reject the stale graph without changing a byte.
+
 The gate exists because the mismatch has reached `main` three times, each time
 from a lockfile-only dependency bump that crossed a major boundary the manifest
 declares. Between such a merge and the next lockfile write, `main` carries a
@@ -2121,7 +2129,18 @@ still requires 3.
 The Cargo entry therefore ignores `serial_test` at `>= 4`, with a comment
 naming the manifest requirement. Raise the manifest to 4 by hand and drop the
 ignore together. It also ignores `bincode` at `>= 3`, because bincode 3.0.0 is a
-`compile_error!` stub that no bump to it can build.
+`compile_error!` stub that no bump to it can build. The exception from #639
+stays under review until a usable release or a maintained replacement is
+available. The
+[retirement source](https://docs.rs/crate/bincode/3.0.0/source/src/lib.rs)
+rejects compilation.
+[RUSTSEC-2025-0141](https://rustsec.org/advisories/RUSTSEC-2025-0141.html)
+reports maintenance status. Retain advisory reporting. Before replacing 2.0.1,
+verify the Wireframe message trait boundary, borrowed decoding, standard
+configuration, exact header and payload vectors, malformed inputs and limits
+against both ends. See [issue #626](https://github.com/leynos/mxd/issues/626)
+for the lockfile reproduction and follow-up.
+
 `make test-dependabot-policy`, run by `docs-tooling`, asserts:
 
 - the exact `serial_test` and `bincode` ignore rules;
