@@ -1073,10 +1073,11 @@ A new CTE path scenario must add its body to the shared module and register a
 call from each backend adapter so both backends exercise the same code. The
 generated path property runs through the same SQLite and PostgreSQL adapters.
 
-`tests/cte_statement_cache.rs` covers the upstream `WithCte` prepared-statement
-identity correction with a minimal consumer. It is not a production path: MXD's
-daemon queries use only recursive `WithRecursive`, and the test is explicitly
-marked as upstream-only coverage.
+`tests/cte_statement_cache.rs` and `tests/cte_statement_cache_postgres.rs`
+cover the upstream `WithCte` prepared-statement identity correction with a
+minimal consumer on SQLite and embedded PostgreSQL respectively. It is not a
+production path: MXD's daemon queries use only recursive `WithRecursive`, and
+the tests are explicitly marked as upstream-only coverage.
 
 ### News model metadata semantics
 

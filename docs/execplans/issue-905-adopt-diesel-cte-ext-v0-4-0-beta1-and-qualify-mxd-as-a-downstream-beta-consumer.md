@@ -5,10 +5,13 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS (implementation and baseline/static-linkage evidence are
-complete; the branch was rebased onto `main` at `4f6be42` after PR #909 landed
-the `tiny_http`/coverage-cache fixes; the remaining gates are the rebased
-hosted CI, the final probe-fetch repair confirmation, approval and merge)
+Status: IN PROGRESS (implementation, baseline/static-linkage evidence, and the
+rebased hosted CI are complete; hosted CI run `52784141316` at `4ce1834` (base
+`4f6be42`) passed all jobs, including 812 SQLite and 782 PostgreSQL tests and
+`provider=external`, and CodeScene passed on `4ce1834`. The branch was rebased
+onto `main` at `4f6be42` after PR #909 landed the `tiny_http`/coverage-cache
+fixes; remaining gates are the follow-up CodeRabbit repairs for review
+`6563252177`, renewed assessments, approval and merge)
 
 Branch:
 
@@ -136,10 +139,13 @@ merged.
   and Whitaker passed in `make lint-sqlite`; hosted `build-test` Clippy and
   Whitaker legs for all three feature sets passed in run `52613906598`.
 - [x] `EP-M3` Cross-backend CTE path coverage and prepared-statement identity
-  regression added and passing on SQLite and PostgreSQL. All seven shared
-  scenarios and the legacy-upgrade test passed on SQLite (8 tests) and on
-  embedded PostgreSQL (8 tests), and the three `cte_statement_cache` tests
-  passed, including the swapped typed projections.
+  regression added. All seven shared scenarios and the legacy-upgrade test
+  passed on both SQLite (8 tests) and embedded PostgreSQL (8 tests). The
+  prepared-statement identity regression passed on SQLite (five
+  `cte_statement_cache` tests, including the swapped typed projections) and on
+  embedded PostgreSQL (two `cte_statement_cache_postgres` tests, including
+  `(1, Some(30))` and `(30, Some(1))` projections; added for review
+  `6563252177`).
 - [x] `EP-M4` Documentation, adoption report, local gates and hosted CI
   qualification completed. Hosted run `52613906598` at `43038c6` passed all
   jobs, including coverage (809 SQLite tests, 781 PostgreSQL tests, both with
@@ -171,8 +177,19 @@ merged.
   `tests/workflow_contracts/test_coverage_cache_provider.py` resolved by
   keeping main's version, the already-landed `tiny_http` lockfile commit
   dropped, and the workflow cache commit skipped because main already has the
-  fix. Still open: hosted CI on the rebased head, renewed assessments and
-  formal approval, #361/#863 and #709 reconciliation and merge.
+  fix. Hosted CI run `52784141316` at rebased head `4ce1834` (base `4f6be42`)
+  passed all jobs (812 SQLite and 782 PostgreSQL tests, one pre-existing skip
+  each, `provider=external`; validator login/XOR, build-test legs,
+  validator-sqlite, docs-tooling, build-test-result, Kani, Loom, Proofs,
+  Release Dry Run and CodeQL passed); CodeScene's hosted review passed on
+  `4ce1834`. CodeRabbit review `6563252177` on `4ce1834` reported three minor
+  findings (separate backend coverage in EP-M3; qualify the `WithCte`
+  statement-cache correction on PostgreSQL; qualify the `3.46.1` probe output
+  as host-specific) and a Developer Documentation pre-merge warning; these are
+  repaired in the following commit (PostgreSQL
+  `tests/cte_statement_cache_postgres.rs` added; report/ExecPlan updated with
+  run `52784141316`). Still open: push the repair, renew CodeRabbit assessments
+  and formal approval, #361/#863 and #709 reconciliation and merge.
 
 ## Surprises & discoveries
 
@@ -314,15 +331,18 @@ merged.
 - Observation: `git diff --stat 4f6be42..HEAD` shows no production (non-test)
   source file under `src/` changed on this branch; all code additions are test
   modules (`src/db/tests/cte_path_tests/`, `src/db/schema_alignment_tests/`,
-  `tests/cte_statement_cache.rs`) plus manifest and lockfile configuration. The
-  branch was rebased onto `main` at `4f6be42` after PR #909 landed the
-  `tiny_http` and coverage-cache fixes, so this diff excludes those changes and
-  the hosted checks are evaluated on the new base/head candidate. On the
-  rebased base the test-only change is 1650 added / 2 deleted code lines (net
-  1648), configuration 123/85 (net 38) and non-ExecPlan documentation 506/29
-  (net 477); the documentation budget is exceeded because the adoption report
-  and guide sections record the static-linkage and baseline evidence; the
-  ExecPlan D12 disposition is retained.
+  `tests/cte_statement_cache.rs`, and the review-`6563252177` PostgreSQL
+  regression `tests/cte_statement_cache_postgres.rs`) plus manifest and
+  lockfile configuration. The branch was rebased onto `main` at `4f6be42` after
+  PR #909 landed the `tiny_http` and coverage-cache fixes, so this diff
+  excludes those changes and the hosted checks are evaluated on the new
+  base/head candidate. On the rebased base the test-only change is 1650 added /
+  2 deleted code lines (net 1648), configuration 123/85 (net 38) and
+  non-ExecPlan documentation 506/29 (net 477), plus the review repair's
+  `tests/cte_statement_cache_postgres.rs` (about 120 lines) and small
+  documentation additions; the documentation budget is exceeded because the
+  adoption report and guide sections record the static-linkage and baseline
+  evidence; the ExecPlan D12 disposition is retained.
 
 ## Decision log
 
@@ -415,18 +435,25 @@ Hosted CI run 52613906598[^2] at `43038c6` passed all jobs: the SQLite coverage
 suite (809 passed, 1 skipped), PostgreSQL coverage suite (781 passed, 1
 skipped), all three `build-test` Clippy/Whitaker legs, `validator-sqlite`,
 `docs-tooling`, `build-test-result`, `Kani` and the release/analysis workflows.
-The cross-backend CTE scenarios and legacy-upgrade checks preserve the baseline
-rows, ordering, errors and rollback semantics on both backends. The
-prepared-statement identity regression runs on SQLite only and serves as the
+Later qualifying hosted runs: 52671660584[^3] at `be32100` (812 SQLite and 782
+PostgreSQL tests passed, one pre-existing skip each, all required checks),
+52702982237[^4] at `ecf896d` (same test counts, `provider=external`, all jobs),
+and 52784141316[^5] at rebased head `4ce1834` (base `4f6be42`, same test counts,
+`provider=external`, all jobs, CodeScene passed). The cross-backend CTE
+scenarios and legacy-upgrade checks preserve the baseline rows, ordering,
+errors and rollback semantics on both backends. The prepared-statement identity
+regression has a SQLite target (five tests) and an embedded PostgreSQL target
+(two tests, added for review `6563252177`); the SQLite target serves as the
 negative control: it fails twice on the baseline Git pin and passes on beta1,
-as recorded above. No new upstream `diesel-cte-ext` defect was found in beta1
-(the negative control did reveal the statement-cache identity defect in the
-baseline Git pin recorded above). Migration friction was limited to the
-explicit beta pin, the required `async` feature, the coherent Diesel 2.4 family
-upgrade, and two CI-side issues discovered during qualification and since
-landed on `main` as PR #909: the pre-existing `tiny_http` advisory and the
-`generate-coverage` action's stale Cargo registry cache. Stable v0.4.0 adoption
-remains a follow-up after upstream publishes and MXD requalifies it.
+and the PostgreSQL target passes on beta1 as recorded above. No new upstream
+`diesel-cte-ext` defect was found in beta1 (the negative control did reveal the
+statement-cache identity defect in the baseline Git pin recorded above).
+Migration friction was limited to the explicit beta pin, the required `async`
+feature, the coherent Diesel 2.4 family upgrade, and two CI-side issues
+discovered during qualification and since landed on `main` as PR #909: the
+pre-existing `tiny_http` advisory and the `generate-coverage` action's stale
+Cargo registry cache. Stable v0.4.0 adoption remains a follow-up after upstream
+publishes and MXD requalifies it.
 
 ## Context and orientation
 
@@ -813,6 +840,27 @@ hosted CI and CodeScene on the new candidate, request confirmation of the
 `cargo fetch` repair, renew assessments and formal approval, merge, then
 reconcile #361/#863 and #709.
 
+Revision 19, 2026-12-30: hosted CI run `52784141316` at rebased head `4ce1834`
+(base `4f6be42`) passed all jobs (812 SQLite and 782 PostgreSQL tests,
+`provider=external`, validator login/XOR, build-test legs, docs-tooling, Kani,
+Loom, Proofs, Release Dry Run and CodeQL) and CodeScene passed; recorded the
+run in Status, EP-M5 Progress and Outcomes, and added qualifying run citations
+`52671660584` (`be32100`) and `52702982237` (`ecf896d`). CodeRabbit formal
+review `6563252177` on `4ce1834` reported three minor findings and a Developer
+Documentation pre-merge warning; repaired EP-M3 backend separation (shared
+scenarios on both backends; statement-cache regression on SQLite and embedded
+PostgreSQL), added `tests/cte_statement_cache_postgres.rs` (two tests, passed
+on embedded PostgreSQL 19.0), qualified the `3.46.1` probe output as
+host-specific, and updated the adoption report, developers' guide, CTE design
+and design notes to match. Remaining work: push the repair, renew CodeRabbit
+assessments and formal approval, merge, then reconcile #361/#863 and #709.
+
 [^1]: <https://github.com/leynos/mxd/issues/905>
 
 [^2]: <https://github.com/leynos/mxd/actions/runs/52613906598>
+
+[^3]: <https://github.com/leynos/mxd/actions/runs/52671660584>
+
+[^4]: <https://github.com/leynos/mxd/actions/runs/52702982237>
+
+[^5]: <https://github.com/leynos/mxd/actions/runs/52784141316>

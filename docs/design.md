@@ -1534,11 +1534,13 @@ execute the whole CTE and give us the ID we need(
   `diesel_migrations` 2.4.0. `diesel-cte-ext` beta1 implements Diesel 2.4's
   `RunQueryDslSupport`, while its `async` feature is now the only feature that
   activates `diesel-async`.
-- Confirmed the beta's `WithCte` prepared-statement identity correction in a
-  minimal consumer regression (`tests/cte_statement_cache.rs`, three tests
-  passing) and added shared MXD recursive path CTE scenarios covering bundle,
-  category, article and file-node paths. The SQLite and PostgreSQL shared
-  scenarios, both legacy-upgrade tests and the statement-cache regression pass.
+- Confirmed the beta's `WithCte` prepared-statement identity correction in
+  minimal consumer regressions (`tests/cte_statement_cache.rs`, five tests
+  passing on SQLite; `tests/cte_statement_cache_postgres.rs`, two tests passing
+  on embedded PostgreSQL) and added shared MXD recursive path CTE scenarios
+  covering bundle, category, article and file-node paths. The SQLite and
+  PostgreSQL shared scenarios, both legacy-upgrade tests and both
+  statement-cache regressions pass.
 - Selected `libsqlite3-sys` 0.40.0 (patched for RUSTSEC-2026-0459, without
   bundled SQLite) and removed the `.cargo/audit.toml` exception tracked by
   issue #709. See `docs/postmortems/diesel-cte-ext-v0-4-0-beta1-adoption.md`

@@ -73,8 +73,10 @@ is also non-static; where its fragments permit caching, Diesel keys the
 prepared statement by SQL text and bind types.
 
 MXD's production code uses `WithRecursive` through the path helpers and does
-not call `WithCte`; `tests/cte_statement_cache.rs` is a minimal consumer
-regression for the upstream `WithCte` correction and is marked accordingly.
+not call `WithCte`; `tests/cte_statement_cache.rs` (SQLite) and
+`tests/cte_statement_cache_postgres.rs` (embedded PostgreSQL) are minimal
+consumer regressions for the upstream `WithCte` correction and are marked
+accordingly.
 
 ## Feature flags
 
