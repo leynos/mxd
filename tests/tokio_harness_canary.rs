@@ -279,7 +279,9 @@ fn error_after_suspending_emits_no_pass_record() {
         .collect();
     // A failed scenario is never recorded as passed; the guard records only
     // when the body completes, and an error leaves the record absent rather
-    // than `Passed`. Assert absence here and never assert a failed status.
+    // than `Passed`. Assert no pass record here and never assert a failed
+    // status; a matching `Skipped` record would also leave this assertion
+    // satisfied, but this scenario never skips.
     assert!(
         records
             .iter()
