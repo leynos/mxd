@@ -107,6 +107,9 @@ jobs:
           # `coverage-baseline` as an artefact.
           publish-baseline: never
           baseline-artefact-name: coverage-baseline-handover
+          # The job already restores its Cargo cache and runs cargo fetch
+          # --locked; the action's cache restore would mask the fresh registry.
+          cache-provider: external
       - name: Allocate a private pgtestkit release directory
         run: |
           tools=$(mktemp -d "$RUNNER_TEMP/pgtestkit-0.9.1.XXXXXXXX")
@@ -142,6 +145,7 @@ jobs:
           output-path: lcov-postgres.info
           format: lcov
           artefact-name-suffix: postgres-main
+          cache-provider: external
       - name: Merge coverage results
         run: bun x lcov-result-merger 'lcov-*.info' > lcov.info
       # The expression is evaluated before the shell runs, so the token enters
@@ -195,8 +199,9 @@ jobs:
           install-mold: true
       # No `Swatinem/rust-cache` here: its key carries the job id, so an entry
       # written by this job is never read by ci.yml's `coverage` lane. What the
-      # lane does read from main is the setup-rust compiler cache and the
-      # action's `Linux-llvmcov-*` archive, both written by the steps below.
+      # lane does read from main is the setup-rust compiler cache, written by
+      # the steps below; the generate-coverage steps use `cache-provider:
+      # external`, so their Cargo archive is not in that path.
       - name: Fetch dependencies
         run: cargo fetch --locked
       - name: Build wireframe server for coverage
@@ -215,6 +220,7 @@ jobs:
           output-path: lcov-sqlite.info
           format: lcov
           build-only: 'true'
+          cache-provider: external
       - name: Compile the Postgres instrumented tests
         uses: leynos/shared-actions/.github/actions/generate-coverage@f84a7def5646a6fc7ba77c1f486906f66a0fed96
         env:
@@ -225,3 +231,4 @@ jobs:
           output-path: lcov-postgres.info
           format: lcov
           build-only: 'true'
+          cache-provider: external
