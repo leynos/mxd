@@ -6,20 +6,25 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 be kept up to date as work proceeds.
 
 Status: IN PROGRESS (implementation, baseline/static-linkage evidence, hosted
-CI and the documentation repairs from reviews `6564284221` and `6564853400` are
-complete; hosted CI run `52825665953` at the rebased head `d119bcd` (base
-`766f1a7`) passed all jobs, including 822 SQLite and 794 PostgreSQL tests (the
-four skips per lane match main run `52820610904` at `766f1a7`), including the
-two new `cte_statement_cache_postgres` tests, and `provider=external`, with
-CodeScene passing on `d119bcd`. Earlier hosted runs `52799708726` at `94c2213`,
-`52810265145` at `a6e6919` and `52818868284` at `82a90a7` (base `4f6be42`) also
-passed, and CodeRabbit reviewed `4fe25fa` with no actionable comments and all
+CI and the documentation repairs from reviews `6564284221`, `6564853400`,
+`6565700226` and `6566032209` are complete; hosted CI run `52835334937` at the
+latest qualified rebased head `13e7efc` (base `766f1a7`) passed all jobs,
+including 822 SQLite and 794 PostgreSQL tests (the four skips per lane match
+main run `52820610904` at `766f1a7`), including the two new
+`cte_statement_cache_postgres` tests, and `provider=external`, with CodeScene
+passing on `13e7efc`. Earlier rebased-head runs `52831503576` at `939fe81` and
+`52825665953` at `d119bcd` (base `766f1a7`) passed with the same counts, as did
+`52818868284` at `82a90a7` (base `4f6be42`), `52799708726` at `94c2213`,
+`52810265145` at `a6e6919`, and the earlier runs listed in the Outcomes
+section, and CodeRabbit reviewed `4fe25fa` with no actionable comments and all
 14 pre-merge checks passing. The branch was rebased onto `main` at `4f6be42`
 after PR #909 landed the `tiny_http`/coverage-cache fixes, and then onto
 `766f1a7` after PR #908 (rstest-bdd v0.6.1, issue #904) landed. CodeRabbit
 reviewed `d119bcd` (review `6565700226`, documentation findings addressed in
-`0028337` and `a73c899`); remaining gates are the CodeRabbit review of the
-documentation-repair head, renewed assessments, approval and merge)
+`0028337` and `a73c899`) and `939fe81` (review `6566032209`, one minor inline
+finding repaired in `13e7efc`); remaining gates are the CodeRabbit review of
+`13e7efc`, the renewed assessments of the record correction in this Revision 28
+head, approval and merge)
 
 Branch:
 
@@ -244,9 +249,18 @@ merged.
   Revision 26 and original-issue assessments on `939fe81` reported no confirmed
   correctness defect or remaining implementation omission. CodeRabbit review
   `6566032209` on `939fe81` (14/14 pre-merge checks passed) reported one minor
-  inline finding (`5102781807`) about the not-exercised static-link wording.
-  Still open: confirm the repair, request final approval, merge, and reconcile
-  issues 361, 863 and 709.
+  inline finding (`5102781807`) about the not-exercised static-link wording,
+  repaired in `13e7efc` and answered in reply `5102809556`; hosted CI run
+  `52835334937` at `13e7efc` passed all jobs (822 SQLite, 794 PostgreSQL tests,
+  4 skips per lane, `provider=external`, CodeScene passed, local
+  `cs delta 766f1a7 13e7efc --error-on-warnings` clean). The ExecPlan Revision
+  27 assessment on `13e7efc` (comment `8234182365`) found no confirmed
+  production correctness defect and asked to correct the adoption report's
+  latest-run claim so it names the latest passing run rather than `d119bcd`;
+  this Revision 28 corrects the report and the Status/Outcomes record. Still
+  open: observe the CodeRabbit review of the Revision 28 head, renew the
+  assessments on that head, request final approval, merge, and reconcile issues
+  361, 863 and 709.
 
 ## Surprises & discoveries
 
@@ -502,23 +516,27 @@ PostgreSQL tests passed, one pre-existing skip each, all required checks),
 (base `4f6be42`; the same 812 SQLite and 784 PostgreSQL test counts,
 `provider=external`, all jobs, CodeScene passed; run `52810265145` at `a6e6919`
 repeated the same counts and green checks as the first documentation repair
-landed), and 52825665953[^8] at the rebased head `d119bcd` (base `766f1a7`; 822
+landed), 52825665953[^8] at the rebased head `d119bcd` (base `766f1a7`; 822
 SQLite and 794 PostgreSQL tests passed, 4 skips per lane matching main run
-`52820610904` at `766f1a7`, `provider=external`, all jobs, CodeScene passed).
-The cross-backend CTE scenarios and legacy-upgrade checks preserve the baseline
-rows, ordering, errors and rollback semantics on both backends. The
-prepared-statement identity regression has a SQLite target (five tests) and an
-embedded PostgreSQL target (two tests, added for review `6563252177`); the
-SQLite target serves as the negative control: it fails twice on the baseline
-Git pin and passes on beta1, and the PostgreSQL target passes on beta1 as
-recorded above. No new upstream `diesel-cte-ext` defect was found in beta1 (the
-negative control did reveal the statement-cache identity defect in the baseline
-Git pin recorded above). Migration friction was limited to the explicit beta
-pin, the required `async` feature, the coherent Diesel 2.4 family upgrade, and
-two CI-side issues discovered during qualification and since landed on `main`
-as PR #909: the pre-existing `tiny_http` advisory and the `generate-coverage`
-action's stale Cargo registry cache. Stable v0.4.0 adoption remains a follow-up
-after upstream publishes and MXD requalifies it.
+`52820610904` at `766f1a7`, `provider=external`, all jobs, CodeScene passed),
+52831503576 at `939fe81` (same 822/794 counts and skips, all jobs, CodeScene
+passed) and 52835334937[^9] at `13e7efc` (same 822/794 counts and skips,
+`provider=external`, all jobs, CodeScene passed; local
+`cs delta 766f1a7 13e7efc --error-on-warnings` clean), which is the latest
+qualifying run. The cross-backend CTE scenarios and legacy-upgrade checks
+preserve the baseline rows, ordering, errors and rollback semantics on both
+backends. The prepared-statement identity regression has a SQLite target (five
+tests) and an embedded PostgreSQL target (two tests, added for review
+`6563252177`); the SQLite target serves as the negative control: it fails twice
+on the baseline Git pin and passes on beta1, and the PostgreSQL target passes
+on beta1 as recorded above. No new upstream `diesel-cte-ext` defect was found
+in beta1 (the negative control did reveal the statement-cache identity defect
+in the baseline Git pin recorded above). Migration friction was limited to the
+explicit beta pin, the required `async` feature, the coherent Diesel 2.4 family
+upgrade, and two CI-side issues discovered during qualification and since
+landed on `main` as PR #909: the pre-existing `tiny_http` advisory and the
+`generate-coverage` action's stale Cargo registry cache. Stable v0.4.0 adoption
+remains a follow-up after upstream publishes and MXD requalifies it.
 
 ## Context and orientation
 
@@ -1020,6 +1038,18 @@ report wording and confirmed the ExecPlan and original-issue assessments on
 omission. Remaining work: confirm the repair, request final approval, merge,
 and reconcile issues 361, 863 and 709.
 
+Revision 28, 2026-12-30: the ExecPlan Revision 27 assessment on `13e7efc`
+(comment `8234182365`) found no confirmed production correctness defect and
+asked to correct the adoption report's latest-run claim, which still named
+`d119bcd` as the latest qualifying run although `939fe81` and `13e7efc` had
+since passed hosted CI. The adoption report now cites run `52835334937` at
+`13e7efc` as the latest qualifying run and keeps `52831503576` at `939fe81` and
+`52825665953` at `d119bcd` as preceding rebased-head runs; the Status, EP-M5
+progress and Outcomes records were aligned with it. Remaining work: observe the
+CodeRabbit review of this head, renew the ExecPlan (Revision 28) and
+original-issue assessments, request final approval, merge, and reconcile issues
+361, 863 and 709.
+
 [^1]: <https://github.com/leynos/mxd/issues/905>
 
 [^2]: <https://github.com/leynos/mxd/actions/runs/52613906598>
@@ -1035,3 +1065,5 @@ and reconcile issues 361, 863 and 709.
 [^7]: <https://github.com/leynos/mxd/actions/runs/52818868284>
 
 [^8]: <https://github.com/leynos/mxd/actions/runs/52825665953>
+
+[^9]: <https://github.com/leynos/mxd/actions/runs/52835334937>
