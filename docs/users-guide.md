@@ -14,7 +14,11 @@ paths and recursive CTEs to walk the file-node hierarchy. Source builds using
 `libsqlite3-sys` 0.40.0 (with the `bundled_bindings` feature enabled by Diesel)
 use pregenerated SQLite 3.54.1 bindings and probe for a system library at
 3.45.3 or later, although the start-up audit retains the 3.35.0 capability
-floor for MXD's queries.
+floor for MXD's queries. When the system SQLite is below 3.45.3, or
+`pkg-config` cannot find it, the probe does not fail the build:
+`libsqlite3-sys` falls back to linking the system `sqlite3` library directly
+(or the library named by `SQLITE3_LIB_DIR`/`SQLITE3_STATIC`), and the start-up
+audit still enforces the 3.35.0 capability floor.
 
 A system SQLite older than 3.54.0 may still be exposed to CVE-2026-119375
 (RUSTSEC-2026-0459) when opening a database file and sibling `-wal` written by

@@ -140,7 +140,9 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
   jobs, including coverage (809 SQLite tests, 781 PostgreSQL tests, both with
   one pre-existing skip) after the `cache-provider: external` workflow fix.
 - [ ] `EP-M5` Draft PR reviewed through CodeRabbit, reconciled with #361/#863
-  and merged to equilibrium.
+  and merged to equilibrium. CodeRabbit's two pre-merge warnings (developer
+  documentation for the CTE path harness and property-based coverage) have been
+  addressed and are awaiting the corrected CI tip and review.
 
 ## Surprises & discoveries
 
@@ -219,6 +221,20 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
   and nested `General`. Evidence: migrations `00000000000007_align_news_schema`
   for SQLite and PostgreSQL.
 
+- Observation: CodeRabbit's first summary review identified two pre-merge
+  warnings: `src/db/tests/cte_path_tests/` was undocumented in the developers'
+  guide, and the new path and statement-cache invariants had fixed cases only.
+  The repair adds `path_property.rs` (64 fixed-seed generated paths compared
+  against an in-memory tree model on SQLite and PostgreSQL), two statement
+  cache property tests in `tests/cte_statement_cache.rs` (32 fixed-seed
+  generated sequences each), the developer-guide harness section, and the
+  below-3.45.3 SQLite build fallback note in the users' guide. The rollback
+  scenario now installs a backend trigger to force a failure after insertion
+  and verifies row rollback, and the visibility scenario has a positive root
+  grant control. Evidence: `/tmp/issue-905/test-property-sqlite-path-2.out`,
+  `/tmp/issue-905/test-property-postgres-path-3.out`,
+  `/tmp/issue-905/test-property-sqlite-cache-3.out`.
+
 ## Decision log
 
 - D1. Decision: keep `diesel-cte-ext` in `[workspace.dependencies]` as the
@@ -273,6 +289,19 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
   suffix to `owner`, `folder`, `file` and `alias` after Clippy's
   `struct_field_names` denied the first SQLite lint run. Date/Author:
   2026-12-29, agent.
+
+- D10. Decision: implement CodeRabbit's property recommendations with pinned
+  seeds (64 path cases, 32 statement-cache cases) and no failure persistence,
+  and use an in-memory model rather than comparing against a second database
+  query for the path property. Rationale: keeps the invariant oracle
+  independent of the implementation under test and bounds CI time while
+  covering valid, unknown, empty and over-depth paths. Date/Author: 2026-12-30,
+  agent.
+- D11. Decision: replace the path-lookup-only rollback check with a trigger that
+  rejects the post-insert link update on both backends, and add a positive root
+  visibility grant. Rationale: the previous test could not observe removal of
+  the transaction wrapper, and the visibility assertion had no positive
+  control. Date/Author: 2026-12-30, agent.
 
 ## Outcomes & retrospective
 
@@ -566,6 +595,13 @@ Revision 9, 2026-12-29: hosted CI run 52613906598 at `43038c6` passed all jobs
 and was recorded in the report; CodeRabbit's four documentation style findings
 were fixed (fenced branch name, wrapped CONTENTS link, footnotes for external
 URLs), and the final tip is qualifying.
+
+Revision 10, 2026-12-30: addressed CodeRabbit's two pre-merge warnings by
+adding the CTE path harness documentation, the Rust 1.88 floor note, pinned
+property tests for path resolution and statement-cache sequences, the SQLite
+below-3.45.3 fallback documentation, a true post-insert rollback scenario and a
+positive visibility control; recorded the new qualification logs and updated
+the adoption report.
 
 [^1]: <https://github.com/leynos/mxd/issues/905>
 

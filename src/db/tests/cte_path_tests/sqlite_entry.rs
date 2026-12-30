@@ -1,4 +1,7 @@
 //! `SQLite` wrappers for shared CTE path scenarios.
+//!
+//! Each wrapper adapts a shared scenario body from the parent module to a
+//! fresh migrated in-memory database, alongside the SQLite path property.
 
 #![cfg(feature = "sqlite")]
 
@@ -47,6 +50,23 @@ scenario_body!(
     article_lookup_negative_controls,
     article_lookup_negative_controls_body
 );
+
+/// Run the generated path property against an in-memory SQLite database.
+#[test]
+fn test_cte_path_property_sqlite() -> Result<(), AnyError> {
+    use diesel_async::AsyncConnection;
+    use tokio::runtime::Builder;
+
+    use super::path_property::run_path_property;
+
+    let runtime = Builder::new_current_thread().enable_all().build()?;
+    let conn = runtime.block_on(async {
+        let mut conn = crate::db::DbConnection::establish(":memory:").await?;
+        crate::db::apply_migrations(&mut conn, "", None).await?;
+        Ok::<_, AnyError>(conn)
+    })?;
+    run_path_property(&runtime, conn)
+}
 
 #[rstest::rstest]
 #[case::bundle_category_paths(bundle_category_path_matrix)]

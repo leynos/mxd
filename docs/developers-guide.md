@@ -9,6 +9,8 @@ codebase, plus the PostgreSQL helper needed for integration coverage.
 - Rust toolchain pinned by `rust-toolchain.toml`.
 - The application and shared CLI definitions require Rust 1.94.0 or newer;
   CI checks the supported feature lanes on that stable compiler.
+- `diesel-cte-ext` 0.4.0-beta1 declares a Rust 1.88 minimum. The pinned nightly
+  and the 1.94.0 application floor both satisfy it.
 - `cargo` and `make` available on your `PATH`.
 - `cargo-audit` available for `make audit`; CI installs it with
   `cargo binstall --no-confirm cargo-audit`.
@@ -1032,6 +1034,33 @@ RUSTFLAGS="-D warnings" \
   --features "postgres test-support legacy-networking" \
   db::schema_alignment_tests::postgres_tests
 ```
+
+### CTE path test harness (`src/db/tests/cte_path_tests/`)
+
+The cross-backend CTE path scenarios share one set of scenario bodies and
+adapters so SQLite and embedded PostgreSQL execute the same assertions:
+
+- `mod.rs`: declares the shared scenario surface and holds the PostgreSQL
+  adapters. The shared bodies it re-exports run on both SQLite and embedded
+  PostgreSQL migrated connections.
+- `bodies.rs`, `file_paths.rs` and `news_paths.rs`: hold the shared scenario
+  bodies for repeated path queries, file-node resolution and news/article paths.
+- `path_property.rs`: generated-path property test that compares
+  `resolve_file_node_path` and `list_names_at_path` against an in-memory model
+  of the seeded file and news trees.
+- `article_transaction.rs`: holds the article path transaction scenarios,
+  including the backend trigger that forces a post-insert link failure.
+- `sqlite_entry.rs` and `upgrade.rs`: hold the SQLite entry point and the
+  legacy-upgrade assertions.
+
+A new CTE path scenario must add its body to the shared module and register a
+call from each backend adapter so both backends exercise the same code. The
+generated path property runs through the same SQLite and PostgreSQL adapters.
+
+`tests/cte_statement_cache.rs` covers the upstream `WithCte` prepared-statement
+identity correction with a minimal consumer. It is not a production path: MXD's
+daemon queries use only recursive `WithRecursive`, and the test is explicitly
+marked as upstream-only coverage.
 
 ### News model metadata semantics
 

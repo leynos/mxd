@@ -20,11 +20,12 @@ use crate::{
     models::{FileNodeKind, NewFileNode},
 };
 
-struct SeededFileTree {
-    owner: i32,
-    folder: i32,
-    file: i32,
-    alias: i32,
+pub(super) struct SeededFileTree {
+    pub(super) owner: i32,
+    pub(super) folder: i32,
+    pub(super) subfolder: i32,
+    pub(super) file: i32,
+    pub(super) alias: i32,
 }
 
 /// Verify file-node path, alias, child and invalid-path behaviour.
@@ -42,10 +43,19 @@ pub(crate) async fn file_node_path_matrix_body(conn: &mut DbConnection) -> Resul
         visible.is_empty(),
         "nested file should not become a root-visible node, got {visible:?}"
     );
+    grant_root_file_visibility(conn, tree.owner, tree.alias).await?;
+    let positive = list_visible_root_file_nodes_for_user(conn, tree.owner).await?;
+    anyhow::ensure!(
+        positive.len() == 1
+            && positive.first().is_some_and(
+                |node| node.name == "guide-link" && node.kind == FileNodeKind::Alias.as_str()
+            ),
+        "a root-level grant should expose the alias visible node, got {positive:?}"
+    );
     Ok(())
 }
 
-async fn seed_file_tree(conn: &mut DbConnection) -> Result<SeededFileTree, AnyError> {
+pub(super) async fn seed_file_tree(conn: &mut DbConnection) -> Result<SeededFileTree, AnyError> {
     let user_id = create_test_user(conn, "cte-file-user").await?;
     let folder_id = create_file_node(
         conn,
@@ -110,6 +120,7 @@ async fn seed_file_tree(conn: &mut DbConnection) -> Result<SeededFileTree, AnyEr
     Ok(SeededFileTree {
         owner: user_id,
         folder: folder_id,
+        subfolder: subfolder_id,
         file: file_id,
         alias: alias_id,
     })

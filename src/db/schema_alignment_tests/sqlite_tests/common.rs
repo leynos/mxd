@@ -1,4 +1,8 @@
 //! Shared `SQLite` schema-alignment fixtures and catalogue readers.
+//!
+//! The fixtures build isolated in-memory databases for the sibling SQLite
+//! schema-alignment modules, sharing catalogue readers with the parent
+//! harness.
 
 #![cfg(feature = "sqlite")]
 

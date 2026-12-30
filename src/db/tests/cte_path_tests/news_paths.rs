@@ -8,18 +8,14 @@ use diesel_async::RunQueryDsl;
 use test_util::AnyError;
 
 use super::bodies::seed_news_tree;
-use crate::{
-    db::{
-        CreateRootArticleParams,
-        DbConnection,
-        PathLookupError,
-        create_category,
-        create_root_article,
-        get_article,
-        list_article_titles,
-        list_names_at_path,
-    },
-    models::NewCategory,
+use crate::db::{
+    CreateRootArticleParams,
+    DbConnection,
+    PathLookupError,
+    create_root_article,
+    get_article,
+    list_article_titles,
+    list_names_at_path,
 };
 
 async fn find_category_id(
@@ -220,75 +216,6 @@ pub(crate) async fn empty_database_root_lookup_body(
     anyhow::ensure!(
         articles == 0,
         "failed article creation should not insert a row, got {articles}"
-    );
-    Ok(())
-}
-
-/// Verify `create_root_article` rolls back when its path lookup fails and
-/// leaves the connection usable for a subsequent valid transaction.
-///
-/// # Errors
-///
-/// Propagates any database error or assertion failure.
-pub(crate) async fn article_transaction_rollback_body(
-    conn: &mut DbConnection,
-) -> Result<(), AnyError> {
-    create_category(
-        conn,
-        &NewCategory {
-            name: "General",
-            bundle_id: None,
-            guid: None,
-            add_sn: None,
-            delete_sn: None,
-            created_at: None,
-        },
-    )
-    .await?;
-
-    let failed = create_root_article(
-        conn,
-        "/missing",
-        CreateRootArticleParams {
-            title: "Rolled back",
-            flags: 0,
-            data_flavor: "text/plain",
-            data: "should not persist",
-        },
-    )
-    .await;
-    anyhow::ensure!(
-        matches!(&failed, Err(PathLookupError::InvalidPath)),
-        "invalid article path should return InvalidPath, got {failed:?}"
-    );
-    let article_count = crate::schema::news_articles::dsl::news_articles
-        .count()
-        .get_result::<i64>(conn)
-        .await?;
-    anyhow::ensure!(
-        article_count == 0,
-        "invalid article path should not leave an inserted row, got {article_count}"
-    );
-
-    let inserted = create_root_article(
-        conn,
-        "/General",
-        CreateRootArticleParams {
-            title: "After rollback",
-            flags: 0,
-            data_flavor: "text/plain",
-            data: "persisted",
-        },
-    )
-    .await?;
-    anyhow::ensure!(
-        inserted == 1,
-        "valid transaction should get the next ID, got {inserted}"
-    );
-    let titles = list_article_titles(conn, "/General").await?;
-    anyhow::ensure!(
-        titles == vec!["After rollback"],
-        "connection should remain usable after rollback, got {titles:?}"
     );
     Ok(())
 }

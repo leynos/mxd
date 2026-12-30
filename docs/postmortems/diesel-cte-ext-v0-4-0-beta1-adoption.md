@@ -55,15 +55,16 @@ Diesel edge. A fresh isolated consumer with no inherited lockfile resolved
   embedded PostgreSQL databases: root and nested bundle/category listings
   (including trailing slash, ordering, empty and absent paths), path-based root
   article creation, article listing and lookup, negative controls for missing
-  and invalid paths, transaction rollback on failed path lookup, and repeated
-  path queries on one connection. File-node recursive path and alias
-  resolution, child listing, empty-database behaviour, invalid interior
-  segments, and root visibility checks run through the same shared scenarios.
-  All seven shared SQLite scenarios and the legacy-upgrade test passed (8 tests
-  in `/tmp/issue-905/test-sqlite-cte-2.out`); the seven PostgreSQL adapters
-  using independently provisioned embedded pgtestkit clusters and the
-  PostgreSQL legacy-upgrade test also passed (8 tests in
-  `/tmp/issue-905/test-postgres-cte-2.out`).
+  and invalid paths, transaction rollback on failed path lookup and on a forced
+  post-insert link failure, and repeated path queries on one connection.
+  File-node recursive path and alias resolution, child listing, empty-database
+  behaviour, invalid interior segments, and root visibility checks run through
+  the same shared scenarios. All seven shared SQLite scenarios, the generated
+  path property test and the legacy-upgrade test passed (9 tests in
+  `/tmp/issue-905/test-property-sqlite-path-2.out`); the seven PostgreSQL
+  adapters, the generated path property test and the PostgreSQL legacy-upgrade
+  test also passed (9 tests in
+  `/tmp/issue-905/test-property-postgres-path-3.out`).
 - Legacy-schema upgrade paths: SQLite's pre-4.1.1 schema upgraded with
   migrations resolves seeded legacy bundle/category/article rows through the
   CTE helpers and then creates a new root article; the PostgreSQL legacy
@@ -73,9 +74,11 @@ Diesel edge. A fresh isolated consumer with no inherited lockfile resolved
   `tests/cte_statement_cache.rs` executes typed `WithCte` queries with
   different runtime column lists on one SQLite connection and checks the
   swapped projected rows `(1, Some(30))` and `(30, Some(1))`; it also checks
-  raw-SQL CTE rendering and recursive fragment reuse. All three tests passed
-  (`/tmp/issue-905/test-sqlite-cache-1.out`). MXD production code uses only
-  recursive `WithRecursive` through the path helpers and does not call
+  raw-SQL CTE rendering; the generated sequence properties execute 32
+  pinned-seed sequences of up to eight CTE queries per single SQLite connection
+  and compare each step with a fresh connection. All five tests passed
+  (`/tmp/issue-905/test-property-sqlite-cache-3.out`). MXD production code uses
+  only recursive `WithRecursive` through the path helpers and does not call
   non-recursive `WithCte`, so this test is explicitly a minimal consumer
   regression for upstream behaviour rather than a daemon production path.
 - Existing protocol and startup paths: the repository's SQLite, PostgreSQL,
@@ -87,6 +90,20 @@ Diesel edge. A fresh isolated consumer with no inherited lockfile resolved
   1 pre-existing skip), with `generate-coverage` reporting `provider=external`,
   and all three `build-test` legs, `validator-sqlite`, `docs-tooling`,
   `build-test-result`, `Kani` and the other workflows passed.
+
+### Property-based qualification
+
+The generated path property in `src/db/tests/cte_path_tests/path_property.rs`
+runs 64 pinned-seed paths over the seeded news and file-node trees on both
+SQLite and embedded PostgreSQL, comparing `list_names_at_path` and
+`resolve_file_node_path` against an in-memory model that includes valid,
+unknown, empty interior and over-depth paths. `tests/cte_statement_cache.rs`
+runs 32 pinned-seed sequences of generated `WithCte` specifications on one
+SQLite connection and compares each step with a fresh connection; a second
+property generates sequences of typed CTE projections with alternating runtime
+column lists to cover the prepared-statement identity path. Both generated
+properties passed alongside the fixed cases (5 tests in
+`/tmp/issue-905/test-property-sqlite-cache-3.out`).
 
 ## Baseline and candidate differences
 

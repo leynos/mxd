@@ -4,20 +4,22 @@
 //! `PostgreSQL` connections. News and file-node scenarios are split into
 //! focused modules so each remains within the repository file-size limit.
 
+mod article_transaction;
 mod bodies;
 mod file_paths;
 mod news_paths;
+mod path_property;
 #[cfg(feature = "sqlite")]
 mod sqlite_entry;
 #[cfg(feature = "sqlite")]
 mod upgrade;
 
 pub(crate) use self::{
+    article_transaction::article_transaction_rollback_body,
     bodies::repeated_cte_query_same_connection_body,
     file_paths::{empty_database_file_paths_body, file_node_path_matrix_body},
     news_paths::{
         article_lookup_negative_controls_body,
-        article_transaction_rollback_body,
         bundle_category_path_matrix_body,
         empty_database_root_lookup_body,
     },
@@ -85,4 +87,26 @@ mod postgres_entry {
         repeated_cte_query_same_connection_body,
         "repeated CTE queries should pass on Postgres"
     );
+
+    /// Run the generated path property against an embedded PostgreSQL database.
+    #[test]
+    fn test_cte_path_property_postgres() -> Result<(), test_util::AnyError> {
+        use diesel_async::AsyncConnection;
+        use test_util::postgres::PostgresTestDb;
+        use tokio::runtime::Builder;
+
+        use super::path_property::run_path_property;
+
+        let db = PostgresTestDb::new_from_template()?;
+        let runtime = Builder::new_current_thread().enable_all().build()?;
+        let conn = runtime.block_on(async {
+            crate::db::run_migrations(db.url.as_ref(), None)
+                .await
+                .map_err(test_util::AnyError::from)?;
+            crate::db::DbConnection::establish(db.url.as_ref())
+                .await
+                .map_err(test_util::AnyError::from)
+        })?;
+        run_path_property(&runtime, conn)
+    }
 }
