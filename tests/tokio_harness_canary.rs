@@ -254,11 +254,11 @@ fn successful_scenario_tears_down_its_world() {
     name = "An async step error after suspending stops the scenario",
     harness = rstest_bdd_harness_tokio::TokioHarness,
 )]
-#[ignore = "driven by error_after_suspending_records_failure_without_pass"]
+#[ignore = "driven by error_after_suspending_emits_no_pass_record"]
 fn error_after_suspending_probe(_world: CanaryWorld) {}
 
 #[test]
-fn error_after_suspending_records_failure_without_pass() {
+fn error_after_suspending_emits_no_pass_record() {
     let drops = DropCounter::install();
     let failure = catch_unwind(AssertUnwindSafe(error_after_suspending_probe))
         .err()
