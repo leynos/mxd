@@ -24,12 +24,20 @@ command with an error naming it. PostgreSQL deployments are unaffected.
 
 The audit checks the library the binary actually links, not whichever `sqlite3`
 shell is installed, so a host whose `sqlite3 --version` looks recent can still
-fail. See the
+fail. Source builds use `libsqlite3-sys` 0.40.0, which probes for a system
+SQLite of 3.45.3 or later; a library below that version, or one that
+`pkg-config` cannot find, falls back to direct linking, while the 3.35.0
+capability floor still applies at start-up. To force a static link from a
+static archive supplied through `SQLITE3_LIB_DIR`, also set
+`SQLITE3_NO_PKG_CONFIG=1`: `SQLITE3_STATIC=1` alone may still link dynamically
+on `libsqlite3-sys` 0.40.0. Operators must verify the resulting linkage with
+`ldd`, `readelf` or the build script's `rustc-link-lib` output before relying
+on a static link. The RUSTSEC-2026-0459 audit exception is removed, but hosts
+linking a system SQLite older than 3.54.0 remain responsible for their
+distribution's security update. See the
 [user guide's SQLite runtime requirements](users-guide.md#sqlite-runtime-requirements)
 for the per-build detail and the
-[recovery steps](users-guide.md#recovering-from-a-failed-start-up-audit) — the
-short version is to upgrade the shared library, or rebuild against a newer one
-when the build links SQLite statically.
+[recovery steps](users-guide.md#recovering-from-a-failed-start-up-audit).
 
 ## Configuration precedence
 

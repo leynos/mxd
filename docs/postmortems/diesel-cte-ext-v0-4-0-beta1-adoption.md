@@ -103,24 +103,26 @@ Diesel edge. A fresh isolated consumer with no inherited lockfile resolved
 - Existing protocol and startup paths: the repository's SQLite, PostgreSQL,
   wireframe-only, workspace-member, migration, startup/audit and validator
   suites are run through the normal local gates and hosted pull-request CI. The
-  latest qualifying hosted CI run on the rebased candidate is 52784141316[^4] at
-  `4ce1834684cf8b8c73b2a7d5173d650e71a07db9` (base
-  `4f6be426a86288cd10797c550ff95d5edf258ea6`, after PR #909); the earlier
-  qualifying run 52702982237[^5] at `ecf896d4a18c8df7e536b326678d9761137154d1`
-  qualifies the pre-rebase base, and 52671660584[^6] at
-  `be32100aaace131ee48378339e18e289af71dd09` qualifies the earlier repair tip.
-  The coverage job ran 812 SQLite tests (812 passed, 1 pre-existing skip) and
-  782 PostgreSQL tests (782 passed, 1 pre-existing skip), with
-  `generate-coverage` reporting `provider=external`; the PostgreSQL coverage
-  leg ran validator login and XOR integration tests against the PostgreSQL
-  server (`validator::login` and `validator::xor_compat` passed), and all three
-  `build-test` legs, `validator-sqlite`, `docs-tooling`, `build-test-result`,
-  `Kani` and the other workflows passed. CodeScene's hosted review on `4ce1834`
-  passed all six quality gates and
-  `cs delta 4f6be426a86288cd10797c550ff95d5edf258ea6
-  4ce1834684cf8b8c73b2a7d5173d650e71a07db9 --error-on-warnings`
-  is clean; the earlier `be32100` and `ecf896d` reviews and deltas were also
-  clean.
+  latest qualifying hosted CI run on the rebased candidate is 52799708726[^7] at
+  `94c221371fb564ee417d5f456a9f5a8c6cafa011` (base
+  `4f6be426a86288cd10797c550ff95d5edf258ea6`, after PR #909); earlier
+  qualifying runs are 52784141316[^4] at
+  `4ce1834684cf8b8c73b2a7d5173d650e71a07db9`, 52702982237[^5] at
+  `ecf896d4a18c8df7e536b326678d9761137154d1` (pre-rebase base) and
+  52671660584[^6] at `be32100aaace131ee48378339e18e289af71dd09` (earlier repair
+  tip). The coverage job at `94c2213` ran 812 SQLite tests (812 passed, 1
+  pre-existing skip) and 784 PostgreSQL tests (784 passed, 1 pre-existing skip,
+  including the two new `cte_statement_cache_postgres` tests), with
+  `generate-coverage` reporting `provider=external`; runs `4ce1834`, `ecf896d`
+  and `be32100` ran 812 SQLite and 782 PostgreSQL tests (all passing, one
+  pre-existing skip each), also with `provider=external`; the PostgreSQL
+  coverage leg ran validator login and XOR integration tests against the
+  PostgreSQL server (`validator::login` and `validator::xor_compat` passed),
+  and all three `build-test` legs, `validator-sqlite`, `docs-tooling`,
+  `build-test-result`, `Kani` and the other workflows passed. CodeScene's
+  hosted review passed on `94c2213` and on `4ce1834` (all six quality gates),
+  and local `cs delta 4f6be42 94c2213 --error-on-warnings` is clean; the earlier
+  `be32100`, `ecf896d` and `4ce1834` reviews and deltas were also clean.
 
 ### Property-based qualification
 
@@ -137,9 +139,10 @@ checks explicit expected projections to cover the prepared-statement identity
 path. Both generated properties passed alongside the fixed cases (5 tests in
 `/tmp/issue-905/test-property-sqlite-cache-repair-2.out`). The PostgreSQL
 statement-cache target adds two fixed cases on embedded PostgreSQL 19.0
-(`/tmp/issue-905/test-cte-pg-8.out`) and is covered by hosted PostgreSQL
-coverage; the SQLite target's five tests also pass in the current SQLite lane
-(`/tmp/issue-905/test-cte-sqlite-8.out`).
+(`/tmp/issue-905/test-cte-pg-8.out`); hosted CI run 52799708726 at `94c2213`
+includes that target in the PostgreSQL coverage lane (784 tests passed, 1
+pre-existing skip), and the SQLite target's five tests also pass in the current
+SQLite lane (`/tmp/issue-905/test-cte-sqlite-8.out`).
 
 ## Baseline and candidate differences
 
@@ -161,13 +164,15 @@ generated sequence (`/tmp/issue-905/baseline-statement-cache.out`); on beta1
 all 5 SQLite tests pass
 (`/tmp/issue-905/test-property-sqlite-cache-repair-2.out`) and the two
 PostgreSQL statement-cache tests pass on embedded PostgreSQL 19.0
-(`/tmp/issue-905/test-cte-pg-8.out`). The PostgreSQL statement-cache test file
-was not replayed on the Git pin (the baseline replay predates it, and it is a
-consumer regression for upstream behaviour rather than MXD production code).
-The beta's `WithRecursive` is non-static and recursive CTE rendering already
-passed for both revisions. The migration from the Git pin to crates.io required
-no production code changes beyond the manifest/feature updates; no compiler or
-resolution defect was found in the beta during these paths.
+(`/tmp/issue-905/test-cte-pg-8.out`); the PostgreSQL test file was added after
+the baseline replay and so was not replayed on the Git pin. The PostgreSQL
+statement-cache test file was not replayed on the Git pin (the baseline replay
+predates it, and it is a consumer regression for upstream behaviour rather than
+MXD production code). The beta's `WithRecursive` is non-static and recursive
+CTE rendering already passed for both revisions. The migration from the Git pin
+to crates.io required no production code changes beyond the manifest/feature
+updates; no compiler or resolution defect was found in the beta during these
+paths.
 
 SQLite linkage changed from `libsqlite3-sys` 0.35.0 to 0.40.0. Diesel 2.4
 enables the crate's `bundled_bindings` feature, so the compiled bindings are
@@ -333,20 +338,20 @@ minimal probe crate locked `pkg-config` 0.3.34, while MXD's lockfile uses
 0.3.32), already tracked by rusqlite issue `#510` and pull request `#2057` with
 the minimal probe crate reproduction above; no duplicate issue was filed and
 this is not a `diesel-cte-ext` defect. The full local gates and hosted
-pull-request CI are recorded in pull request #907; hosted run 52784141316[^4] at
-`4ce1834` (base `4f6be42`) is green on the required checks (`coverage`,
+pull-request CI are recorded in pull request #907; hosted run 52799708726[^7] at
+`94c2213` (base `4f6be42`) is green on the required checks (`coverage`,
 `validator-sqlite`, `build-test-result`) and the full test suites, with
-52702982237[^5] at `ecf896d` and 52671660584[^6] at `be32100` covering the
-earlier heads. Paths not exercised: production non-recursive `WithCte` (MXD has
-no production call site; the PostgreSQL qualification is a minimal consumer
-regression), a host-default `SQLITE3_STATIC=1` build through pkg-config against
-a static archive outside the system library roots (no static `libsqlite3.a` is
-installed in the default library path; on this host the probe still linked the
-shared library, and the cached archive `SQLITE3_LIB_DIR` with
-`SQLITE3_NO_PKG_CONFIG=1` check is recorded above), a separately invoked local
-`make test-validator-postgres` (the hosted PostgreSQL coverage leg ran its
-validator tests; the SQLite validator target passed), and performance
-benchmarking (no comparable methodology).
+52784141316[^4] at `4ce1834`, 52702982237[^5] at `ecf896d` and 52671660584[^6]
+at `be32100` covering the earlier heads. Paths not exercised: production
+non-recursive `WithCte` (MXD has no production call site; the PostgreSQL
+qualification is a minimal consumer regression), a host-default
+`SQLITE3_STATIC=1` build through pkg-config against a static archive outside
+the system library roots (no static `libsqlite3.a` is installed in the default
+library path; on this host the probe still linked the shared library, and the
+cached archive `SQLITE3_LIB_DIR` with `SQLITE3_NO_PKG_CONFIG=1` check is
+recorded above), a separately invoked local `make test-validator-postgres` (the
+hosted PostgreSQL coverage leg ran its validator tests; the SQLite validator
+target passed), and performance benchmarking (no comparable methodology).
 
 [^1]: <https://github.com/leynos/diesel-cte-ext/releases/tag/v0.4.0-beta1>
 
@@ -359,3 +364,5 @@ benchmarking (no comparable methodology).
 [^5]: <https://github.com/leynos/mxd/actions/runs/52702982237>
 
 [^6]: <https://github.com/leynos/mxd/actions/runs/52671660584>
+
+[^7]: <https://github.com/leynos/mxd/actions/runs/52799708726>

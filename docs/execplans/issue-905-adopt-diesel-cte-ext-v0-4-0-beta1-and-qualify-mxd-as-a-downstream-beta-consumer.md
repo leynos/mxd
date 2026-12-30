@@ -5,13 +5,14 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS (implementation, baseline/static-linkage evidence, and the
-rebased hosted CI are complete; hosted CI run `52784141316` at `4ce1834` (base
-`4f6be42`) passed all jobs, including 812 SQLite and 782 PostgreSQL tests and
-`provider=external`, and CodeScene passed on `4ce1834`. The branch was rebased
+Status: IN PROGRESS (implementation, baseline/static-linkage evidence, and
+hosted CI are complete; hosted CI run `52799708726` at `94c2213` (base
+`4f6be42`) passed all jobs, including 812 SQLite and 784 PostgreSQL tests
+(including the two new `cte_statement_cache_postgres` tests) and
+`provider=external`, and CodeScene passed on `94c2213`. The branch was rebased
 onto `main` at `4f6be42` after PR #909 landed the `tiny_http`/coverage-cache
 fixes; remaining gates are the follow-up CodeRabbit repairs for review
-`6563252177`, renewed assessments, approval and merge)
+`6564284221`, renewed assessments, approval and merge)
 
 Branch:
 
@@ -186,10 +187,23 @@ merged.
   findings (separate backend coverage in EP-M3; qualify the `WithCte`
   statement-cache correction on PostgreSQL; qualify the `3.46.1` probe output
   as host-specific) and a Developer Documentation pre-merge warning; these are
-  repaired in the following commit (PostgreSQL
-  `tests/cte_statement_cache_postgres.rs` added; report/ExecPlan updated with
-  run `52784141316`). Still open: push the repair, renew CodeRabbit assessments
-  and formal approval, #361/#863 and #709 reconciliation and merge.
+  repaired in `94c2213` (PostgreSQL `tests/cte_statement_cache_postgres.rs`
+  added; report/ExecPlan updated with run `52784141316`). Hosted CI run
+  `52799708726` at `94c2213` then passed all jobs: 812 SQLite tests (812
+  passed, 1 pre-existing skip) and 784 PostgreSQL tests (784 passed, 1
+  pre-existing skip, including the two new `cte_statement_cache_postgres`
+  tests), `provider=external`, all build-test legs, validator-sqlite,
+  docs-tooling, build-test-result, Kani, Loom, Proofs, Release Dry Run, CodeQL
+  and the analysis workflows; CodeScene passed on `94c2213` and local
+  `cs delta 4f6be42 94c2213 --error-on-warnings` is clean. CodeRabbit formal
+  review `6564284221` on `94c2213` reported one minor finding (`5101311884`:
+  cite the later hosted run for PostgreSQL statement-cache coverage) and two
+  pre-merge warnings (User-Facing Documentation: update
+  `docs/mxd-v0-2-0-change-guide.md` SQLite capability audit; Developer
+  Documentation: document the `diesel-cte-ext` dependency and feature contract
+  in `docs/developers-guide.md`); these are repaired in the following commit.
+  Still open: push the repair, renew CodeRabbit assessments and formal
+  approval, #361/#863 and #709 reconciliation and merge.
 
 ## Surprises & discoveries
 
@@ -438,8 +452,10 @@ skipped), all three `build-test` Clippy/Whitaker legs, `validator-sqlite`,
 Later qualifying hosted runs: 52671660584[^3] at `be32100` (812 SQLite and 782
 PostgreSQL tests passed, one pre-existing skip each, all required checks),
 52702982237[^4] at `ecf896d` (same test counts, `provider=external`, all jobs),
-and 52784141316[^5] at rebased head `4ce1834` (base `4f6be42`, same test counts,
-`provider=external`, all jobs, CodeScene passed). The cross-backend CTE
+52784141316[^5] at rebased head `4ce1834` (base `4f6be42`, same test counts,
+`provider=external`, all jobs, CodeScene passed), and 52799708726[^6] at head
+`94c2213` (812 SQLite and 784 PostgreSQL tests passed, one pre-existing skip
+each, `provider=external`, all jobs, CodeScene passed). The cross-backend CTE
 scenarios and legacy-upgrade checks preserve the baseline rows, ordering,
 errors and rollback semantics on both backends. The prepared-statement identity
 regression has a SQLite target (five tests) and an embedded PostgreSQL target
@@ -855,6 +871,21 @@ host-specific, and updated the adoption report, developers' guide, CTE design
 and design notes to match. Remaining work: push the repair, renew CodeRabbit
 assessments and formal approval, merge, then reconcile #361/#863 and #709.
 
+Revision 20, 2026-12-30: recorded hosted CI run `52799708726` at `94c2213` (base
+`4f6be42`), which passed all jobs with 812 SQLite and 784 PostgreSQL tests
+(including the two new `cte_statement_cache_postgres` tests) and
+`provider=external`; CodeScene passed on `94c2213` and local
+`cs delta 4f6be42 94c2213 --error-on-warnings` is clean. Addressed CodeRabbit
+formal review `6564284221` on `94c2213`: inline finding `5101311884` corrected
+the report's hosted statement-cache coverage citation to run `52799708726` at
+`94c2213`, and the two pre-merge warnings were repaired by updating
+`docs/mxd-v0-2-0-change-guide.md`'s SQLite capability audit to match the users'
+guide and adding the `diesel-cte-ext` dependency and feature contract section to
+`docs/developers-guide.md` with a Prerequisites link; the documentation edits
+also cite hosted run `52799708726` in the adoption report. Remaining work: push
+the repair, renew CodeRabbit assessments and formal approval, merge, then
+reconcile issues 361, 863 and 709.
+
 [^1]: <https://github.com/leynos/mxd/issues/905>
 
 [^2]: <https://github.com/leynos/mxd/actions/runs/52613906598>
@@ -864,3 +895,5 @@ assessments and formal approval, merge, then reconcile #361/#863 and #709.
 [^4]: <https://github.com/leynos/mxd/actions/runs/52702982237>
 
 [^5]: <https://github.com/leynos/mxd/actions/runs/52784141316>
+
+[^6]: <https://github.com/leynos/mxd/actions/runs/52799708726>

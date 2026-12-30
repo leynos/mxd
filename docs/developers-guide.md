@@ -10,12 +10,32 @@ codebase, plus the PostgreSQL helper needed for integration coverage.
 - The application and shared CLI definitions require Rust 1.94.0 or newer;
   CI checks the supported feature lanes on that stable compiler.
 - `diesel-cte-ext` 0.4.0-beta1 declares a Rust 1.88 minimum. The pinned nightly
-  and the 1.94.0 application floor both satisfy it.
+  and the 1.94.0 application floor both satisfy it. See
+  [the `diesel-cte-ext` dependency and feature contract](#diesel-cte-ext-dependency-and-feature-contract).
 - `cargo` and `make` available on your `PATH`.
 - `cargo-audit` available for `make audit`; CI installs it with
   `cargo binstall --no-confirm cargo-audit`.
 - Optional: `pgtestkit` and its matching `pg_worker` helper for
   PostgreSQL-backed tests (`cargo binstall pgtestkit@0.9.1`).
+
+### `diesel-cte-ext` dependency and feature contract
+
+The root `Cargo.toml` pins `diesel-cte-ext = "=0.4.0-beta1"`. Keep the exact
+requirement until upstream publishes stable v0.4.0 and MXD requalifies it; a
+caret requirement (`0.4`) is rejected because it would admit stable `0.4` and
+later releases. The `[workspace.dependencies]` entry sets
+`default-features = false` and `features = ["async"]`. The root `sqlite` and
+`postgres` features each forward `diesel-cte-ext/{backend}` and
+`diesel-cte-ext/async`; the backend features stay independent, and beta1
+requires `async` explicitly because its backend features no longer activate
+`diesel-async`.
+
+Move the Diesel family together across the root, `test-util` and `validator`
+manifests: `diesel` 2.4, `diesel-async` 0.10 and `diesel_migrations` 2.4.
+Changing any of these items requires a requalification run of the CTE path and
+statement-cache tests on SQLite and PostgreSQL; combined changes from issues
+767 or 904 need the same run. See
+[CTE extension design](cte-extension-design.md) for the design rationale.
 
 ### SQLite prerequisites
 
