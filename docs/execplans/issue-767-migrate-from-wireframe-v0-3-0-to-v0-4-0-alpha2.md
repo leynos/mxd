@@ -252,12 +252,11 @@ decisions remain unchanged.
       `/tmp/test-fuzz-harness-issue767.out`,
       `/tmp/test-members-issue767.out`, `/tmp/test-doc-issue767.out`,
       `/tmp/test-loom-runner-issue767.out`.
-- [ ] D13 tolerance breach: actual diff against the earlier base `4f6be42` is
-      65 non-ExecPlan files and 3,833 net code lines against current
-      `origin/main` (`766f1a7`; budgets 43 files and 2,000 code lines;
-      configuration 58 and documentation 416 remain within 150 and 600).
-      Reviewing/acceptance is required before final merge; no threshold was
-      silently changed.
+- [ ] D13 tolerance breach: actual diff against current `origin/main`
+      (`766f1a7`) is 65 non-ExecPlan files and 3,833 net code lines (budgets
+      43 files and 2,000 code lines; configuration 58 and documentation 416
+      remain within 150 and 600). Reviewing/acceptance is required before final
+      merge; no threshold was silently changed.
 - [~] (2026-12-30) Post-delivery CI/review repair: fixed Kani's
       `queries overflow the depth limit` with `#![recursion_limit = "256"]`;
       removed `FieldId::Name` from the XOR text-field set so SynHX display
@@ -481,21 +480,20 @@ decisions remain unchanged.
   production builder; existing focused fixtures are already at the 400-line
   per-file ceiling. Date/Author: 2026-12-30 / assistant.
 - D15. Decision: D13 tolerances are breached by the completed migration.
-  Actual non-ExecPlan change against the earlier base `4f6be42`: 65 files, code
-  3,834 net lines (churn 7,556), configuration 58 net lines (churn 290),
-  documentation 416 net lines (churn 1,906); ExecPlan excluded. The branch has
-  since been rebased onto `origin/main` at `766f1a7` (PR #908); recount against
-  that base after final gates before seeking acceptance. Options: (a) retain
-  the full focused lifecycle/unit evidence and accept the breach, (b) drop some
-  focused lifecycle/unit coverage to shrink files and code, (c) split the
-  migration into stacked commits. Trade-off: the extra files and code are the
-  real-socket lifecycle/budget fixtures (including runtime-drop abort cleanup)
-  and rewritten connection/outbound unit coverage required by the issue; the
-  documentation growth is the alpha2 users-guide refresh, migration guide,
-  design and developer guides required by the issue; splitting would not lower
-  the final diff and would weaken acceptance evidence. The breach is recorded
-  for reviewer acceptance before merge and no budget was raised silently.
-  Date/Author: 2026-12-30 / assistant.
+  Actual non-ExecPlan change against current `origin/main` (`766f1a7`, after PR
+  #908): 65 files, code 3,833 net lines (churn 7,555), configuration 58 net
+  lines (churn 290), documentation 416 net lines (churn 1,906); ExecPlan
+  excluded. The earlier `4f6be42` recount differed by one code line before the
+  rebase. Options: (a) retain the full focused lifecycle/unit evidence and
+  accept the breach, (b) drop some focused lifecycle/unit coverage to shrink
+  files and code, (c) split the migration into stacked commits. Trade-off: the
+  extra files and code are the real-socket lifecycle/budget fixtures (including
+  runtime-drop abort cleanup) and rewritten connection/outbound unit coverage
+  required by the issue; the documentation growth is the alpha2 users-guide
+  refresh, migration guide, design and developer guides required by the issue;
+  splitting would not lower the final diff and would weaken acceptance
+  evidence. The breach is recorded for reviewer acceptance before merge and no
+  budget was raised silently. Date/Author: 2026-12-30 / assistant.
 - D14. Decision: disconnect fan-out and broadcasts use the non-blocking
   `PushHandle::try_push` with `PushPolicy::ReturnErrorIfFull` so a full peer
   lane cannot hold teardown or another peer's notification indefinitely;
