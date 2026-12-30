@@ -1,9 +1,10 @@
 # rstest-bdd v0.6.0/v0.6.1 migration evidence
 
-Status: v0.6.1 migration implementation complete; final gate evidence pending.
-Local notes are separate from the immutable upstream copies. This document
-records the current v0.6.1 import and adoption evidence, and preserves the
-historical v0.6.0 migration record below.
+Status: v0.6.1 migration implementation complete; full sequential gates passed
+on head `95879a2` (hosted CI, CodeRabbit, PR and merge pending). Local notes
+are separate from the immutable upstream copies. This document records the
+current v0.6.1 import and adoption evidence, and preserves the historical
+v0.6.0 migration record below.
 
 ## Authoritative imports
 
@@ -246,7 +247,39 @@ executed `named_scenario`, `async_mutable_world` and
 `tokio::task::yield_now().await`, mutates the borrowed world and is checked by
 a synchronous `Then`. Evidence:
 `/tmp/ui3-issue904-issue-904-adopt-rstest-bdd-v0-6-1-and-retire-the-tokio-harness-workaround.out`.
-The full sequential gate record remains pending.
+
+### Final sequential gate record
+
+Run in order on commit `95879a2` (the same head as the migration code, with the
+`RSTEST_TIMEOUT`-aware canary teardown fix), each with its exit status captured
+under `/tmp`:
+
+| Gate                       | Result | Evidence                                                                                                                                                |
+| -------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make check-fmt`           | exit 0 | `checkfmt3-issue904-...out` (3 s)                                                                                                                       |
+| `make lint-postgres`       | exit 0 | `lint-pg3-issue904-...out` (593 s); `interrogate` passed in `lint-pg2-issue904-...out`                                                                  |
+| `make lint-sqlite`         | exit 0 | `lint-sqlite-issue904-...out` (6570 s)                                                                                                                  |
+| `make lint-wireframe-only` | exit 0 | `lint-wf-issue904-...out` (1510 s)                                                                                                                      |
+| `make typecheck`           | exit 0 | `typecheck2-issue904-...out` (1481 s)                                                                                                                   |
+| `make check-locked`        | exit 0 | `locked-issue904-...out` (1 s)                                                                                                                          |
+| `make test`                | exit 0 | `test2-issue904-...out` (4706 s); PostgreSQL 561+, SQLite 642, wireframe-only 615, UI 16, verification 69, fuzz 8, concurrency 7+7 doctests, members 28 |
+| `make test-rstest-bdd-ui`  | exit 0 | `ui3-issue904-...out` (2573 s); 16 tests, 0 skipped                                                                                                     |
+| `make markdownlint`        | exit 0 | `mdlint3-issue904-...out` (12 s); spelling gate included                                                                                                |
+| `make nixie`               | exit 0 | `nixie-issue904-...out` (2 s)                                                                                                                           |
+
+The `make test` first attempt failed in `test-sqlite`: under
+`RSTEST_TIMEOUT=20` rstest wraps the generated `#[ignore]` probe in
+`execute_with_timeout_sync`, which runs it on a worker thread, so the canary's
+thread-local drop counter observed zero drops. The fix in commit `95879a2`
+replaces the thread-local counter with an `Arc<AtomicU32>` captured from the
+`world` fixture, observing teardown on whichever thread drops the world; the
+rerun above passed. The three skipped tests per root lane are the three ignored
+probes added by the migration (two canary probes and the failing-fixture probe
+in `rstest_bdd_migration`), each driven by an ordinary passing test; the one
+skipped verification test is the existing Docker/TLC model check. `make test`
+includes `test-rstest-bdd-ui`, which was also run separately. Hosted CI
+(`vk watch --required`), CodeRabbit review, draft PR publication and merge
+remain pending.
 
 ### Scenario inventory comparison and ignored controls
 

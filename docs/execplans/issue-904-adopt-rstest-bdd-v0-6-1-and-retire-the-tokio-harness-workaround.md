@@ -130,9 +130,19 @@ delivered head.
   `make test-rstest-bdd-ui` passed (16 tests, 0 skipped, exit 0), including the
   suspending `tokio_harness_suspends_mutable_world` wrapper, the compile-fail
   control and the test-mode `fixture_scenarios` wrappers.
-- [ ] Run focused gates, final sequential gates, clear CodeRabbit, push the
-      draft
-  PR and reach merge equilibrium.
+- [x] (2026-12-30) Ran the final sequential gates on head `95879a2`:
+  `make check-fmt` (3 s), `make lint-postgres` (593 s), `make lint-sqlite`
+  (6570 s), `make lint-wireframe-only` (1510 s), `make typecheck` (1481 s),
+  `make check-locked` (1 s), `make test` (4706 s; PostgreSQL 561, SQLite 642,
+  wireframe-only 615, UI 16, verification 69, fuzz 8, concurrency 7 and 7
+  doctests, members 28), `make test-rstest-bdd-ui` (2573 s; 16 tests),
+  `make markdownlint` (12 s), `make interrogate` (1 s, 100% coverage) and
+  `make nixie` (2 s), all exit 0. The first `make test` failed in `test-sqlite`
+  because `RSTEST_TIMEOUT=20` runs generated scenarios through rstest's
+  worker-thread timeout wrapper; fixed in `95879a2` by capturing an
+  `Arc<AtomicU32>` drop counter from the `world` fixture.
+- [ ] Clear CodeRabbit, push the draft PR, clear hosted CI and reach merge
+  equilibrium.
 
 ## Surprises & discoveries
 
@@ -177,6 +187,17 @@ delivered head.
   `tests/result_fixture.rs`. Impact: the migration script adds explicit
   fallible fixture success and failure propagation tests without the private
   macro.
+- Observation: `make test` sets `RSTEST_TIMEOUT=20`, and rstest then wraps
+  every generated scenario test, including `#[ignore]` probes, in
+  `execute_with_timeout_sync`, which runs the test on a worker thread. The
+  canary's thread-local drop counter therefore saw zero drops although the
+  world was dropped on the worker thread. Evidence: failed `make test` log at
+  `test2` first attempt and `cargo rustc -Zunpretty=expanded` with
+  `RSTEST_TIMEOUT=20`, showing
+  `execute_with_timeout_sync(move || suspended_step_probe(_world), ...)`.
+  Impact: capture an `Arc<AtomicU32>` drop counter from the `world` fixture so
+  teardown is observed on whichever thread drops the world; the rerun passed
+  all three root lanes.
 
 ## Decision log
 
@@ -208,11 +229,15 @@ delivered head.
 
 ## Outcomes & retrospective
 
-Milestone EP-M2 is complete: the published 0.6.1 family is locked across the
-workspace, the differential canary exhibits the 0.6.0 one-poll failure and
-0.6.1 pass, and the migration and existing TokioHarness suites remain green.
-Workaround-suite migration, UI contracts, patch regression evidence, and the
-full sequential gate record remain.
+Milestones EP-M1 through EP-M4 are complete and the local gates of EP-M5 pass:
+the published 0.6.1 family is locked across the workspace, the differential
+canary exhibits the 0.6.0 one-poll failure and 0.6.1 pass, the three workaround
+suites use `scenarios!` with `TokioHarness`, the UI contracts execute the
+suspending mutable-world wrapper, patch regression evidence is recorded, and
+all sequential gates (`check-fmt`, the three lint lanes plus interrogate,
+`typecheck`, `check-locked`, `test`, `test-rstest-bdd-ui`, `markdownlint`,
+`nixie`) pass on head `95879a2`. Hosted CI, CodeRabbit review, draft PR
+publication and merge remain.
 
 ## Surprises & discoveries (continued)
 
@@ -495,3 +520,8 @@ added, UI test-mode suspending wrapper and named-harness fixture updated,
 developers' guide and provenance refreshed, and imported-pgtestkit decision
 recorded. Focused lane tests, the full sequential gate record, CodeRabbit
 review, PR publication and merge remain pending.
+
+2026-12-30: Recorded the full sequential local gate record on head `95879a2`
+and the `RSTEST_TIMEOUT` worker-thread canary teardown fix. EP-M1–EP-M4 and the
+local-gate portion of EP-M5 are complete; CodeRabbit review, hosted CI, draft
+PR publication and merge remain.
