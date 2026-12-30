@@ -141,14 +141,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh release view "${{ github.ref_name }}" >/dev/null 2>&1 || \
-            gh release create "${{ github.ref_name }}" \
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
+            gh release create "$RELEASE_TAG" \
               --draft \
               --verify-tag \
-              --notes "Automated release for ${{ github.ref_name }}"
+              --notes "Automated release for $RELEASE_TAG"
         # GH_TOKEN is preferred by the gh CLI; GITHUB_TOKEN is used by other
         # GitHub Actions tooling. Both are set to ensure compatibility.
         env:
+          RELEASE_TAG: ${{ github.ref_name }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
