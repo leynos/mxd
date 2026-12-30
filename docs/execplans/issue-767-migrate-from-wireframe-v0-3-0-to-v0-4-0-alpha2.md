@@ -1,0 +1,882 @@
+# Migrate from Wireframe v0.3.0 to v0.4.0-alpha2
+
+This ExecPlan (execution plan) is a living document. The sections `Constraints`,
+`Tolerances`, `Risks`, `Progress`, `Surprises & discoveries`, `Decision log`,
+`Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
+be kept up to date as work proceeds.
+
+Status: IN PROGRESS
+
+Branch: `issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2`
+
+Roadmap item: 1.7 in `docs/roadmap.md` (Wireframe runtime/tooling adoption),
+with migration evidence linked to issues 324, 767 and 806.
+
+## Purpose / big picture
+
+mxd currently uses Wireframe v0.3.0. v0.3.0 invokes the application factory
+once per accepted connection and hides per-connection handshake data in a
+task-local plus process-wide task-ID registry (`src/wireframe/connection.rs`).
+Wireframe v0.4.0-alpha2 runs the factory once per server, prepares one
+immutable application, publishes each connection before setup, and lends
+connection identity, preamble and setup state through `ConnectionView` and
+`ConnectionContext`. It also runs `before_send` on every outbound frame,
+including handler replies and queued pushes, charges 64 bytes per active
+partial assembly against aggregate budgets, and exposes
+`wireframe_testing::spawn_wireframe_server_on` for lifecycle tests.
+
+After this work, two overlapping Hotline clients with different negotiated
+sub-versions and XOR states can use one immutable production application graph
+without sharing mutable session, compatibility or outbound state. Connection
+state is owned by each connection's setup value, removed exactly once when the
+connection ends or its owner is dropped, and a missing setup state fails closed
+without dispatching or registering domain presence. The production server keeps
+the SQLite audit before bind, flushes the readiness line only after successful
+preparation and binding, and preserves Hotline wire bytes, the 20-byte header,
+32 KiB physical / 1 MiB logical limits and five-second preamble timeout.
+
+The delivered dependency pair is `wireframe = "0.4.0-alpha2"` and
+`wireframe_testing = "0.4.0-alpha2"` (caret requirements per root `AGENTS.md`,
+locked to exactly alpha2; upstream tag commit
+`109b9b67c69c6325fba743959c817e5c0c8bdd52`). This plan separates the dependency
+and runtime migration from the broader in-process BDD harness programme (issues
+768/769 and PR 401); only focused migration verification uses
+`wireframe_testing`'s published lifecycle harness.
+
+## Constraints
+
+- Preserve Hotline wire behaviour: 12-byte preamble exchange, eight-byte
+  handshake replies and error codes, five-second `protocol::HANDSHAKE_TIMEOUT`,
+  20-byte transaction headers, 32 KiB physical frame and 1 MiB logical payload
+  limits, reply ID/type preservation, XOR text-field compatibility and
+  sequential request policy.
+- Keep `wireframe` types in `src/wireframe/` and `src/server/wireframe/`.
+  Domain modules (`src/commands/`, `src/handler.rs`, `src/presence.rs`,
+  `src/server/outbound.rs`) use only domain/port types. Do not use fabricated
+  peers, correlation IDs, thread-locals or Tokio task IDs for connection
+  identity.
+- Use matching published alpha2 crates with caret requirements in `Cargo.toml`
+  (`"0.4.0-alpha2"`), and verify `Cargo.lock` resolves both crates to exactly
+  `0.4.0-alpha2` with no duplicate Wireframe version. Rust 1.95 is the minimum;
+  the repository toolchain is nightly 2026-12-01 (rustc 1.102 nightly).
+- Build one immutable prepared application per server run. Use
+  `WireframeServer::from_app` or a startup-only `WireframeServer::new` factory;
+  no per-connection route or middleware graph. Preserve the SQLite capability
+  audit before bind and the flushed `mxd-wireframe-server listening on {addr}`
+  readiness line only after preparation and bind succeed.
+- Use published Wireframe APIs only. Do not adopt unrelated newer client,
+  streaming, native-protocol/Deku or zero-copy features. `ProtocolHooks` and
+  `ConnectionContext` must use alpha2's published API; `ConnectionContext` is
+  `#[non_exhaustive]`.
+- Keep each Rust source file at or below 400 lines, include module-level `//!`
+  comments, provide rustdoc and custom assertion messages, use en-GB-oxendict
+  spelling in prose, and follow root `AGENTS.md` error, observability and
+  testing rules. Do not use `unwrap`/`expect` in production or shared fixtures.
+- Do not edit completed ExecPlans
+  (`docs/execplans/wireframe-v0-3-0-migration.md` and earlier) retroactively.
+  Record current migration observations here.
+- Coordinate with issue 768: if its shared unbound builder seam is present or
+  agreed, reuse it; otherwise define the narrow shared builder seam in
+  `src/server/wireframe/builder.rs` without duplicating the production route
+  graph, and record the coordination in the Decision log. Keep the
+  subprocess-based `TestServer` layer narrow. Do not absorb issue 769's custom
+  harness, issue 843's testkit work, issue 904's rstest-bdd upgrade or Hotline
+  conformance decisions from issues 777/781.
+
+## Tolerances (exception triggers)
+
+Comparison base is commit `5b86c0c9f1dddd7ae4d3c642955ea3084bce9800`; count
+non-ExecPlan files with `git diff --stat` against that base and classify by
+purpose: production/test/build logic as code, manifests/lockfiles/workflows as
+configuration, prose/guides as documentation; this ExecPlan is excluded from
+all budgets. After rebasing onto `origin/main` at
+`4f6be426a86288cd10797c550ff95d5edf258ea6` (which includes PR #909's
+`tiny_http` lockfile bump and `cache-provider: external` setting), current diff
+statistics are measured against that base; the original budgets and escalation
+decisions remain unchanged.
+
+- Files: originally 40 non-ExecPlan files; adjusted to 43 for the task-mandated
+  migration guide (`docs/wireframe-v0-3-0-to-v0-4-0-alpha2-migration-guide.md`)
+  plus at most two focused lifecycle/assembly fixtures, while keeping every
+  Rust file at or below 400 lines. Any change beyond 43 files requires an
+  explicit escalation; do not add broader harness or BDD feature files.
+- Code: stop and escalate if code changes exceed 2,000 net lines (churn is
+  not used); the previous v0.3.0 migration changed a handful of adapter files,
+  while this migration intentionally replaces the per-connection factory,
+  hooks, middleware, budgets and fixtures.
+- Configuration: stop and escalate if configuration changes exceed 150 net
+  lines (expected: two manifest requirements and `Cargo.lock`).
+- Documentation: stop and escalate if documentation changes exceed 600 net
+  lines excluding ExecPlan files (expected: users guide refresh, new migration
+  guide with provenance, design/roadmap/index updates).
+- Interface: stop and escalate if a public mxd API beyond the wireframe
+  adapter's existing public types must change in a way that affects external
+  consumers. Internal adapter/test-support changes are authorized.
+- Dependencies: stop and escalate if any crate beyond the two alpha2
+  Wireframe crates must be added or if `Cargo.lock` contains two Wireframe
+  versions. Do not add `metrics-exporter-prometheus` or `tracing-subscriber`
+  unless production code uses them directly.
+- Architecture: stop and escalate if a second session registry, strong
+  reference cycle, registry lock held across an await, or per-request
+  connection lookup by task ID/correlation ID appears necessary.
+- Iterations: stop after four failed repair attempts on the same focused
+  test/gate and record the failure logs before continuing.
+- Ambiguity: if alpha2 behaviour cannot be established from the published
+  crate source or tests, pause and record options rather than guessing.
+
+## Risks
+
+- Risk: a single shared middleware/protocol instance accidentally captures
+  per-connection session, XOR compatibility or peer state. Severity: high.
+  Likelihood: high without care. Mitigation: make the middleware and protocol
+  hold only shared deps plus a narrow state bridge; create connection state in
+  `on_connection_setup` and read it from
+  `ServiceRequest::connection().state::<...>()` and the bridge.
+- Risk: `before_send` now sees codec-wrapped frames and runs for pushes as
+  well as replies, so applying XOR to a `Vec<u8>` that is still an envelope or
+  applying it twice corrupts bytes. Severity: high. Likelihood: high.
+  Mitigation: define one adapter frame representation/encoder, verify the exact
+  alpha2 order (`serialize -> wrap_payload -> before_send -> encode`) and
+  transform only the receiver-specific payload once; assert real socket bytes
+  for replies, pushes and broadcasts.
+- Risk: setup preemption/abort skips teardown, leaving stale presence/outbound
+  entries. Severity: high. Likelihood: medium. Mitigation: create RAII
+  ownership guards in setup before external registration, make cleanup
+  idempotent and synchronous, deliver disconnect fan-out through fail-fast
+  non-blocking pushes from the guard, and test close/drain preemption plus task
+  abort.
+- Risk: alpha2 charges 64 bytes per partial assembly, rejecting valid
+  exact-limit Hotline requests. Severity: high. Likelihood: high without
+  adjustment. Mitigation: keep per-message cap at
+  `HOTLINE_LOGICAL_MESSAGE_BYTES`, compute aggregate budgets with checked
+  addition of `MESSAGE_ASSEMBLY_ENTRY_OVERHEAD_BYTES`, configure
+  `MessageAssemblyConfig` atomically (expiry, cap, one concurrent assembly),
+  and test exact-fit and one-over with retained charges.
+- Risk: startup ordering regresses readiness or audit. Severity: high.
+  Likelihood: medium. Mitigation: retain the existing ordering test, add a test
+  that preparation failure never announces readiness, and announce only after
+  bind/preparation succeeds.
+- Risk: scope creep into the harness programme. Severity: medium. Likelihood:
+  medium. Mitigation: use `wireframe_testing` only for focused migration
+  scenarios; leave `MxdWireframeHarness`, wrapper removal and unrelated
+  rstest-bdd/testkit work outside this branch.
+
+## Progress
+
+- [x] (2026-12-28 00:00Z) Reconnaissance of alpha2 crate source, upstream
+      migration guide and release notes, current mxd adapter and tests, and
+      issue 768/PR 401 design state completed.
+- [x] (2026-12-29) ExecPlan approved; implementation started.
+- [x] (2026-12-29) EP-M1 manifest and lock set to `wireframe = "0.4.0-alpha2"`
+      and `wireframe_testing = "0.4.0-alpha2"`; `cargo tree --offline --locked
+      -i wireframe` shows one version of each (compile-level check pending in
+      the shared build queue).
+- [~] EP-M1 compile-level API migration: source migration compiles with
+      `sqlite test-support`; `cargo check --offline --locked --features
+      "sqlite test-support" --tests` and the 499-test library suite pass
+      (`/tmp/check-issue767.log`, `/tmp/test-lib-issue767.log`).
+- [x] EP-M2 immutable prepared app, connection setup state, bridge and RAII
+      cleanup: builder seam, `ConnectionView` setup, `ConnectionState`,
+      `HotlineProtocol` weak bridge, middleware fail-closed path and
+      registration guard are implemented. Cleanup is synchronous and
+      idempotent (`ConnectionRegistration` removes bridge/outbound entries
+      once; `WireframeOutboundConnection` uses an atomic removal guard), and
+      `sqlite test-support` unit and real-socket lifecycle tests pass,
+      including invalid setup, malformed-frame decode rejection, handler panic
+      and setup preemption while the transport is released before teardown.
+- [x] EP-M3 outbound frame adapter, pushes/broadcasts/disconnect fan-out:
+      `HotlineFrameCodec` frame enum and protocol `before_send`, registry-backed
+      outbound handles, at-most-once cleanup and fail-fast broadcast/fan-out
+      are implemented; real-socket two-client tests verify reply, directed
+      push, broadcast, 301/302 and receiver-specific XOR/plaintext bytes.
+- [x] EP-M4 assembly policy, checked budget arithmetic and boundary tests:
+      explicit `MessageAssemblyConfig` and checked aggregate budgets are
+      implemented; unit boundary tests live in `src/server/wireframe/budgets.rs`
+      and `tests/wireframe_memory_budgets.rs` covers exact-fit over a socket
+      (32 physical frames at the 64-byte entry charge), oversized rejection,
+      stalled continuation and declared-length handling.
+- [x] (2026-12-30) Focused production-builder lifecycle tests
+      (`wireframe_testing` harness) and memory-budget tests pass with
+      `sqlite test-support`: 14 integration tests (3 lifecycle, 7 lifecycle
+      failure/cleanup, 4 memory-budget subprocess cases), plus 14 focused
+      context/outbound unit tests. Logs: see the focused lifecycle log paths in
+      Artefacts and notes.
+- [x] (2026-12-30) The migration guide, users guide, design, developers guide,
+      roadmap, verification strategy and docs index are refreshed against
+      alpha2 source, including `PreparedApp`/`handle_connection_result`,
+      `ConnectionView`/`request.connection().state`, `from_fn_boxed`,
+      `MessageAssemblyConfig`/entry-charge semantics, the `wireframe_testing`
+      lifecycle harness and the weak `ConnectionCompatBridge`.
+- [x] (2026-12-30) Added `tests/wireframe_production_lifecycle_abort.rs`: a real
+      production server runs on a private Tokio runtime and drops that runtime
+      while a client is online, proving invocation teardown is skipped and the
+      RAII state removes session, bridge and presence registrations. Focused
+      run passes under `sqlite test-support` and PostgreSQL; see the abort log
+      paths in Artefacts and notes.
+- [~] (2026-12-30) Full repository gates: `make check-fmt`, `make markdownlint`
+      (spelling), `make nixie`, `make interrogate`, `make lint-sqlite`,
+      `make lint-postgres`, `make lint-wireframe-only`, `make test-sqlite`
+      (666 passed), `make test-wireframe-only` (639 passed), `make
+      test-concurrency`, `make check-loom` and `make test-loom` (4 models)
+      pass. `make test-postgres` (585 mxd nextest tests plus 58 test-util
+      tests), `make test-rstest-bdd-ui` (15 passed), `make test-verification`
+      (69 passed, 1 skipped), `make test-fuzz-harness` (8 passed),
+      `make test-members` (28 passed), `make test-doc`, `make test-loom-runner`
+      (18 passed), `make spelling` and `make markdownlint` pass. Final reruns
+      after the last test/doc edits also pass: `make check-fmt`,
+      `make test-sqlite` (666 passed), `make test-wireframe-only` (639 passed),
+      `make test-postgres` (585 + 58 passed) and `make lint-sqlite`.
+      Logs: `/tmp/check-fmt-issue767...out`, `/tmp/markdownlint-issue767.out`,
+      `/tmp/nixie-issue-767...out`, `/tmp/interrogate-issue767.out`,
+      `/tmp/lint-sqlite-issue-767...out`, `/tmp/lint-postgres-issue-767...out`,
+      `/tmp/lint-wireframe-only-issue-767...out`,
+      `/tmp/test-sqlite-issue-767...out`,
+      `/tmp/test-wireframe-only-issue-767...out`,
+      `/tmp/test-concurrency-issue767.out`, `/tmp/check-loom-issue767.out`,
+      `/tmp/test-loom-issue767.out`,
+      `/tmp/test-postgres-issue-767...out`,
+      `/tmp/test-rstest-bdd-ui-issue767.out`,
+      `/tmp/test-verification-issue767.out`,
+      `/tmp/test-fuzz-harness-issue767.out`,
+      `/tmp/test-members-issue767.out`, `/tmp/test-doc-issue767.out`,
+      `/tmp/test-loom-runner-issue767.out`.
+- [ ] D13 tolerance breach: actual diff against `origin/main` (`4f6be42`) is
+      59 non-ExecPlan files and 3,489 net code lines (budgets 43 files and
+      2,000 code lines; configuration 58 and documentation 365 remain within
+      150 and 600). Reviewing/acceptance is required before final merge; no
+      threshold was silently changed.
+- [~] (2026-12-30) Post-delivery CI/review repair: fixed Kani's
+      `queries overflow the depth limit` with `#![recursion_limit = "256"]`;
+      removed `FieldId::Name` from the XOR text-field set so SynHX display
+      names stay plaintext while credentials decode, with regression tests and
+      real-socket push/broadcast XOR checks on `FieldId::Data`; applied all
+      CodeRabbit minor/trivial findings (error enum, rstest fixture,
+      parameterized fail-closed cases, protocol copy removal, departing-handle
+      cleanup setup, timeout-rejecting closure asserts, split lifecycle helper
+      modules with Rustdoc and no module-wide dead-code suppression, refactored
+      CodeScene hotspots and documentation corrections); rebased onto
+      `origin/main` and dropped the duplicate workflow/lockfile changes now
+      supplied by PR #909. Local Kani (9 harnesses), SQLite (667), PostgreSQL
+      (586 plus 58), wireframe-only (640), lint, Loom and metadata gates pass
+      after the rebase.
+- [ ] Update PR 401 owning harness design blocker 5 after migration
+      verification, then push, draft PR, CodeRabbit review and merge closure.
+
+## Surprises & discoveries
+
+- Observation: upstream v0.4.0-alpha2 has no outbound `before_send` error
+  return; Rust mxd owns encoding of an already-built `Envelope` through
+  `HotlineFrameCodec`/`parse_transaction`, so the hook must be able to
+  transform the final wire frame exactly once. Evidence: alpha2
+  `src/app/codec_driver/outbound.rs` runs `encode_message_frame` (serialize then
+  `FrameCodec::wrap_payload`) before `pipeline.before_send_frame`, and queued
+  pushes run `prepare_push` before `write_prepared` without wrapping. Impact:
+  adapter frame shape and hook placement must be designed together (see
+  Decision log).
+- Observation: alpha2 `SessionRegistry` is already the application's
+  published connection registry and allocates monotonic `ConnectionId`s; mxd's
+  `WireframeOutboundRegistry` duplicates that registry and allocates a second
+  ID sequence. Evidence: `src/session.rs` and `src/wireframe/outbound.rs`.
+  Impact: reuse Wireframe's registry and `ConnectionId`; convert to domain
+  `OutboundConnectionId` at the adapter boundary and avoid a second registry.
+- Observation: alpha2 setup runs after publication but before framing; close
+  or drain can preempt setup and then teardown is not invoked. Evidence:
+  `src/app/inbound_handler/process_support.rs::await_setup` and
+  `src/app/connection_runtime/mod.rs`. Impact: external registrations need RAII
+  ownership created inside setup so a dropped setup future or aborted
+  connection cannot leak.
+- Observation: exact-limit assembly now costs `HOTLINE_LOGICAL_MESSAGE_BYTES`
+  plus the 64-byte entry overhead against aggregate budgets. Evidence:
+  `src/message_assembler/budget.rs::checked_first_frame_charge` and
+  `state_flow.rs::accept_first_frame`. Impact: aggregate budgets must be
+  recalculated with checked arithmetic while keeping `bytes_per_message` at the
+  logical payload limit.
+- Observation: issue 768 is open with no branch/implementation yet; the PR 401
+  design document exists only on `agent/rstest-bdd-wireframe-harness-design`
+  and names blocker 2 (shared builder) and blocker 5 (this migration). Impact:
+  introduce a narrow shared unbound builder seam now and coordinate/comment on
+  768; update the harness design via a follow-up or owning branch, not this
+  migration's unrelated scope.
+
+- Observation: alpha2 `ConnectionView` setup carries the connection ID, peer
+  and typed preamble, while `ConnectionContext` exposes only ID, peer and
+  preamble, not setup state. `before_send` therefore cannot read
+  `ConnectionState` directly. Evidence: `src/hooks/connection_context.rs`,
+  `src/app/connection_view.rs`. Impact: use `ConnectionView` in
+  `on_connection_setup` for connection state and a narrow `ConnectionId`-keyed
+  weak bridge for `before_send` (D6).
+- Observation: alpha2 `SessionRegistry` publishes the push handle before app
+  setup (`publish_connection`), and `build_connection_actor` runs protocol
+  `on_connection_setup` after app setup; preemption during setup returns
+  without teardown. Evidence: `src/app/inbound_handler/actor.rs`,
+  `src/app/inbound_handler/process_support.rs`,
+  `src/app/connection_runtime/mod.rs`. Impact: outbound lookup can use
+  `ConnectionView::connection_id()` and `SessionRegistry::get` directly;
+  cleanup must be RAII from setup and idempotent (D7).
+- Observation: alpha2 encodes handler replies by serializing `Envelope`,
+  calling `wrap_payload`, then `before_send`, then encoder; queued pushes are
+  already `F::Frame` and skip `wrap_payload` but run `before_send` before
+  writing. Evidence: `src/app/codec_driver/outbound.rs`,
+  `src/app/outbound_encoding.rs`, `src/app/frame_handling/response*.rs`. Impact:
+  `HotlineFrameCodec::Frame` must distinguish inbound serialized envelopes
+  from outbound raw Hotline transactions so `frame_payload` feeds
+  `parse_envelope` for inbound and encoder/push limits see the raw transaction
+  for outbound; `wrap_payload` extracts the envelope payload into an outbound
+  transaction frame (D6).
+- Observation: alpha2 inbound `parse_envelope` uses `FrameMetadata::parse` on
+  `F::frame_payload(frame)` and rejects trailing bytes; the Hotline decoder
+  must return a frame whose `frame_payload` is the serialized `Envelope`, and
+  the message assembler receives the envelope payload (first/continuation
+  internal layout). Evidence: `src/app/inbound_handler/dispatch.rs`,
+  `src/app/frame_handling/assembly.rs`. Impact: preserve inbound payload layout
+  `tag|key|...|body` inside the envelope payload.
+- Observation: alpha2 `WireframeApp::fallback` is not wrapped by `wrap`
+  middleware and receives only a `ResponseHandler`; the production graph must
+  keep placeholder routes on all `ROUTE_IDS` plus fallback so middleware
+  handles every Hotline transaction. Evidence: `src/app/builder/routing.rs`.
+  Impact: preserve both fallback and route registrations with the new
+  two-argument handler signatures.
+- Observation: alpha2 `MessageAssemblyConfig` replaces the whole config
+  including `max_concurrent_assemblies`; configure cap, expiry and concurrency
+  in one
+  `MessageAssemblyConfig::new().with_max_message_size(...)
+  .with_expiry(…).with_max_concurrent_assemblies(…)`
+  call. Evidence: `src/app/builder/config.rs`,
+  `src/app/message_assembly_config.rs`. Impact: avoid
+  `.max_concurrent_assemblies` before `.message_assembly`.
+- Observation: `cargo test` suites include in-process adapter tests and
+  subprocess BDD worlds; subprocess worlds use raw Hotline framing and remain
+  valid, while `handshake_bdd`/`handshake_metadata` fixtures must migrate to
+  setup views and state. Impact: rewrite focused unit/BDD fixtures, retain
+  subprocess `TestServer` layer.
+
+## Decision log
+
+- D1. Decision: keep mxd's `HotlineFrameCodec` frame shape and logical limits,
+  but introduce one adapter-side encoding path for replies and pushes so alpha2
+  `before_send` observes a complete Hotline wire frame exactly once. Rationale:
+  alpha2's documented order is serialize -> codec `wrap_payload` ->
+  `before_send` -> codec encode; pushing pre-built transaction bytes and
+  applying XOR at the sender would either double-encode or corrupt frames. The
+  concrete shape will be validated by a focused unit/real-socket test before
+  implementation is considered complete. Date/Author: 2026-12-28 / assistant.
+- D2. Decision: use Wireframe's `SessionRegistry<Frame>` and `ConnectionId` for
+  outbound addressing; map `ConnectionId::as_u64()` to the domain
+  `OutboundConnectionId` at the adapter boundary rather than maintaining a
+  second full session registry. Rationale: issue requirements prefer the
+  published registry and forbid a second full registry; the mapping preserves
+  domain isolation and monotonic unique identity. Date/Author: 2026-12-28 /
+  assistant.
+- D3. Decision: connection-owned setup state will carry the session
+  (`std::sync::Mutex` or async mutex held only within the connection),
+  `XorCompatibility`, `ClientCompatibility`, routing peer/context, outbound
+  identity and an RAII cleanup guard; protocol `before_send` will use the
+  smallest app-owned bridge keyed by Wireframe `ConnectionId` with weak
+  references to the connection's compatibility state. Rationale: alpha2
+  `ConnectionContext` does not lend application setup state; a weak,
+  connection-guarded bridge avoids cycles and cross-connection state sharing.
+  Date/Author: 2026-12-28 / assistant.
+- D4. Decision: configure `MessageAssemblyConfig` with
+  `max_message_size = HOTLINE_LOGICAL_MESSAGE_BYTES`,
+  `expiry = transaction::IO_TIMEOUT`, and `max_concurrent_assemblies = 1` in
+  one builder call; compute aggregate budgets as checked
+  `HOTLINE_LOGICAL_MESSAGE_BYTES + MESSAGE_ASSEMBLY_ENTRY_OVERHEAD_BYTES`.
+  Rationale: exact-limit sequential Hotline assemblies must be admitted under
+  alpha2's entry charge without widening wire limits. Date/Author: 2026-12-28 /
+  assistant.
+- D5. Decision: introduce `src/server/wireframe/builder.rs` with one private
+  unbound server builder shared by daemon startup and (when authorized by its
+  owning work) a test-support seam; do not duplicate routes. Rationale: issue
+  768 has not landed and the migration must keep the production graph shared.
+  Date/Author: 2026-12-28 / assistant.
+
+- D6. Decision: replace `HotlineFrameCodec::Frame = Vec<u8>` with an explicit
+  `HotlineFrame` enum. `InboundEnvelope(Vec<u8>)` carries serialized `Envelope`
+  bytes for inbound decoding/`parse_envelope`; `OutboundTransaction(Vec<u8>)`
+  carries raw Hotline transaction bytes for handler replies (produced by
+  `wrap_payload` parsing the serialized `Envelope` and extracting its payload)
+  and queued pushes; an invalid/undecodable wrapped payload becomes an outbound
+  frame the encoder rejects with `InvalidData` rather than panicking.
+  `frame_payload` returns serialized Envelope bytes for inbound and raw
+  transaction bytes for outbound; `before_send` transforms only
+  `OutboundTransaction` raw transaction payload once. Rationale: satisfies
+  alpha2's inbound `FrameMetadata` contract and outbound
+  `serialize -> wrap_payload -> before_send -> encode` order while preserving
+  Hotline wire bytes and push frame-size limits. Date/Author: 2026-12-29 /
+  assistant.
+- D7. Decision: connection setup state (`ConnectionState`) owns the async-mutex
+  `Session`, `XorCompatibility` and `ClientCompatibility` (behind `Arc`), real
+  peer, `Context`/pool/Argon2, `OutboundConnectionId` derived from published
+  `ConnectionId`, and an RAII `ConnectionRegistration` guard. Setup registers
+  the outbound/presence entry and a weak `ConnectionId`-keyed compatibility
+  reference in the shared bridge; the guard owns removal, presence `301`/`302`
+  fan-out and bridge cleanup exactly once (using an explicit `closed`
+  atomic/idempotent path). Teardown takes state by value and invokes the
+  guard's cleanup; drop does the same for preemption/abort, without awaiting
+  locks in `Drop`. `ConnectionState::session` is guarded by
+  `tokio::sync::Mutex` because alpha2 lends shared `&C` across awaits;
+  `OutboundMessaging` reads the published handle from `SessionRegistry` via the
+  state's `OutboundConnectionId`. Date/Author: 2026-12-29 / assistant.
+- D8. Decision: the shared `TransactionMiddleware` and `WireframeRouter` hold
+  only immutable shared dependencies (pool and compatibility policy
+  constructors); all per-connection state is read from
+  `req.connection().state::<ConnectionState>()`. Missing/wrong state returns an
+  internal parse error reply and does not dispatch or register presence; the
+  real peer from setup state is passed to every error/dispatch context (#250).
+  Date/Author: 2026-12-29 / assistant.
+- D10. Decision: a connection whose setup state is missing or invalid carries no
+  compatibility bridge entry, so `before_send` marks its outbound frames
+  `Invalid` and the codec encoder rejects them, closing the connection instead
+  of emitting an application error reply; the middleware also fails closed
+  before domain dispatch. Rationale: alpha2 setup can only reject the
+  connection by returning an error/empty state; refusing to send domain bytes
+  without valid setup state keeps the fail-closed guarantee simple and
+  observable. Date/Author: 2026-12-29 / assistant.
+- D11. Decision: `ConnectionRegistration` is held inside `ConnectionState` and
+  taken out of an `Option` by teardown or `Drop`, so bridge removal and
+  outbound/presence removal run at most once; the outbound connection
+  synchronously removes its registry/presence entries and attempts the
+  disconnect fan-out with non-blocking `try_push` (see D14). Rationale:
+  preemption/abort can skip async teardown, and `Drop` cannot await.
+  Date/Author: 2026-12-29 / assistant; reconciled with D14 2026-12-30.
+- D12. Decision: broadcasts attempt every live receiver and return the first
+  error rather than short-circuiting, so one failed lane cannot suppress
+  disconnect notifications to others. Date/Author: 2026-12-29 / assistant.
+- D9. Decision: build one immutable production app with a startup-only builder;
+  keep `WireframeBootstrap::prepare` parsing and `run` pool/audit ordering, then
+  `build_app` once,
+  `WireframeServer::from_app(app).with_preamble::<HotlinePreamble>()`,
+  `handshake::install`, bind and announce readiness only after bind. No
+  synthetic factory validation remains. Focused lifecycle tests use
+  `wireframe_testing::spawn_wireframe_server_on` with the same builder and a
+  pre-bound std listener where appropriate. Date/Author: 2026-12-29 / assistant.
+- D13. Decision: allow one task-mandated migration guide and at most two
+  focused lifecycle/assembly integration fixtures beyond the original 40-file
+  tolerance (43 total non-ExecPlan files), without adding a second production
+  route graph or a BDD feature file. Rationale: the issue explicitly requires a
+  provenance-bearing migration guide and real-socket verification against the
+  production builder; existing focused fixtures are already at the 400-line
+  per-file ceiling. Date/Author: 2026-12-30 / assistant.
+- D15. Decision: D13 tolerances are breached by the completed migration.
+  Actual non-ExecPlan change against `origin/main` (`4f6be42`): 59 files, code
+  3,489 net lines (churn 7,107), configuration 58 net lines (churn 288),
+  documentation 365 net lines (churn 1,805); ExecPlan excluded. Options: (a)
+  retain the full focused lifecycle/unit evidence and accept the breach, (b)
+  drop some focused lifecycle/unit coverage to shrink files and code, (c) split
+  the migration into stacked commits. Trade-off: the extra files and code are
+  the real-socket lifecycle/budget fixtures (including runtime-drop abort
+  cleanup) and rewritten connection/outbound unit coverage required by the
+  issue; the documentation growth is the alpha2 users-guide refresh, migration
+  guide, design and developer guides required by the issue; splitting would not
+  lower the final diff and would weaken acceptance evidence. The breach is
+  recorded for reviewer acceptance before merge and no budget was raised
+  silently. Date/Author: 2026-12-30 / assistant.
+- D14. Decision: disconnect fan-out and broadcasts use the non-blocking
+  `PushHandle::try_push` with `PushPolicy::ReturnErrorIfFull` so a full peer
+  lane cannot hold teardown or another peer's notification indefinitely;
+  `PushError::QueueFull`, `Closed`, `RateLimited` and `FrameTooLarge` remain
+  distinct, and each peer is attempted exactly once. Rationale: alpha2
+  `setup_hold` already refuses full lanes during setup; after setup the same
+  fail-fast policy prevents a disconnected peer's backlog from becoming a
+  teardown deadlock while preserving at-most-once registrations. Date/Author:
+  2026-12-30 / assistant.
+
+## Conformance basis
+
+Upstream inspected source: `wireframe 0.4.0-alpha2` and
+`wireframe_testing 0.4.0-alpha2` from crates.io, corresponding to tag commit
+`109b9b67c69c6325fba743959c817e5c0c8bdd52` (28 December 2026); upstream
+`docs/v0-4-0-migration-guide.md`, `docs/v0-3-0-to-v0-4-0-migration-guide.md`,
+`docs/v0-4-0-alpha2-release-notes.md`, ADR 012 (prepared app/connection
+runtime), ADR 014 (shutdown), ADR 015 (declared body length), ADR 017
+(extractors/app_data removed), ADR 019/021 (assembly caps/entry charge), ADR
+031 (connection view lending). Repository baseline: commit
+`5b86c0c9f1dddd7ae4d3c642955ea3084bce9800`; design in `docs/design.md`, users
+guide `docs/wireframe-users-guide.md`, roadmap 1.7.
+
+Requirements and gaps:
+
+- REQ-DEP: both crates resolve to 0.4.0-alpha2 exactly in locked builds.
+- REQ-A: one immutable prepared production app graph; no per-connection factory
+  relying on ambient handshake context.
+- REQ-B: connection identity, real peer, preamble and negotiated
+  compatibility come from `ConnectionView`/`ConnectionContext` only; #250 peer
+  propagation into domain dispatch/error contexts preserved.
+- REQ-C: `before_send` runs once on replies, pushes, broadcasts and disconnect
+  fan-out; one receiver-specific XOR transform; exact wire bytes/correlation
+  and limits preserved; push errors (`Closed`, `QueueFull`, `RateLimited`,
+  `FrameTooLarge`) distinct.
+- REQ-D: setup/teardown normal, error, panic and preemption/abort semantics;
+  presence/outbound cleanup at most once, no stale registrations; missing or
+  invalid setup state fails closed before dispatch/domain registration.
+- REQ-E: explicit alpha2 assembly config (cap, expiry, one concurrent), checked
+  budgets including 64-byte entry charge; exact-fit admitted, one-over and
+  excess/concurrent/abandoned rejected; charges released on completion/expiry.
+- REQ-F: startup audit before bind, preparation failures cannot announce
+  readiness, bounded idle shutdown and terminal errors preserved.
+- REQ-G: focused migration verification uses published `wireframe_testing`
+  lifecycle harness against the production route graph on SQLite and
+  PostgreSQL; existing subprocess/BDD suites remain valid.
+- REQ-DOC: refresh users guide, add v0.3.0 -> v0.4.0-alpha2 migration guide with
+  provenance/local adaptation, update index/design/roadmap and harness blocker
+  evidence, link #324/#806.
+
+Trace: REQ-DEP -> EP-M1 -> locked `cargo metadata`/verify; REQ-A/B/D -> EP-M2
+-> lifecycle integration tests; REQ-C -> EP-M3 -> real-socket tests; REQ-E ->
+EP-M4 -> assembly/budget tests; REQ-F -> EP-M2/EP-M5; REQ-G -> EP-M5 -> focused
+`wireframe_testing` tests and full gates; REQ-DOC -> EP-M5.
+
+## Verification plan
+
+### Abstract model
+
+Each accepted connection is published under a unique monotonic `ConnectionId`
+before setup. Setup receives a `ConnectionView` with that ID, real peer and
+accepted preamble; it returns a `Sync + Send + 'static` state value. All
+handlers and middleware for that connection borrow that state; the state is
+moved by value to teardown exactly once after processing. On preemption, setup
+failure or a dropped/aborted connection future with constructed state, RAII
+drop guards clean external registrations whenever that state is dropped;
+incomplete setup has no state, and process abort (`panic=abort`) runs no
+destructors and is outside this guarantee. Outbound frames are serialized as
+`Envelope`, wrapped by the adapter codec, passed once through `before_send`
+with a receiver-scoped XOR state lookup, encoded to Hotline wire bytes and
+written. Inbound physical fragments are decoded to assembly frames; one logical
+message is assembled with cap `20 + 1 MiB`, expiry five seconds, concurrent
+limit one, and charged bytes equal retained metadata/body plus 64 bytes per
+active partial.
+
+### Invariants and lemmas
+
+- INV-ID: two live connections always have distinct `ConnectionId`s and
+  distinct state values; lookup by one never returns the other's state.
+- INV-STATE: every handler/middleware invocation sees setup state matching its
+  `ConnectionView::connection_id()` and preamble; missing/wrong state is
+  rejected before domain dispatch or presence registration.
+- INV-XOR: each outbound frame is XOR-transformed zero or one time according
+  to its receiver's state; frames for different receivers never share mutable
+  compatibility state.
+- INV-CLEAN: presence and outbound ownership are removed at most once, exactly
+  once for normal/error/panic teardown and via RAII for preemption/abort; no
+  stale entry remains after connection task ends.
+- INV-ASM: for one logical message with retained bytes `R` (metadata plus
+  body), admission succeeds iff `R <= 1,048,596`, `R + 64 <= aggregate budget`,
+  and active assembly count <= 1; charges are released on completion, expiry or
+  rejection.
+- INV-READY: no readiness line or `ready_signal` occurs unless pool setup,
+  audit and application preparation/bind succeeded; shutdown drains idle
+  clients within the configured bound and reports terminal errors.
+
+### Axioms (trusted, not verified here)
+
+- AXIOM-ALPHA2: published alpha2 crate source/API semantics for
+  `ConnectionView`, `ConnectionContext`, `PreparedApp`, `SessionRegistry`,
+  `before_send`, `MessageAssemblyState` accounting, `ServerShutdown` and
+  `wireframe_testing` are treated as documented external contracts.
+- AXIOM-TCP: loopback TCP preserves byte order and delivers full frames under
+  bounded reads/writes used by tests.
+- AXIOM-CLOCK: test deadlines are generous relative to local machine
+  scheduling; no wall-clock performance claim is made.
+
+### Methods per obligation
+
+- INV-ID / INV-STATE / INV-XOR / INV-CLEAN: lifecycle integration tests using
+  the real production builder and two overlapping real Hotline clients
+  (different handshake sub-versions and XOR/plaintext modes), `rstest`
+  parameterization, and bounded socket helpers; use
+  `wireframe_testing::spawn_wireframe_server_on` for focused lifecycle tests
+  and raw Hotline framing. Negative controls: missing state fixture, preempted
+  setup, intentional close/abort, receiver mismatch.
+- INV-ASM: `rstest` boundary tests (exact limit, one over, oversized,
+  malformed declared lengths, concurrent second partial, expired partial,
+  abandoned/released charge) plus direct `MessageAssemblyState` accounting
+  checks; compare against an independent arithmetic oracle for cap and 64-byte
+  entry charge. Negative controls mutate budgets/max message size and must fail.
+- INV-READY: existing SQLite audit/bind ordering test plus preparation/startup
+  failure test with a pre-bound listener/readiness receiver; shutdown test
+  asserting bounded drain and terminal error classification. Negative control:
+  inject failure before bind/prepare and assert no readiness/acceptance.
+- Focused tests and full gates run sequentially on the candidate worktree;
+  `make check-fmt`, `make lint`, `make test` (SQLite/PostgreSQL/wireframe-only
+  and documentation lanes), `make test-rstest-bdd-ui`, `make markdownlint`,
+  `make spelling` and `make nixie` when diagrams change. Record actual logs and
+  pass/fail evidence in this plan. No formal proof is introduced: the change is
+  a version migration with existing bounded Rust invariants; Kani and Verus
+  would not add value beyond the focused arithmetic/property tests and existing
+  verification suite.
+
+### Suggested BDD features
+
+Existing features under `tests/features/` (`wireframe_handshake.feature`,
+`wireframe_xor_compat.feature`, `wireframe_presence.feature`,
+`outbound_messaging.feature`) already cover user-visible handshake, XOR,
+presence and push behaviour. Add focused Rust integration scenarios rather than
+a new BDD framework; if a scenario is added to a feature, keep it synchronized
+with the runner and bounded deadlines.
+
+## Plan of work
+
+### EP-M1 dependency bump and compile-level API migration
+
+Update `Cargo.toml` to `wireframe = "0.4.0-alpha2"` and add
+`wireframe_testing = "0.4.0-alpha2"` to dev-dependencies. Regenerate
+`Cargo.lock` using the shared Cargo cache (no isolated cache), then verify
+`cargo metadata --locked --format-version 1` and
+`cargo tree --locked -i wireframe` show one version `0.4.0-alpha2` for both
+crates. Fix compile breakage in handler aliases,
+`Service::call(&self, ServiceRequest<'_>)`, `ConnectionContext::default()`,
+removed `app_data`/extractors, `ProtocolHooks` and `ConnectionError`/`Response`
+matches, `MessageAssembler` borrows and `PushError` variants. Keep tests
+compiling as early feedback; do not retain obsolete task-local handoff on the
+production path.
+
+### EP-M2 immutable app and connection-owned state
+
+Create a narrow shared builder seam (`src/server/wireframe/builder.rs`) that
+builds one `HotlineApp` from the shared pool, Argon2, presence and outbound
+bridge and returns an unbound `WireframeServer` with preamble/handshake hooks,
+preserving audit-before-bind and readiness announcement ordering in the daemon.
+Implement `on_connection_setup(ConnectionView<'static>)` for each connection:
+validate `HotlinePreamble`, `peer_addr`, `connection_id`; create
+connection-owned session (`Sync` mutex), XOR/client compatibility, routing
+peer/outbound identity and RAII registration guard; register the receiver's
+compatibility state in the app-owned bridge keyed by `ConnectionId`; reject
+missing/invalid setup so no handler dispatch or domain registration occurs.
+Adapt `TransactionMiddleware` to read only from
+`req.connection().state::<...>()`, with shared router and pool; preserve #250
+peer in command and error contexts. Register teardown to release state and make
+cleanup idempotent, including preemption/drop guards. Remove
+`take_current_context`/task-local registry from production and obsolete
+helpers/tests once migrated.
+
+### EP-M3 outbound frames and protocol hook
+
+Adapt `HotlineProtocol` to alpha2 `WireframeProtocol`: use `SessionRegistry` and
+`ConnectionId` from app/protocol setup, map to `OutboundConnectionId`, and
+implement one consistent adapter encoder/decoder path. Ensure `before_send`
+receives the exact wire frame on handler replies and queued pushes after codec
+wrapping, looks up the receiver's compatibility state through the weak bridge,
+and applies XOR once; preserve envelope/header correlation and physical/logical
+limits. Map `PushError::{Closed, QueueFull, RateLimited, FrameTooLarge}`
+distinctly into domain errors, handle a full setup lane immediately, and make
+disconnect fan-out/removal at most once with no strong cycles or locks held
+across awaits. Add real-socket tests for replies, directed pushes, broadcasts,
+301/302 presence and XOR/plaintext bytes.
+
+### EP-M4 assembly and budgets
+
+Configure `HotlineMessageAssembler` with an explicit `MessageAssemblyConfig`
+(`HOTLINE_LOGICAL_MESSAGE_BYTES`, `IO_TIMEOUT`, `max_concurrent_assemblies(1)`)
+in one call; keep fragmentation disabled and codec wire limits unchanged.
+Recalculate `bytes_per_connection` and `bytes_in_flight` using checked addition
+of `MESSAGE_ASSEMBLY_ENTRY_OVERHEAD_BYTES` so one exact-limit logical request
+fits while per-message cap remains unchanged. Add unit/boundary tests for
+exact-fit, one-over, declared lengths, excess/concurrent/abandoned partials,
+expiry, release of charges, and malformed/oversized frames; distinguish codec
+framing, envelope/push limits and retained partial charges.
+
+### EP-M5 focused verification, documentation and delivery
+
+Use `wireframe_testing::spawn_wireframe_server_on` / `RunningWireframeServer`
+in focused migration tests against the same production builder on SQLite and
+PostgreSQL, covering two overlapping clients and
+lifecycle/failure/preemption/abort paths; keep subprocess tests for process
+contracts. Refresh `docs/wireframe-users-guide.md` and add a
+`docs/wireframe-v0-3-0-to-v0-4-0-alpha2-migration-guide.md` with upstream
+provenance (tag commit, crates.io versions) and local adaptations; update
+`docs/CONTENTS.md`, `docs/design.md` architecture/state/budget evidence and
+`docs/roadmap.md` evidence; record coordination with 768/401/843/904/777/781.
+Run the full gates sequentially (via `scrutineer` per repository policy),
+commit checkpoints with `[skip ci]` and milestone commits without it, push via
+SSH clean environment, create draft PR titled with `(#767)`, `Closes #767` and
+`## References` containing the Lody session link, run
+`coderabbit review --agent` after milestones, and merge via `$pr-babysitting`
+once equilibrium is reached.
+
+## Milestones and plateaus
+
+`EP-M1` dependency/compile plateau:
+
+- Requirements: REQ-DEP, compile portions of REQ-A/B/C/E.
+- Acceptance: locked metadata/tree shows both crates alpha2 and `cargo check`
+  succeeds for SQLite and wireframe-only feature sets after API adaptation.
+- Recovery: revert manifest/lock/compile edits; no wire/runtime change yet.
+- Compatibility decision: none (internal dependency migration; no external
+  compatibility layer).
+
+`EP-M2` lifecycle plateau:
+
+- Requirements: REQ-A/B/D/F.
+- Acceptance: focused production-builder lifecycle tests pass; missing state
+  fails closed; startup failure never announces readiness; no task-local
+  handshake context remains in production.
+- Recovery: revert to EP-M1 commit and restore old adapter temporarily only as
+  a local branch checkpoint (not merged compatibility theatre).
+- Remaining gap: outbound framing and assembly budget changes.
+
+`EP-M3` outbound plateau:
+
+- Requirements: REQ-C (and REQ-B peer propagation).
+- Acceptance: real two-client socket tests verify replies, pushes,
+  broadcasts, disconnect fan-out, distinct XOR/plaintext bytes and error
+  mapping.
+- Remaining gap: assembly budgets and docs.
+
+`EP-M4` assembly plateau:
+
+- Requirements: REQ-E.
+- Acceptance: exact-limit and one-over/expiry/concurrency/charge-release tests
+  pass; no Hotline wire limit widened.
+
+`EP-M5` closure plateau:
+
+- Requirements: REQ-G/REQ-DOC and delivery instructions.
+- Acceptance: documented provenance, refreshed guide/index/design/roadmap,
+  focused SQLite/PostgreSQL and full gates pass; PR reviewed and merged.
+
+## Concrete steps
+
+Working directory: repository worktree root.
+
+```sh
+# EP-M1 (apply any needed Cargo.toml then regenerate resolution without --locked)
+cargo update -p wireframe --precise 0.4.0-alpha2
+cargo fetch --locked
+cargo metadata --locked --format-version 1 > /tmp/metadata.json
+cargo tree --locked -i wireframe
+cargo check --offline --locked --features "sqlite test-support"
+cargo check --offline --locked --no-default-features --features "sqlite toml test-support"
+
+# EP-M2-E4 focused tests (examples; use nextest when available)
+cargo test --offline --locked --features "sqlite test-support" --test wireframe_handshake_metadata
+cargo test --offline --locked --features "sqlite test-support" --test wireframe_memory_budgets
+cargo test --offline --locked --features "sqlite test-support" --test wireframe_xor_compat
+cargo test --offline --locked --features "sqlite test-support" --test wireframe_transaction
+
+# EP-M5 gates (sequential; delegate to scrutineer or tee with pipefail)
+set -o pipefail
+make check-fmt
+make lint
+make test
+make test-rstest-bdd-ui
+make markdownlint
+make nixie
+make spelling
+```
+
+Record gate logs under `/tmp/` using the branch name; update this section with
+actual commands and results as work proceeds.
+
+## Validation and acceptance
+
+Done means: locked builds resolve exactly `wireframe 0.4.0-alpha2` and
+`wireframe_testing 0.4.0-alpha2`; production uses one immutable prepared graph
+and no ambient handshake context; two real overlapping Hotline clients exercise
+the same graph with distinct peers/IDs/sessions/XOR state and presence
+broadcasts; lifecycle tests cover invalid/unsupported/stalled/aborted
+preambles, failed callback, pipelined request, missing state, full setup queue,
+normal/error/panic cleanup and preempted/aborted setup; no stale metadata,
+presence or outbound entries remain; startup failure cannot announce readiness;
+exact-limit assembly succeeds with 64-byte entry charge and all
+rejection/expiry/release cases pass; docs/index/design/roadmap updated with
+provenance and evidence links; and full repository gates plus focused
+SQLite/PostgreSQL tests pass with recorded logs.
+
+## Idempotence and recovery
+
+Dependency changes that need a new resolution are applied with
+`cargo update ...` (without `--locked`); validation and test commands then run
+with `--locked`; never edit `Cargo.lock` by hand. Focused tests use ephemeral
+loopback ports and bounded waits, and restore fixture resources. If a gate
+fails, keep the candidate commit, read the captured log, apply a focused fix,
+and rerun only after the fix (avoid cold builds and online installs). Temporary
+faults in budget/lifecycle tests must be reverted before any commit.
+
+## Artefacts and notes
+
+Reconnaissance facts and exact alpha2 source paths are recorded in the
+Surprises & discoveries section. Add red/green transcripts and gate log paths
+here as milestones complete.
+
+Focused lifecycle and budget logs:
+
+```plaintext
+/tmp/test-issue767-focused-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out
+/tmp/test-issue767-focused-lib-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out
+/tmp/test-issue767-lifecycle-life-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out
+```
+
+Abort lifecycle logs:
+
+```plaintext
+/tmp/test-issue767-abort-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out
+/tmp/test-pg-focused-issue767.out
+```
+
+## Interfaces and dependencies
+
+Authorized dependencies: `wireframe = "0.4.0-alpha2"` in `mxd/Cargo.toml`,
+`wireframe_testing = "0.4.0-alpha2"` in dev-dependencies. No other new
+dependency is authorized. Internally, `HotlineApp` becomes a
+`WireframeApp<BincodeSerializer, ConnectionSetupState, Envelope,
+HotlineFrameCodec>`-shaped
+app (exact state type named in implementation), with connection state value
+structured to expose `ConnectionView::state::<...>()`. The protocol bridge is
+owned by the adapter and keyed by `wireframe::session::ConnectionId`; domain
+outbound identity remains `OutboundConnectionId`. `MessageAssemblyConfig` and
+budget constructors are configured in `src/server/wireframe/builder.rs` (or the
+existing budgets module if kept). Reuse existing `HotlineCodec`,
+`HotlineTransaction`, `XorCompatibility`, `ClientCompatibility`,
+`PresenceRegistry`, `WireframeRouter`, and `OutboundMessaging`; do not
+duplicate the production route graph or create a second session registry.
+
+## Revision note
+
+- 2026-12-28: Initial ExecPlan drafted from alpha2 source/docs and baseline
+  reconnaissance; implementation not yet started.
+- 2026-12-29: Corrected the upstream tag commit to
+  `109b9b67c69c6325fba743959c817e5c0c8bdd52`, recorded EP-M1..M4 implementation
+  progress, and logged decisions D10-D12 for fail-closed invalid setup,
+  at-most-once RAII cleanup and best-effort broadcast.
+- 2026-12-30: Updated living progress with passing `sqlite test-support`
+  compile/library/focused evidence (499 lib tests, outbound/handshake/budget/
+  presence suites), corrected stale budget-test paths, approved D13 file
+  tolerance for the mandatory migration guide and focused fixtures, and
+  recorded D14 fail-fast disconnect/broadcast fan-out for bounded teardown.
+- 2026-12-30: Reconciled D7/D11/risk wording with the implemented synchronous
+  at-most-once cleanup and D14 fan-out; recorded the current 200-test
+  `wireframe::` library run and clean formatting check. Remaining work is
+  focused production-builder socket/lifecycle verification, documentation
+  refresh, and gate/delivery closure.
+- 2026-12-30: Added the focused production-builder lifecycle suites using the
+  alpha2 `wireframe_testing` harness and test-support observation hooks
+  (`build_observed_server_with_options`, setup records, teardown hook and panic
+  injection). Verified two overlapping plaintext/XOR clients over one shared
+  application, failed/stalled/aborted/invalid preambles, failed success
+  callback, pipelined first request, invalid-state fail-closed, full setup
+  queue refusal, setup preemption, bounded idle shutdown, malformed-frame
+  processing-error teardown, caught handler panic teardown ordering and
+  exact-limit fragmented assembly; updated the users guide, design/developer
+  guides, roadmap and added the v0.3.0 to v0.4.0-alpha2 migration guide with
+  provenance. Focused lifecycle/budget (14 tests) and context/outbound (14
+  tests) runs pass under `sqlite test-support`; formatting and all-test
+  compilation pass. D13 breach is recorded as D15. Full repository gates and
+  PostgreSQL runs remain.
+- 2026-12-30: Refreshed the alpha2 users guide against upstream source
+  (`PreparedApp`, `ConnectionView`, `from_fn_boxed`, `MessageAssemblyConfig`,
+  `wireframe_testing` harness, codec/fixture renames), corrected design and
+  developer guide snippets, added
+  `tests/wireframe_production_lifecycle_abort.rs` for runtime-drop RAII
+  cleanup, updated roadmap evidence and D15 statistics, and recorded passing
+  full SQLite/PostgreSQL/wireframe-only, Markdown, spelling, nixie, lint, Loom,
+  UI, verification, fuzz, member and doctest gates. Delivery (commit, push,
+  draft PR, review, merge and PR 401 blocker 5) follows.
+- 2026-12-30: Post-delivery CI/review repair: added recursion limit for Kani,
+  removed `FieldId::Name` from XOR handling with SynHX-plaintext regression
+  coverage, and applied CodeRabbit and CodeScene fixes (documented
+  helpers/modules, strict closure assertions, docs wording and examples).
+  Rebased onto `origin/main` (`4f6be42`), dropping duplicate workflow and
+  lockfile changes now supplied by PR #909. Local Kani (9 harnesses), lint,
+  formatting, documentation, workflow-contract, SQLite/PostgreSQL/
+  wireframe-only, Loom and metadata gates pass after the rebase; the repair
+  commit is complete and ready for publication.

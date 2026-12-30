@@ -39,9 +39,16 @@ struct GuardrailWorld {
     db_guard: RefCell<Option<TestDb>>,
     session: RefCell<Session>,
     reply: RefCell<Option<Result<Transaction, String>>>,
-    router: RefCell<WireframeRouter>,
+    router: WireframeRouter,
+    compat: RefCell<ConnectionCompat>,
     presence: PresenceRegistry,
     skipped: Cell<bool>,
+}
+
+#[derive(Clone)]
+struct ConnectionCompat {
+    xor: Arc<XorCompatibility>,
+    client: Arc<ClientCompatibility>,
 }
 
 impl GuardrailWorld {
@@ -54,8 +61,8 @@ impl GuardrailWorld {
             Ok(runtime) => runtime,
             Err(err) => panic!("failed to create tokio runtime: {err}"),
         };
-        let router =
-            Self::build_router(XorCompatibility::disabled(), &HandshakeMetadata::default());
+        let compat =
+            Self::build_compat(XorCompatibility::disabled(), &HandshakeMetadata::default());
         Self {
             runtime,
             peer,
@@ -63,17 +70,18 @@ impl GuardrailWorld {
             db_guard: RefCell::new(None),
             session: RefCell::new(Session::default()),
             reply: RefCell::new(None),
-            router: RefCell::new(router),
+            router: WireframeRouter::new(),
+            compat: RefCell::new(compat),
             presence: PresenceRegistry::default(),
             skipped: Cell::new(false),
         }
     }
 
-    fn build_router(xor: XorCompatibility, handshake: &HandshakeMetadata) -> WireframeRouter {
-        WireframeRouter::new(
-            Arc::new(xor),
-            Arc::new(ClientCompatibility::from_handshake(handshake)),
-        )
+    fn build_compat(xor: XorCompatibility, handshake: &HandshakeMetadata) -> ConnectionCompat {
+        ConnectionCompat {
+            xor: Arc::new(xor),
+            client: Arc::new(ClientCompatibility::from_handshake(handshake)),
+        }
     }
 
     const fn is_skipped(&self) -> bool { self.skipped.get() }
@@ -95,7 +103,7 @@ impl GuardrailWorld {
         self.session.replace(Session::default());
     }
 
-    fn set_router(&self, router: WireframeRouter) { self.router.replace(router); }
+    fn set_compat(&self, compat: ConnectionCompat) { self.compat.replace(compat); }
 
     fn send(&self, ty: TransactionType, id: u32, params: &[(FieldId, &[u8])]) {
         if self.is_skipped() {
@@ -112,8 +120,8 @@ impl GuardrailWorld {
         let peer = self.peer;
         let mut session = self.session.borrow().clone();
         let messaging = NoopOutboundMessaging;
-        let router = self.router.borrow();
-        let reply = self.runtime.block_on(router.route(
+        let compat = self.compat.borrow().clone();
+        let reply = self.runtime.block_on(self.router.route(
             &frame,
             RouteContext {
                 peer,
@@ -122,6 +130,8 @@ impl GuardrailWorld {
                 messaging: &messaging,
                 presence: &self.presence,
                 presence_connection_id: OutboundConnectionId::new(1),
+                xor: compat.xor.as_ref(),
+                client: compat.client.as_ref(),
             },
         ));
         self.session.replace(session);
@@ -198,7 +208,7 @@ fn when_synhx_login(world: &GuardrailWorld) {
         sub_version: 2,
         ..HandshakeMetadata::default()
     };
-    world.set_router(GuardrailWorld::build_router(
+    world.set_compat(GuardrailWorld::build_compat(
         XorCompatibility::disabled(),
         &handshake,
     ));
@@ -222,7 +232,7 @@ fn when_synhx_login_with_hotline_19_version(world: &GuardrailWorld) {
         sub_version: 2,
         ..HandshakeMetadata::default()
     };
-    world.set_router(GuardrailWorld::build_router(
+    world.set_compat(GuardrailWorld::build_compat(
         XorCompatibility::disabled(),
         &handshake,
     ));
@@ -353,8 +363,8 @@ fn then_xor_enabled(world: &GuardrailWorld) {
     if world.is_skipped() {
         return;
     }
-    let router = world.router.borrow();
-    assert!(router.xor().is_enabled(), "XOR encoding should be enabled");
+    let compat = world.compat.borrow();
+    assert!(compat.xor.is_enabled(), "XOR encoding should be enabled");
 }
 
 #[then("the reply contains file names")]

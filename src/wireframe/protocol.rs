@@ -1,307 +1,365 @@
 //! `WireframeProtocol` adapter for Hotline transaction routing.
 //!
-//! This module implements the [`WireframeProtocol`] trait from the wireframe
-//! library, providing connection lifecycle callbacks that integrate with the
-//! domain layer. The adapter maintains per-connection state and applies
-//! protocol-specific hooks during the connection lifecycle.
-//!
-//! # Architecture
-//!
-//! The `HotlineProtocol` adapter follows hexagonal architecture principles:
-//!
-//! - **Inbound port**: Transaction routing is handled via `WireframeApp::route()` registrations in
-//!   the server bootstrap, not within this trait.
-//! - **Lifecycle hooks**: This trait provides connection setup, frame mutation, and error handling
-//!   callbacks.
-//! - **Domain isolation**: The adapter bridges wireframe types to domain types without leaking
-//!   wireframe dependencies into domain code.
-//!
-//! # Usage
-//!
-//! Register the protocol adapter with the wireframe app:
-//!
-//! ```rust,ignore
-//! use mxd::wireframe::{compat::XorCompatibility, protocol::HotlineProtocol};
-//! use mxd::wireframe::outbound::{WireframeOutboundConnection, WireframeOutboundRegistry};
-//! use mxd::PresenceRegistry;
-//! use std::sync::Arc;
-//!
-//! let registry = Arc::new(WireframeOutboundRegistry::default());
-//! let connection = Arc::new(WireframeOutboundConnection::new(
-//!     registry.allocate_id(),
-//!     Arc::clone(&registry),
-//!     Arc::new(PresenceRegistry::default()),
-//! ));
-//! let compat = Arc::new(XorCompatibility::disabled());
-//! let protocol = HotlineProtocol::new(pool.clone(), argon2.clone(), connection, compat);
-//! let app = WireframeApp::default()
-//!     .with_protocol(protocol);
-//! ```
-//!
-//! # Note on Frame Type
-//!
-//! The wireframe library requires `Frame = Vec<u8>` and `ProtocolError = ()` for
-//! the default `WireframeApp`. The actual Hotline framing (20-byte headers,
-//! multi-fragment reassembly) is handled by the `HotlineTransaction` codec at
-//! the preamble/connection level, while the protocol hooks operate on raw bytes.
+//! One immutable application graph serves every connection, so this adapter
+//! holds only shared state. Per-connection XOR compatibility is registered in
+//! a narrow bridge keyed by Wireframe's server-allocated [`ConnectionId`] and
+//! looked up when `before_send` runs for that connection's frame. The bridge
+//! stores weak references, so a connection's state is never kept alive past
+//! its own lifetime.
 
-use std::sync::Arc;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, Weak},
+};
 
-use argon2::Argon2;
-use tracing::info;
+use tracing::warn;
 use wireframe::{
     hooks::{ConnectionContext, WireframeProtocol},
     push::PushHandle,
+    session::ConnectionId,
 };
 
 use crate::{
-    db::DbPool,
     transaction::{HEADER_LEN, parse_transaction},
-    wireframe::{compat::XorCompatibility, outbound::WireframeOutboundConnection},
+    wireframe::{codec::HotlineFrame, compat::XorCompatibility},
 };
+
+/// Weak registry mapping Wireframe connection identifiers to XOR state.
+///
+/// The application's connection setup registers the weak reference and its
+/// teardown removes it. Locks are held only for the map operation; no await
+/// occurs while the lock is held.
+#[derive(Default, Debug)]
+pub struct ConnectionCompatBridge {
+    entries: Mutex<HashMap<ConnectionId, Weak<XorCompatibility>>>,
+}
+
+impl ConnectionCompatBridge {
+    /// Create an empty compatibility bridge.
+    #[must_use]
+    pub fn new() -> Self { Self::default() }
+
+    /// Register the compatibility state for `connection_id`.
+    ///
+    /// Returns `true` when there was no previous entry for the identifier.
+    pub fn register(&self, connection_id: ConnectionId, compat: &Arc<XorCompatibility>) -> bool {
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        entries
+            .insert(connection_id, Arc::downgrade(compat))
+            .is_none()
+    }
+
+    /// Look up live compatibility state for `connection_id`.
+    #[must_use]
+    pub fn lookup(&self, connection_id: ConnectionId) -> Option<Arc<XorCompatibility>> {
+        let entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        entries.get(&connection_id).and_then(Weak::upgrade)
+    }
+
+    /// Remove the registration for `connection_id`.
+    pub fn remove(&self, connection_id: ConnectionId) {
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        entries.remove(&connection_id);
+    }
+
+    /// Return the number of registered entries, including dead weak refs.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
+    }
+
+    /// Return whether the bridge currently holds no entries.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty()
+    }
+}
 
 /// `WireframeProtocol` implementation for the Hotline protocol.
 ///
-/// This adapter provides connection lifecycle hooks that integrate with the
-/// MXD domain layer. It is registered with `WireframeApp::with_protocol()` and
-/// receives callbacks during connection setup, frame transmission, and error
-/// handling.
-///
-/// # Thread Safety
-///
-/// The protocol adapter is designed to be shared across connections. Per-
-/// connection state is managed via [`ConnectionContext`] and app data, not
-/// within this struct.
+/// The adapter is shared by every connection. `before_send` looks up the
+/// receiver's XOR state through [`ConnectionCompatBridge`] and applies the
+/// receiver-specific transformation once to each outbound transaction frame.
+/// If the connection identifier is missing or its state has been released, the
+/// frame is marked invalid so the codec rejects it instead of writing unsafe
+/// bytes.
+#[derive(Clone, Default)]
 pub struct HotlineProtocol {
-    pool: DbPool,
-    argon2: Arc<Argon2<'static>>,
-    outbound: Arc<WireframeOutboundConnection>,
-    compat: Arc<XorCompatibility>,
+    bridge: Arc<ConnectionCompatBridge>,
 }
 
 impl HotlineProtocol {
-    /// Create a new Hotline protocol adapter.
-    ///
-    /// # Arguments
-    ///
-    /// * `pool` - Database connection pool for transaction handlers.
-    /// * `argon2` - Shared Argon2 instance for password hashing.
+    /// Create a protocol adapter backed by `bridge`.
     #[must_use]
-    pub const fn new(
-        pool: DbPool,
-        argon2: Arc<Argon2<'static>>,
-        outbound: Arc<WireframeOutboundConnection>,
-        compat: Arc<XorCompatibility>,
-    ) -> Self {
-        Self {
-            pool,
-            argon2,
-            outbound,
-            compat,
-        }
-    }
+    pub const fn new(bridge: Arc<ConnectionCompatBridge>) -> Self { Self { bridge } }
 
-    /// Return a reference to the database pool.
+    /// Return the shared compatibility bridge.
     #[must_use]
-    pub const fn pool(&self) -> &DbPool { &self.pool }
-
-    /// Return a reference to the Argon2 instance.
-    #[must_use]
-    pub const fn argon2(&self) -> &Arc<Argon2<'static>> { &self.argon2 }
-
-    /// Return the outbound connection state for this protocol instance.
-    #[must_use]
-    pub const fn outbound(&self) -> &Arc<WireframeOutboundConnection> { &self.outbound }
-
-    /// Return the XOR compatibility state for this connection.
-    #[must_use]
-    pub const fn compat(&self) -> &Arc<XorCompatibility> { &self.compat }
+    pub const fn bridge(&self) -> &Arc<ConnectionCompatBridge> { &self.bridge }
 }
 
 impl WireframeProtocol for HotlineProtocol {
-    // The wireframe library's WireframeApp::with_protocol requires these exact types
-    type Frame = Vec<u8>;
+    type Frame = HotlineFrame;
     type ProtocolError = ();
 
-    fn on_connection_setup(&self, handle: PushHandle<Self::Frame>, _ctx: &mut ConnectionContext) {
-        // Connection setup is handled in the app factory via build_app(), which
-        // creates ConnectionState with session, context, and handshake metadata.
-        // Store the push handle so outbound messaging can target this connection.
-        self.outbound.register_handle(&handle);
-        info!("hotline connection established");
+    fn on_connection_setup(&self, _handle: PushHandle<Self::Frame>, ctx: &mut ConnectionContext) {
+        if ctx.connection_id().is_none() {
+            warn!("hotline connection setup missing server connection identifier");
+        }
     }
 
-    fn before_send(&self, frame: &mut Self::Frame, _ctx: &mut ConnectionContext) {
-        if !self.compat.is_enabled() {
-            return;
-        }
-        let Ok(tx) = parse_transaction(frame) else {
+    fn before_send(&self, frame: &mut Self::Frame, ctx: &mut ConnectionContext) {
+        let HotlineFrame::OutboundTransaction(_) = frame else {
             return;
         };
-        let Ok(encoded) = self.compat.encode_payload(&tx.payload) else {
+        let Some(connection_id) = ctx.connection_id() else {
+            warn!("outbound Hotline frame has no connection identifier; rejecting frame");
+            mark_invalid(frame);
             return;
         };
-        if encoded == tx.payload {
+        let Some(compat) = self.bridge.lookup(connection_id) else {
+            warn!(
+                ?connection_id,
+                "outbound Hotline frame has no live compatibility state; rejecting frame"
+            );
+            mark_invalid(frame);
             return;
+        };
+        if let Err(error) = apply_xor_compat(frame, &compat) {
+            warn!(
+                ?error,
+                ?connection_id,
+                "failed to encode outbound Hotline frame"
+            );
         }
-        let mut header_buf = [0u8; HEADER_LEN];
-        tx.header.write_bytes(&mut header_buf);
-        frame.clear();
-        frame.extend_from_slice(&header_buf);
-        frame.extend_from_slice(&encoded);
     }
 
-    fn on_command_end(&self, _ctx: &mut ConnectionContext) {
-        // Called when a request/response cycle completes. Currently a no-op.
-    }
+    fn on_command_end(&self, _ctx: &mut ConnectionContext) {}
 
-    fn handle_error(&self, _error: Self::ProtocolError, _ctx: &mut ConnectionContext) {
-        // The unit type () provides no error information, so we just log a generic message.
-        // Detailed error handling occurs in the route handlers before reaching this hook.
-    }
+    fn handle_error(&self, _error: Self::ProtocolError, _ctx: &mut ConnectionContext) {}
 
-    fn stream_end_frame(&self, _ctx: &mut ConnectionContext) -> Option<Self::Frame> {
-        // Hotline protocol does not use explicit end-of-stream frames for
-        // request/response cycles. Multi-packet streaming (e.g., file transfers)
-        // will be handled separately.
-        None
+    fn stream_end_frame(&self, _ctx: &mut ConnectionContext) -> Option<Self::Frame> { None }
+}
+
+fn mark_invalid(frame: &mut HotlineFrame) {
+    if let HotlineFrame::OutboundTransaction(bytes) = frame {
+        *frame = HotlineFrame::Invalid(std::mem::take(bytes));
     }
+}
+
+/// Apply receiver-specific XOR transformation to an outbound transaction.
+///
+/// Non-transaction frames and disabled compatibility are left untouched. A
+/// transaction that cannot be parsed or re-encoded is replaced with
+/// [`HotlineFrame::Invalid`], which the Hotline encoder rejects.
+fn apply_xor_compat(
+    frame: &mut HotlineFrame,
+    compat: &XorCompatibility,
+) -> Result<(), &'static str> {
+    let HotlineFrame::OutboundTransaction(bytes) = frame else {
+        return Ok(());
+    };
+    if !compat.is_enabled() {
+        return Ok(());
+    }
+    let Ok(tx) = parse_transaction(bytes) else {
+        *frame = HotlineFrame::Invalid(std::mem::take(bytes));
+        return Err("invalid Hotline transaction bytes");
+    };
+    let Ok(encoded) = compat.encode_payload(&tx.payload) else {
+        *frame = HotlineFrame::Invalid(std::mem::take(bytes));
+        return Err("failed to encode Hotline payload");
+    };
+    if encoded == tx.payload {
+        return Ok(());
+    }
+    let mut header_buf = [0u8; HEADER_LEN];
+    tx.header.write_bytes(&mut header_buf);
+    let mut output = Vec::with_capacity(HEADER_LEN + encoded.len());
+    output.extend_from_slice(&header_buf);
+    output.extend_from_slice(&encoded);
+    *frame = HotlineFrame::OutboundTransaction(output);
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     //! Tests for this module.
-    use rstest::{fixture, rstest};
-    use wireframe::hooks::ConnectionContext;
+
+    use rstest::rstest;
+    use wireframe::hooks::{ConnectionContext, WireframeProtocol};
 
     use super::*;
     use crate::{
-        presence::PresenceRegistry,
-        wireframe::{
-            compat::XorCompatibility,
-            outbound::{WireframeOutboundConnection, WireframeOutboundRegistry},
-            test_helpers::{dummy_pool, xor_bytes},
-        },
+        field_id::FieldId,
+        transaction::{FrameHeader, Transaction, decode_params, encode_params},
+        transaction_type::TransactionType,
+        wireframe::test_helpers::xor_bytes,
     };
 
-    #[fixture]
-    fn outbound_connection() -> Arc<WireframeOutboundConnection> {
-        let registry = Arc::new(WireframeOutboundRegistry::default());
-        let id = registry.allocate_id();
-        Arc::new(WireframeOutboundConnection::new(
-            id,
-            registry,
-            Arc::new(PresenceRegistry::default()),
-        ))
-    }
+    fn outbound_tx(bytes: Vec<u8>) -> HotlineFrame { HotlineFrame::OutboundTransaction(bytes) }
 
-    #[fixture]
-    fn compat() -> Arc<XorCompatibility> {
-        let compat = Arc::new(XorCompatibility::disabled());
-        let _ = compat.is_enabled();
-        compat
-    }
-
-    #[rstest]
-    fn protocol_can_be_created(
-        outbound_connection: Arc<WireframeOutboundConnection>,
-        compat: Arc<XorCompatibility>,
-    ) {
-        let pool = dummy_pool();
-        let argon2 = Arc::new(Argon2::default());
-
-        let protocol = HotlineProtocol::new(pool, argon2, outbound_connection, compat);
-
-        assert!(Arc::strong_count(protocol.argon2()) >= 1);
-    }
-
-    #[rstest]
-    fn protocol_shares_argon2_instance(
-        outbound_connection: Arc<WireframeOutboundConnection>,
-        compat: Arc<XorCompatibility>,
-    ) {
-        let pool = dummy_pool();
-        let argon2 = Arc::new(Argon2::default());
-        let argon2_clone = Arc::clone(&argon2);
-
-        let protocol = HotlineProtocol::new(pool, argon2, outbound_connection, compat);
-
-        assert!(Arc::ptr_eq(protocol.argon2(), &argon2_clone));
-    }
-
-    /// Lifecycle hook identifiers for parameterized testing.
-    #[derive(Debug, Clone, Copy)]
-    enum LifecycleHook {
-        HandleError,
-        StreamEndFrame,
-        OnCommandEnd,
-        BeforeSend,
-    }
-
-    #[rstest]
-    #[case::handle_error(LifecycleHook::HandleError)]
-    #[case::stream_end_frame(LifecycleHook::StreamEndFrame)]
-    #[case::on_command_end(LifecycleHook::OnCommandEnd)]
-    #[case::before_send(LifecycleHook::BeforeSend)]
-    fn lifecycle_hooks_do_not_panic(
-        #[case] hook: LifecycleHook,
-        outbound_connection: Arc<WireframeOutboundConnection>,
-        compat: Arc<XorCompatibility>,
-    ) {
-        let pool = dummy_pool();
-        let argon2 = Arc::new(Argon2::default());
-        let protocol = HotlineProtocol::new(pool, argon2, outbound_connection, compat);
-        let mut ctx = ConnectionContext;
-
-        match hook {
-            LifecycleHook::HandleError => protocol.handle_error((), &mut ctx),
-            LifecycleHook::StreamEndFrame => {
-                let frame = protocol.stream_end_frame(&mut ctx);
-                assert!(frame.is_none());
-            }
-            LifecycleHook::OnCommandEnd => protocol.on_command_end(&mut ctx),
-            LifecycleHook::BeforeSend => {
-                let mut frame = vec![0u8; 20];
-                protocol.before_send(&mut frame, &mut ctx);
-            }
-        }
-    }
-
-    #[rstest]
-    fn before_send_encodes_text_fields_when_enabled(
-        outbound_connection: Arc<WireframeOutboundConnection>,
-    ) {
-        let pool = dummy_pool();
-        let argon2 = Arc::new(Argon2::default());
-        let compat = Arc::new(XorCompatibility::enabled());
-        let protocol = HotlineProtocol::new(pool, argon2, outbound_connection, compat);
-        let mut ctx = ConnectionContext;
-
-        let payload = crate::transaction::encode_params(&[(
-            crate::field_id::FieldId::Data,
-            b"message".as_ref(),
-        )])
-        .expect("payload encodes");
+    fn sample_transaction() -> (Transaction, Vec<u8>) {
+        let payload =
+            encode_params(&[(FieldId::Data, b"message".as_ref())]).expect("payload encodes");
         let payload_len = u32::try_from(payload.len()).expect("payload length fits u32");
-        let header = crate::transaction::FrameHeader {
+        let header = FrameHeader {
             flags: 0,
             is_reply: 1,
-            ty: crate::transaction_type::TransactionType::Error.into(),
+            ty: TransactionType::Error.into(),
             id: 9,
             error: 0,
             total_size: payload_len,
             data_size: payload_len,
         };
-        let tx = crate::transaction::Transaction { header, payload };
-        let mut frame = tx.to_bytes();
+        let tx = Transaction { header, payload };
+        let bytes = tx.to_bytes();
+        (tx, bytes)
+    }
+
+    #[rstest]
+    fn bridge_registers_and_removes_live_state() {
+        let bridge = ConnectionCompatBridge::new();
+        let compat = Arc::new(XorCompatibility::enabled());
+        let id = ConnectionId::new(7);
+
+        assert!(
+            bridge.register(id, &compat),
+            "first registration must report a new entry"
+        );
+        assert!(
+            Arc::ptr_eq(&bridge.lookup(id).expect("live state"), &compat),
+            "lookup must return the registered compatibility state"
+        );
+
+        bridge.remove(id);
+        assert!(
+            bridge.lookup(id).is_none(),
+            "removed compatibility state must no longer be visible"
+        );
+        assert_eq!(bridge.len(), 0, "removal must empty the bridge");
+    }
+
+    #[rstest]
+    fn bridge_does_not_retain_dropped_state() {
+        let bridge = ConnectionCompatBridge::new();
+        let id = ConnectionId::new(8);
+        {
+            let compat = Arc::new(XorCompatibility::enabled());
+            bridge.register(id, &compat);
+        }
+
+        assert!(
+            bridge.lookup(id).is_none(),
+            "weak bridge must not retain state"
+        );
+    }
+
+    #[rstest]
+    fn before_send_fails_closed_without_connection_identity() {
+        let protocol = HotlineProtocol::default();
+        let (_, bytes) = sample_transaction();
+        let mut frame = outbound_tx(bytes.clone());
+        let mut ctx = ConnectionContext::default();
 
         protocol.before_send(&mut frame, &mut ctx);
 
-        let reply = crate::transaction::parse_transaction(&frame).expect("parse reply");
-        let params = crate::transaction::decode_params(&reply.payload).expect("decode params");
-        assert_eq!(params.len(), 1);
-        assert_eq!(params[0].0, crate::field_id::FieldId::Data);
-        let decoded = xor_bytes(&params[0].1);
-        assert_eq!(decoded, b"message");
+        assert!(
+            matches!(frame, HotlineFrame::Invalid(ref invalid) if invalid == &bytes),
+            "missing identity must mark frame invalid, got {frame:?}"
+        );
+    }
+
+    #[rstest]
+    fn xor_compat_transforms_text_fields_once() {
+        let (tx, bytes) = sample_transaction();
+        let compat = XorCompatibility::enabled();
+        let mut frame = outbound_tx(bytes);
+
+        apply_xor_compat(&mut frame, &compat).expect("XOR encode succeeds");
+
+        let HotlineFrame::OutboundTransaction(encoded) = frame else {
+            panic!("expected outbound transaction");
+        };
+        let reply = parse_transaction(&encoded).expect("parse reply");
+        assert_eq!(
+            reply.header, tx.header,
+            "XOR transformation must preserve the transaction header"
+        );
+        let params = decode_params(&reply.payload).expect("decode params");
+        assert_eq!(params.len(), 1, "reply must contain one parameter");
+        assert_eq!(
+            params[0].0,
+            FieldId::Data,
+            "reply must preserve the parameter field id"
+        );
+        assert_eq!(
+            xor_bytes(&params[0].1),
+            b"message",
+            "reply text field must be XOR-encoded exactly once"
+        );
+    }
+
+    #[rstest]
+    fn disabled_compat_leaves_transaction_unchanged() {
+        let (_, bytes) = sample_transaction();
+        let compat = XorCompatibility::disabled();
+        let mut frame = outbound_tx(bytes.clone());
+
+        apply_xor_compat(&mut frame, &compat).expect("disabled path succeeds");
+
+        assert_eq!(
+            frame,
+            HotlineFrame::OutboundTransaction(bytes),
+            "disabled compatibility must leave the transaction unchanged"
+        );
+    }
+
+    #[rstest]
+    fn malformed_transaction_marks_frame_invalid() {
+        let compat = XorCompatibility::enabled();
+        let mut frame = outbound_tx(b"bad".to_vec());
+
+        let err = apply_xor_compat(&mut frame, &compat).expect_err("malformed fails");
+
+        assert!(
+            err.contains("invalid Hotline transaction"),
+            "malformed transaction should report the parse failure, got {err}"
+        );
+        assert_eq!(
+            frame,
+            HotlineFrame::Invalid(b"bad".to_vec()),
+            "malformed transaction must be marked invalid"
+        );
+    }
+
+    #[rstest]
+    fn lifecycle_hooks_do_not_panic() {
+        let protocol = HotlineProtocol::default();
+        let mut ctx = ConnectionContext::default();
+
+        protocol.on_command_end(&mut ctx);
+        protocol.handle_error((), &mut ctx);
+        assert!(
+            protocol.stream_end_frame(&mut ctx).is_none(),
+            "no stream terminator frame is configured"
+        );
     }
 }

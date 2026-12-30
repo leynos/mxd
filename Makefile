@@ -98,7 +98,7 @@ POSTGRES_TARGET_DIR := target/postgres
 # model names a run must report as passed. See "Loom models" in
 # docs/developers-guide.md.
 LOOM_MAX_PREEMPTIONS ?= 3
-LOOM_TARGETS := --test loom_presence --test loom_context
+LOOM_TARGETS := --test loom_presence
 LOOM_EXPECTED := crates/mxd-concurrency/loom-models.txt
 LOOM_RUNNER_SRCS := scripts/run_loom_models.py $(wildcard tests/loom_runner/*.py)
 

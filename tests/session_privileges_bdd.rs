@@ -3,7 +3,6 @@
 use std::{
     cell::{Cell, RefCell},
     net::SocketAddr,
-    sync::Arc,
 };
 
 use diesel::prelude::*;
@@ -63,12 +62,7 @@ impl PrivilegeWorld {
             Ok(runtime) => runtime,
             Err(err) => panic!("failed to create tokio runtime: {err}"),
         };
-        let router = WireframeRouter::new(
-            Arc::new(XorCompatibility::disabled()),
-            Arc::new(ClientCompatibility::from_handshake(
-                &HandshakeMetadata::default(),
-            )),
-        );
+        let router = WireframeRouter::new();
         Self {
             runtime,
             peer,
@@ -118,6 +112,8 @@ impl PrivilegeWorld {
         let peer = self.peer;
         let mut session = self.session.borrow().clone();
         let messaging = NoopOutboundMessaging;
+        let xor = XorCompatibility::disabled();
+        let client = ClientCompatibility::from_handshake(&HandshakeMetadata::default());
         let reply = self.runtime.block_on(self.router.route(
             &frame,
             RouteContext {
@@ -127,6 +123,8 @@ impl PrivilegeWorld {
                 messaging: &messaging,
                 presence: &self.presence,
                 presence_connection_id: OutboundConnectionId::new(1),
+                xor: &xor,
+                client: &client,
             },
         ));
         self.session.replace(session);
@@ -195,7 +193,10 @@ fn given_unauthenticated(world: &PrivilegeWorld) {
     }
     // Session starts unauthenticated by default
     let session = world.session.borrow();
-    assert!(session.user_id.is_none());
+    assert!(
+        session.user_id.is_none(),
+        "new session must start unauthenticated"
+    );
 }
 
 #[given("the session is authenticated but unprivileged")]

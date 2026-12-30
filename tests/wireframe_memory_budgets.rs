@@ -68,6 +68,36 @@ fn build_payload_at_least(minimum_payload_len: usize) -> Result<Vec<u8>, AnyErro
     Ok(payload)
 }
 
+fn build_exact_limit_payload() -> Result<Vec<u8>, AnyError> {
+    // 16 FileName fields add 2 + 16*4 header bytes; the data lengths sum to
+    // MAX_PAYLOAD_SIZE (1 MiB) exactly, including the 64-byte assembly entry
+    // charge that alpha2 accounts separately.
+    let mut params = Vec::new();
+    let mut remaining_data = MAX_PAYLOAD_SIZE - 2 - (16 * 4);
+    for index in 0..16 {
+        let field_len = if index == 15 {
+            remaining_data
+        } else {
+            remaining_data.min(usize::from(u16::MAX))
+        };
+        remaining_data -= field_len;
+        params.push((FieldId::FileName, vec![b'x'; field_len]));
+    }
+    if remaining_data != 0 {
+        return Err(anyhow!(
+            "exact payload builder left {remaining_data} unassigned bytes"
+        ));
+    }
+    let payload = encode_params(&params)?;
+    if payload.len() != MAX_PAYLOAD_SIZE {
+        return Err(anyhow!(
+            "exact payload builder produced {} bytes, expected {MAX_PAYLOAD_SIZE}",
+            payload.len()
+        ));
+    }
+    Ok(payload)
+}
+
 fn fragmented_request(
     payload: &[u8],
     id: u32,
@@ -144,12 +174,28 @@ fn fragmented_request_within_explicit_budget_still_routes() -> Result<(), AnyErr
     }
 
     let reply = read_reply_header(&mut stream)?;
-    assert_eq!(reply.is_reply, 1);
-    assert_eq!(reply.ty, u16::from(UNKNOWN_TRANSACTION_TYPE));
-    assert_eq!(reply.id, LARGE_REQUEST_ID);
-    assert_eq!(reply.error, ERR_INTERNAL_SERVER);
-    assert_eq!(reply.total_size, 0);
-    assert_eq!(reply.data_size, 0);
+    assert_eq!(reply.is_reply, 1, "routed reply must set the reply flag");
+    assert_eq!(
+        reply.ty,
+        u16::from(UNKNOWN_TRANSACTION_TYPE),
+        "routed reply must preserve the request transaction type"
+    );
+    assert_eq!(
+        reply.id, LARGE_REQUEST_ID,
+        "routed reply must preserve the request transaction id"
+    );
+    assert_eq!(
+        reply.error, ERR_INTERNAL_SERVER,
+        "unknown transaction type must still return the internal error"
+    );
+    assert_eq!(
+        reply.total_size, 0,
+        "error reply must declare no payload bytes"
+    );
+    assert_eq!(
+        reply.data_size, 0,
+        "error reply must carry no payload bytes"
+    );
     Ok(())
 }
 
@@ -203,4 +249,39 @@ fn stalled_fragmented_request_is_disconnected_when_continuation_resumes() -> Res
         Err(error) if is_closed_io(&error) => Ok(()),
         Err(error) => Err(error.into()),
     }
+}
+
+#[expect(clippy::panic_in_result_fn, reason = "test assertions")]
+#[test]
+fn exact_limit_fragmented_request_routes_under_assembly_entry_charge() -> Result<(), AnyError> {
+    let server = common::start_server(|_: DatabaseUrl| Ok(()))?;
+    let mut stream = connect_and_handshake(server.bind_addr())?;
+    let payload = build_exact_limit_payload()?;
+    let fragments = fragmented_request(&payload, 7004, MAX_FRAME_DATA)?;
+    assert_eq!(
+        fragments.len(),
+        32,
+        "exact 1 MiB payload must fragment into 32 physical frames"
+    );
+
+    for fragment in fragments {
+        stream.write_all(&fragment)?;
+    }
+
+    let reply = read_reply_header(&mut stream)?;
+    assert_eq!(
+        reply.is_reply, 1,
+        "exact-limit reply must set the reply flag"
+    );
+    assert_eq!(
+        reply.ty,
+        u16::from(UNKNOWN_TRANSACTION_TYPE),
+        "exact-limit reply must preserve transaction type"
+    );
+    assert_eq!(reply.id, 7004, "exact-limit reply must preserve id");
+    assert_eq!(
+        reply.error, ERR_INTERNAL_SERVER,
+        "exact-limit unknown transaction must route and return internal error"
+    );
+    Ok(())
 }

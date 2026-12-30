@@ -1,11 +1,11 @@
 //! Public routing entrypoint for wireframe transactions.
 //!
-//! `WireframeRouter` is the sole `pub` routing entrypoint. It embeds a
-//! `CompatibilityLayer` that orchestrates request and reply compatibility
-//! hooks, ensuring every routed transaction passes through the same
+//! `WireframeRouter` is the sole `pub` routing entrypoint. It is stateless and
+//! shared by every connection; per-connection compatibility state is passed in
+//! through [`RouteContext`]. Every routed transaction passes through the same
 //! compatibility pipeline.
 
-use std::{net::SocketAddr, sync::Arc};
+use std::net::SocketAddr;
 
 use crate::{
     commands::{Command, CommandContext},
@@ -27,23 +27,17 @@ use crate::{
 
 /// Public routing entrypoint for wireframe transactions.
 ///
-/// The router owns the XOR and client compatibility state for the
-/// connection and creates a `CompatibilityLayer` on each call to
-/// [`route`](Self::route). This guarantees that every transaction
-/// passes through the same request and reply hooks regardless of
-/// which code path dispatches it.
-#[derive(Clone)]
-pub struct WireframeRouter {
-    xor: Arc<XorCompatibility>,
-    client: Arc<ClientCompatibility>,
-}
+/// The router holds no per-connection state and creates a `CompatibilityLayer`
+/// on each call to [`route`](Self::route). This guarantees that every
+/// transaction uses the receiver's connection-scoped compatibility state and
+/// passes through the same request and reply hooks.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WireframeRouter;
 
 impl WireframeRouter {
-    /// Construct a router with the given compatibility state.
+    /// Construct a stateless router.
     #[must_use]
-    pub const fn new(xor: Arc<XorCompatibility>, client: Arc<ClientCompatibility>) -> Self {
-        Self { xor, client }
-    }
+    pub const fn new() -> Self { Self }
 
     /// Route a raw transaction frame through the compatibility
     /// pipeline and domain command dispatcher.
@@ -63,8 +57,10 @@ impl WireframeRouter {
             messaging,
             presence,
             presence_connection_id,
+            xor,
+            client,
         } = context;
-        let request_compat = compat_layer::RequestCompatibility::new(&self.xor, &self.client);
+        let request_compat = compat_layer::RequestCompatibility::new(xor, client);
 
         let (header, tx_type, cmd) = match Self::prepare_command(frame, peer, &request_compat) {
             Ok(parsed) => parsed,
@@ -72,9 +68,9 @@ impl WireframeRouter {
         };
         // Select strategy after request hooks so login version metadata affects
         // the first login dispatch.
-        let client_kind = self.client.kind();
+        let client_kind = client.kind();
         let auth_strategy = auth_strategy_for_client(client_kind);
-        let login_reply_augmenter = ClientCompatibilityLoginReplyAugmenter::new(&self.client);
+        let login_reply_augmenter = ClientCompatibilityLoginReplyAugmenter::new(client);
         let compat_layer = CompatibilityLayer::new(auth_strategy, &login_reply_augmenter);
 
         #[cfg(test)]
@@ -127,17 +123,9 @@ impl WireframeRouter {
             .map_err(|e| handle_command_parse_error(peer, &header, e))?;
         Ok((header, tx_type, command))
     }
-
-    /// Read-only access to the XOR compatibility state.
-    #[must_use]
-    pub fn xor(&self) -> &XorCompatibility { self.xor.as_ref() }
 }
 
-/// Reduced routing context for the domain dispatch path.
-///
-/// Unlike the previous `RouteContext`, this struct does not carry
-/// compatibility state — that is owned by the
-/// [`WireframeRouter`] and its embedded `CompatibilityLayer`.
+/// Routing context for one connection's domain dispatch path.
 pub struct RouteContext<'a> {
     /// Remote peer socket address.
     pub peer: SocketAddr,
@@ -151,6 +139,10 @@ pub struct RouteContext<'a> {
     pub presence: &'a PresenceRegistry,
     /// Adapter-owned connection identifier for presence snapshots.
     pub presence_connection_id: OutboundConnectionId,
+    /// Per-connection XOR compatibility state.
+    pub xor: &'a XorCompatibility,
+    /// Per-connection client compatibility policy.
+    pub client: &'a ClientCompatibility,
 }
 
 #[cfg(test)]

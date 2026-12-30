@@ -86,11 +86,12 @@ invocations.
 
 ### Shared-state kernels (`mxd-concurrency`)
 
-Two pieces of server state are shared between connection tasks behind a lock:
-the presence table behind `mxd::presence::PresenceRegistry`, and the task-keyed
-connection-context registry behind `mxd::wireframe::connection`. Their logic
-lives in `crates/mxd-concurrency` as `presence::PresenceTable` and
-`context::ContextRegistry`, and the `mxd` crate calls them.
+The server's shared mutable state behind a lock is the presence table behind
+`mxd::presence::PresenceRegistry`. Its logic lives in `crates/mxd-concurrency`
+as `presence::PresenceTable`, and the `mxd` crate calls it. Wireframe 0.4.0
+alpha2 supplies the session and push-handle registry (`SessionRegistry`) and
+lends each connection an immutable `ConnectionView` plus a setup-owned state
+value, so `mxd` no longer keeps a task-keyed connection-context registry.
 
 The separate crate exists for model checking. The `mxd` crate cannot be built
 under `--cfg loom`, because Tokio compiles its networking out in that
@@ -98,13 +99,11 @@ configuration, so logic that Loom is to check has to build without Tokio. The
 kernel crate has no dependencies, and its lock resolves to `loom::sync::Mutex`
 under `--cfg loom` and to `std::sync::Mutex` otherwise.
 
-What stays in `mxd` is the environment around the kernels: the process-wide
-`OnceLock` holding the context registry, Tokio task identifiers and task-local
-storage, protocol ordering of peer lists and snapshots, and the mapping of an
-exhausted presence-ID space to `TransactionError`. The Loom models, the lane
-that runs them and the bounds they explore are described in
-`docs/verification-strategy.md` and in "Loom models" in
-`docs/developers-guide.md`.
+What stays in `mxd` is the environment around the kernel: protocol ordering of
+peer lists and snapshots, and the mapping of an exhausted presence-ID space to
+`TransactionError`. The Loom models, the lane that runs them and the bounds
+they explore are described in `docs/verification-strategy.md` and in "Loom
+models" in `docs/developers-guide.md`.
 
 ### Runtime selection via feature flags
 
@@ -211,14 +210,15 @@ the runtime now leans on `on_preamble_decode_success`,
 `on_preamble_decode_failure`, and `preamble_timeout` to emit Hotline reply
 codes and apply the five-second idle cap without local patches.
 
-The handshake handler now also captures the negotiated sub-protocol ID and
-sub-version in a task-scoped registry keyed by the Tokio task running the
-connection. The Wireframe app builder copies that metadata into per-connection
-state and app data so downstream routing can gate compatibility shims (for
-example, Synapse Hotline X (SynHX) vs Hotline 1.9 quirks) without reparsing the
-preamble. Entries are cleared on connection teardown to prevent leakage between
-sessions while keeping the data available for the full lifetime of each
-connection.
+The handshake preamble is retained by Wireframe's accept path and lent to the
+application's `on_connection_setup` callback inside a `ConnectionView`. The
+callback reads the negotiated sub-protocol ID and sub-version from the decoded
+`HotlinePreamble` and stores the resulting `HandshakeMetadata` and
+compatibility policies in connection-owned setup state. Downstream routing,
+middleware and outbound protocol hooks consult that state and the narrow
+`ConnectionId`-keyed compatibility bridge without reparsing the preamble or
+using task-local/app-data hand-off. Teardown and the RAII registration guard
+release the state at connection end so nothing leaks between sessions.
 
 Handshake metadata and login payloads now feed a `ClientCompatibility` policy
 in the wireframe adapter. The handshake sub-version is reserved for SynHX
@@ -241,11 +241,14 @@ per-connection exclusive OR (XOR) compatibility flag (`XorCompatibility`).
 Inbound routing (`process_transaction_bytes`) decodes parameter payloads: when
 any text field is invalid UTF-8 but becomes valid after exclusive OR (XOR), the
 connection is marked as XOR-enabled and the payload is rewritten with decoded
-bytes. Outbound replies are re-encoded in `HotlineProtocol::before_send`
-whenever the flag is enabled, ensuring responses match the client expectation.
-Only text-bearing fields (login, password, data/message, news
-path/title/poster, news data flavor/body, and file names) are transformed;
-numeric and binary payloads are left untouched.
+bytes. Outbound replies and queued pushes are re-encoded in
+`HotlineProtocol::before_send` whenever the flag is enabled, after
+serialization and codec wrapping and exactly once per frame, ensuring responses
+match the client expectation. Only text-bearing fields (login, password,
+data/message, news path/title/poster, news data flavor/body, and file names)
+are transformed; numeric and binary payloads are left untouched. Display names
+(`FieldId::Name`) are excluded because SynHX sends them in plaintext; encoded
+credentials are decoded without transforming the accompanying display name.
 
 The handshake sub-version does not yet provide a reliable XOR signal, so
 detection is heuristic and locked in per connection after the first successful
@@ -289,11 +292,12 @@ that is still marked partial or planned.
   `server::outbound::{OutboundTransport, OutboundMessaging}` traits to emit
   replies and push notifications without importing `wireframe` types. The
   `ReplyBuffer` adapter captures per-request replies for both the legacy and
-  wireframe runtimes. The wireframe adapter provides
-  `WireframeOutboundMessaging`, backed by `PushHandle` queues and a registry
-  keyed by `OutboundConnectionId`, and registers per-connection push handles
-  during `WireframeProtocol::on_connection_setup` so outbound delivery stays at
-  the adapter boundary.
+  wireframe runtimes. Wireframe alpha2 publishes each connection's push handle
+  in its shared `SessionRegistry` before setup runs, so the wireframe adapter's
+  `WireframeOutboundMessaging` maps domain `OutboundConnectionId` values onto
+  those server-allocated `ConnectionId` entries instead of owning a second
+  registry. Connection setup builds the connection-owned outbound state and its
+  at-most-once cleanup guard, keeping outbound delivery at the adapter boundary.
 
 Overall, this hexagonal architecture provides clear **extension points**: new
 protocol commands can be added by creating new domain handlers and registering
@@ -322,35 +326,34 @@ identified by a numeric transaction type (e.g. 107 for Login, 200 for file
 list, etc.). Wireframe allows us to declare routes for these IDs in a
 declarative way. Conceptually, MXD’s Wireframe setup looks like:
 
-```rust
-WireframeServer::new(|| {
-    WireframeApp::new()
-        .with_preamble::<HotlineHandshake>()             // custom handshake for "TRTP" protocol
-        .serializer(HotlineFrameSerializer)             // custom frame parser for 20-byte header
-        .route(TransactionType::Login, handle_login)
-        .route(TransactionType::GetFileNameList, handle_get_file_list)
-        .route(TransactionType::PostNewsArticle, handle_post_news)
-        // ... routes for other transactions ...
-        .wrap(LoggingMiddleware)                        // e.g. log each request
-})
-.bind(cfg.bind_address)?
-.run()
-.await?;
+```rust,ignore
+// The production builder is the single route/middleware graph.
+let builder = ApplicationBuilder { pool, argon2, presence };
+let server = builder.build_server()?;
+let (bound, _) = ApplicationBuilder::bind(server, cfg.bind_address)?;
+let (addr, shutdown, ready_rx) =
+    ApplicationBuilder::spawn_bound(bound).await?;
+// Announce readiness only after ready_rx resolves.
+let _ = (addr, shutdown, ready_rx);
 ```
 
-In this design, the **WireframeApp** is configured with a custom
-`HotlineHandshake` preamble and a `HotlineFrameSerializer`. The handshake
-ensures that when a new client connects, the first 12-byte greeting (`"TRTP"`
-magic and version info) is read and validated before proceeding. Wireframe
-invokes the handshake handler, which checks the protocol ID and version and
-sends the appropriate 8-byte reply (error code 0 for success, or an error code
-for mismatches). This logic mirrors the custom handshake previously implemented
-with raw Tokio (reading from the socket and writing `HANDSHAKE_OK` or an
-error), but now it is encapsulated as a formal **Preamble** in the adapter. The
-implemented `HotlinePreamble` (`src/wireframe/preamble.rs`) performs this
-validation during bincode decoding so Wireframe halts malformed connections
-before any routing occurs. Success/failure reply hooks remain separate work in
-the handshake step.
+The v0.4.0-alpha2 runtime prepares that application once per server and shares
+it across workers; per-connection state is created by `on_connection_setup`
+from the `ConnectionView` (published connection id, real peer address and
+decoded `HotlinePreamble`) and removed by teardown or the connection-owned drop
+guard. The handshake ensures that when a new client connects, the first 12-byte
+greeting (`"TRTP"` magic and version info) is read and validated before
+proceeding. Wireframe invokes the handshake handler, which checks the protocol
+ID and version and sends the appropriate 8-byte reply (error code 0 for
+success, or an error code for mismatches). This logic mirrors the custom
+handshake previously implemented with raw Tokio (reading from the socket and
+writing `HANDSHAKE_OK` or an error), but now it is encapsulated as a formal
+**Preamble** in the adapter. The implemented `HotlinePreamble`
+(`src/wireframe/preamble.rs`) performs this validation during bincode decoding
+so Wireframe halts malformed connections before any routing occurs. Preamble
+success and failure callbacks write the Hotline reply bytes, map validation
+failures to Hotline error codes, and enforce the five-second timeout; callback
+errors end the connection before application setup runs.
 
 #### Handshake sequence
 
@@ -427,12 +430,14 @@ reuse of common features:
   connection ID and user, sending structured logs (which can feed into journald
   as described later).
 
-- *Connection State*: Wireframe allows storing per-connection state (like our
-  `Session` struct) and making it available to handlers via extractors. We plan
-  to integrate `Session` (containing user ID, permissions, etc.) as shared
-  state so that handlers can easily access the authenticated user and, for
-  example, broadcast messages to all connected sessions via Wireframe’s
-  connection management.
+- *Connection State*: Wireframe lends each accepted connection a
+  `ConnectionView` carrying its published `ConnectionId`, real peer address and
+  decoded preamble. `on_connection_setup` returns one `Send + Sync + 'static`
+  connection-owned state value, and middleware and handlers read it through
+  `request.connection().state::<T>()`. MXD stores `Session` (user ID,
+  permissions, and connection flags), negotiated compatibility state and
+  outbound identity there, so a shared immutable application never mixes state
+  between connections.
 
 - *Parallelism*: The server runs on Tokio with a pool of worker tasks (by
   default equal to CPU cores)(
@@ -474,16 +479,15 @@ Configuration loading lives inside `WireframeBootstrap`, a small struct that
 resolves the textual `bind` argument into a `SocketAddr`, records the parsed
 state, and applies the Wireframe accept-loop back-off defaults.
 
-Each worker receives a `WireframeApp` via a closure that captures an
-`Arc<AppConfig>` and registers it as shared application data. This keeps the
-merged configuration accessible to future Wireframe extractors (for example,
-handshake handlers or push queues) without inventing an extra wrapper type. The
-adapter therefore still conforms to the ports-and-adapters plan: the Wireframe
-runtime owns transport-level concerns (listener binding, accept-loop back-off,
-lifecycle logging) while the domain code remains unaware of the new binary.
-Future tasks will extend the bootstrapper to register the Hotline handshake,
-serializer, and transaction routes, but those components now have a concrete
-entry point rather than a design-only placeholder.
+`WireframeBootstrap` builds one immutable `WireframeApp` from the shared
+`DbPool`, Argon2 instance and `PresenceRegistry`, without an `AppConfig`-style
+application-data payload. The prepared graph is shared by every worker;
+connection-scoped values (session, peer, compatibility state, outbound
+identity) are produced by `on_connection_setup` and lent to middleware through
+`ConnectionView::state`. The adapter therefore still conforms to the
+ports-and-adapters plan: the Wireframe runtime owns transport-level concerns
+(listener binding, accept-loop back-off, lifecycle logging) while the domain
+code remains unaware of the new binary.
 
 Figure 1 illustrates how the bootstrapper ties together CLI parsing,
 configuration state, and the Wireframe runtime components.
@@ -508,7 +512,7 @@ classDiagram
         +parse() Cli
     }
     class WireframeServer {
-        +new(app_factory) WireframeServer
+        +from_app(app) WireframeServer
         +accept_backoff(backoff: BackoffConfig) WireframeServer
         +bind(addr: SocketAddr) WireframeServer
         +local_addr() Option<SocketAddr>
@@ -516,13 +520,13 @@ classDiagram
     }
     class WireframeApp {
         +default() WireframeApp
-        +app_data(config: Arc<AppConfig>) WireframeApp
+        +on_connection_setup(handler) WireframeApp
+        +on_connection_teardown(handler) WireframeApp
     }
     WireframeBootstrap --> BackoffConfig
     WireframeBootstrap --> AppConfig : prepare(config)
     WireframeBootstrap --> WireframeServer : run()
-    WireframeServer --> WireframeApp : new(app_factory)
-    WireframeApp --> AppConfig : app_data(config)
+    WireframeServer --> WireframeApp : from_app(app)
     Cli --> AppConfig
     Cli --> Command
 ```
@@ -585,21 +589,26 @@ The supporting internal APIs are split along the same seam:
   first-frame and continuation payloads emitted by `HotlineFrameCodec` and
   turns them into `ParsedFrameHeader` values consumed by Wireframe's
   budget-enforcement and logical reassembly machinery.
-- `explicit_memory_budgets` in `src/server/wireframe/budgets.rs` is a
-  `const fn` that derives `MemoryBudgets` from `HOTLINE_LOGICAL_MESSAGE_BYTES`,
-  which is the 20-byte Hotline header plus the 1 MiB logical payload limit. It
-  assigns that same value to `bytes_per_message`, `bytes_per_connection`, and
-  `bytes_in_flight`, matching the legacy constraint that a connection carries
-  at most one in-flight logical Hotline transaction.
+- `explicit_memory_budgets` in `src/server/wireframe/builder.rs` is a
+  `const fn` that derives `MemoryBudgets` from `HOTLINE_LOGICAL_MESSAGE_BYTES`
+  (the 20-byte Hotline header plus the 1 MiB logical payload limit) and the
+  64-byte alpha2 assembly entry overhead. The per-message budget is
+  `HOTLINE_LOGICAL_MESSAGE_BYTES`; the per-connection and in-flight aggregate
+  budgets are
+  `HOTLINE_LOGICAL_MESSAGE_BYTES + MESSAGE_ASSEMBLY_ENTRY_OVERHEAD_BYTES`,
+  computed with checked addition so one exact-limit partial plus its entry
+  charge fits without overflow. `explicit_message_assembly_config` sets a
+  per-message cap of `HOTLINE_LOGICAL_MESSAGE_BYTES`, expiry `IO_TIMEOUT`, and
+  one concurrent assembly per connection.
 
 The Wireframe app deliberately keeps `.fragmentation(None)` so Hotline's native
 wire contract remains the only on-the-wire fragmentation mechanism. Roadmap
-item 1.7.1 nevertheless enables explicit `MemoryBudgets` on the adapter. All
-three budget dimensions collapse to the same logical request envelope:
-`HEADER_LEN + MAX_PAYLOAD_SIZE` (20 bytes plus up to 1 MiB of payload). That
-matches the legacy invariant that one connection can have at most one
-fragmented request in flight at a time, so `bytes_per_message`,
-`bytes_per_connection`, and `bytes_in_flight` all share the same ceiling.
+item 1.7.1 nevertheless enables explicit `MemoryBudgets` and alpha2
+`MessageAssemblyConfig` on the adapter. The logical request envelope is
+`HEADER_LEN + MAX_PAYLOAD_SIZE` (20 bytes plus up to 1 MiB of payload), while
+the aggregate budgets add the 64-byte entry charge because alpha2 charges that
+overhead for every buffered partial, even an empty one. Single-frame messages
+that complete immediately bypass the assembly budget.
 
 `HotlineFrameCodec::max_frame_length()` now reports that logical envelope size
 rather than the 32 KiB physical frame size. Physical Hotline frames are still
@@ -608,11 +617,13 @@ logical value prevents Wireframe's derived assembly defaults from silently
 clamping reassembled Hotline requests below the existing 1 MiB protocol limit.
 
 To preserve the legacy stalled-fragment semantics, the frame codec tracks a
-five-second deadline between physical fragments. A continuation that arrives
-after that gap, or with mismatched header fields, closes the connection instead
-of routing partial state. Because transport fragmentation remains disabled, the
-server does not proactively reap an otherwise idle partial request before the
-client resumes; the timeout is enforced when the next continuation is observed.
+five-second deadline between physical fragments fixed at the first fragment. A
+continuation that arrives after that gap, or with mismatched header fields,
+closes the connection instead of routing partial state. Alpha2's runtime also
+polls `MessageAssemblyState::next_expiry` during idle reads and push writes and
+purges expired assemblies, so an abandoned partial releases its charged bytes
+at the configured expiry even when no continuation arrives. Transport
+fragmentation remains disabled.
 
 **Outbound encoding parity.** `HotlineTransaction` implements `bincode::Encode`
 by emitting one or more physical frames. Payloads larger than `MAX_FRAME_DATA`

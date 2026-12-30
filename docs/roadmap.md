@@ -282,18 +282,26 @@ and explicit dependencies. Timeframes are intentionally omitted.
   runs Stateright models, selected Kani harnesses, and TLC specs, publishing
   counterexample traces as build artefacts. Dependencies: 1.6.1.
 
-### 1.7. Adopt wireframe v0.3.0 runtime and tooling capabilities
+### 1.7. Adopt wireframe v0.4.0-alpha2 runtime and tooling capabilities
 
 - [x] 1.7.1. Configure explicit `MemoryBudgets` for the wireframe app using
   Hotline transaction and streaming limits. Acceptance: `mxd-wireframe-server`
   sets per-message, per-connection, and in-flight budgets explicitly, oversized
   or stalled fragmented inputs are disconnected predictably, and integration
   tests cover soft-pressure and hard-cap behaviour. Dependencies: 1.3.2, 1.6.1.
-- [ ] 1.7.2. Add regression coverage for the v0.3.0 budgeting and
-  fragmentation controls using `wireframe::testkit`. Acceptance: low-level
-  transport tests use partial-frame, fragment, and slow-I/O helpers instead of
-  bespoke scaffolding and assert message-assembly outcomes without panicking.
-  Dependencies: 1.7.1.
+- [x] 1.7.2. Add regression coverage for the v0.4.0-alpha2 budgeting and
+  assembly controls using the published `wireframe_testing` lifecycle harness.
+  Acceptance: focused real-socket and budget tests assert exact-limit assembly
+  under the 64-byte entry charge, rejection of oversized and excess partials,
+  expiry and charge release without widening the Hotline wire limits. The
+  alpha2 low-level `drive_with_*` in-memory helpers still target the deprecated
+  per-connection builder and cannot carry an accepted preamble; their adoption
+  remains under 1.7.4 and issue #843. Dependencies: 1.7.1. Evidence:
+  `tests/wireframe_memory_budgets.rs`, `src/server/wireframe/budgets.rs`, and
+  focused lifecycle suites from issue #767
+  (`tests/wireframe_production_lifecycle.rs`,
+  `tests/wireframe_production_lifecycle_life.rs`, and
+  `tests/wireframe_production_lifecycle_abort.rs`).
 - [ ] 1.7.3. Introduce a wireframe client streaming harness built on
   `call_streaming`, `receive_streaming`, and `send_streaming`. Acceptance: the
   harness exercises multi-frame request and response flows against

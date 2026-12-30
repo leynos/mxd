@@ -70,12 +70,7 @@ impl PresenceWorld {
         let runtime = Runtime::new().unwrap_or_else(|error| panic_runtime_new(&error));
         Self {
             runtime,
-            router: WireframeRouter::new(
-                Arc::new(XorCompatibility::disabled()),
-                Arc::new(ClientCompatibility::from_handshake(
-                    &HandshakeMetadata::default(),
-                )),
-            ),
+            router: WireframeRouter::new(),
             pool: RefCell::new(dummy_pool()),
             db_guard: RefCell::new(None),
             presence: PresenceRegistry::default(),
@@ -115,6 +110,8 @@ impl PresenceWorld {
         let session = sessions
             .entry(label.to_owned())
             .or_insert_with(session_for_label);
+        let xor = XorCompatibility::disabled();
+        let client = ClientCompatibility::from_handshake(&HandshakeMetadata::default());
         let reply = self.runtime.block_on(self.router.route(
             &frame,
             RouteContext {
@@ -124,6 +121,8 @@ impl PresenceWorld {
                 messaging: &self.messaging,
                 presence: &self.presence,
                 presence_connection_id: connection_id_for_label(label),
+                xor: &xor,
+                client: &client,
             },
         ));
         let parsed = parse_transaction(&reply).map_err(|error| error.to_string());

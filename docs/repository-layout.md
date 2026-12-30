@@ -130,6 +130,8 @@ Documentation is organized by purpose and audience.
 - `whitaker-users-guide.md` — Whitaker component guide.
 - `wireframe-users-guide.md` — Wireframe library guide.
 - `wireframe-v0-2-0-to-v0-3-0-migration-guide.md` — Wireframe v0.3.0 migration.
+- `wireframe-v0-3-0-to-v0-4-0-alpha2-migration-guide.md` — Wireframe alpha2
+  migration and provenance.
 
 ### Planning and process
 

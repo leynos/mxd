@@ -109,6 +109,11 @@ Detailed guides for specific development concerns.
   usage guide.
 - [`wireframe-v0-2-0-to-v0-3-0-migration-guide.md`](wireframe-v0-2-0-to-v0-3-0-migration-guide.md)
   — Migrating from Wireframe v0.2.0 to v0.3.0.
+- [`wireframe-v0-3-0-to-v0-4-0-alpha2-migration-guide.md`][wireframe-migration]
+  — Migrating from Wireframe v0.3.0 to v0.4.0-alpha2 with provenance and local
+  mxd adaptations.
+
+[wireframe-migration]: wireframe-v0-3-0-to-v0-4-0-alpha2-migration-guide.md
 
 ## Planning and roadmap
 

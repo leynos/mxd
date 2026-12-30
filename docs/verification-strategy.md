@@ -123,10 +123,9 @@ under `--cfg loom` and to the standard library's otherwise. Production calls
 those kernels, so the models exercise the code the server runs rather than a
 copy of it.
 
-| Kernel                     | Production caller                                  | Models                                          |
-| -------------------------- | -------------------------------------------------- | ----------------------------------------------- |
-| `presence::PresenceTable`  | `mxd::presence::PresenceRegistry`                  | `crates/mxd-concurrency/tests/loom_presence.rs` |
-| `context::ContextRegistry` | `mxd::wireframe::connection`'s task-keyed registry | `crates/mxd-concurrency/tests/loom_context.rs`  |
+| Kernel                    | Production caller                 | Models                                          |
+| ------------------------- | --------------------------------- | ----------------------------------------------- |
+| `presence::PresenceTable` | `mxd::presence::PresenceRegistry` | `crates/mxd-concurrency/tests/loom_presence.rs` |
 
 The models assert:
 
@@ -134,20 +133,15 @@ The models assert:
   sees the other as a peer exactly as some serial order would have it;
 - a departure racing an arrival leaves a result one of the two serial orders
   produces;
-- an updating connection keeps its presence ID beside an arrival;
-- a reader never sees an entry without its assigned ID; and
-- concurrent connection tasks each see and remove only their own context,
-  while another live connection's context survives.
+- an updating connection keeps its presence ID beside an arrival; and
+- a reader never sees an entry without its assigned ID.
 
 Each model uses two threads, the model's own included, and runs at
-`LOOM_MAX_PREEMPTIONS=3`. Every model builds a fresh table or registry, so no
-state survives from one explored interleaving to the next.
+`LOOM_MAX_PREEMPTIONS=3`. Every model builds a fresh table, so no state
+survives from one explored interleaving to the next.
 
 Outside the model, by design:
 
-- the process-wide `OnceLock` holding the context registry, Tokio's task
-  identifiers and task-local storage, which are the environment the kernel is
-  called from;
 - the routes' shared session, a `tokio::sync::Mutex`. Loom cannot schedule
   Tokio's own primitives from a downstream crate. The session's gating
   semantics are covered by the Stateright session model instead; and
@@ -157,13 +151,12 @@ Assurance is bounded. Loom explores every interleaving within its preemption
 bound for the participants each model names. That is a strong statement about a
 bounded space, not a proof for all executions.
 
-Each assertion was shown able to fail. Five mutations were each applied alone
+Each assertion was shown able to fail. Four mutations were each applied alone
 and rejected: splitting the upsert's or the removal's critical section in two,
-reallocating an updating connection's ID, inserting an entry before assigning
-its ID, and storing a context by copying the map out of the lock and back. The
-two split critical sections and the copy-on-write store can only be observed
-between two acquisitions of the lock, so their rejection shows the models
-explore interleavings rather than run one.
+reallocating an updating connection's ID, and inserting an entry before
+assigning its ID. The two split critical sections can only be observed between
+two acquisitions of the lock, so their rejection shows the models explore
+interleavings rather than run one.
 
 ## TLA+ specifications
 

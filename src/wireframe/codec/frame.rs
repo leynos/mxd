@@ -1,10 +1,11 @@
 //! Wireframe frame codec for Hotline transactions.
 //!
-//! This adapter bridges the Hotline framing logic to wireframe's `FrameCodec`
-//! interface by converting between raw Hotline transaction bytes and
-//! bincode-encoded `Envelope` payloads. Inbound decoding surfaces physical
-//! Hotline frames to Wireframe's protocol-level `MessageAssembler`, while
-//! outbound encoding preserves the existing logical transaction writer.
+//! This adapter bridges Hotline framing to wireframe's `FrameCodec` interface.
+//! Inbound frames carry a serialized `Envelope` so wireframe's serializer and
+//! message assembler can tolerate protocol assembly. Outbound frames carry the
+//! raw Hotline transaction after serialization and codec wrapping, letting the
+//! protocol hook apply the receiver-specific XOR transformation exactly once
+//! before the encoder writes physical Hotline frames.
 
 use std::{
     io,
@@ -35,6 +36,29 @@ use crate::{
     },
 };
 
+/// A Hotline frame in one of the three shapes wireframe can hand to hooks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HotlineFrame {
+    /// Serialized `Envelope` decoded from the physical Hotline frame stream.
+    InboundEnvelope(Vec<u8>),
+    /// Raw Hotline transaction bytes ready for protocol hooks and encoding.
+    OutboundTransaction(Vec<u8>),
+    /// Bytes that could not be decoded from a wrapped payload.
+    Invalid(Vec<u8>),
+}
+
+impl HotlineFrame {
+    /// Return the bytes used for push frame-size accounting.
+    #[must_use]
+    pub fn payload(&self) -> &[u8] {
+        match self {
+            Self::InboundEnvelope(bytes)
+            | Self::OutboundTransaction(bytes)
+            | Self::Invalid(bytes) => bytes,
+        }
+    }
+}
+
 /// Wireframe `FrameCodec` implementation for Hotline transactions.
 #[derive(Clone, Debug, Default)]
 pub struct HotlineFrameCodec;
@@ -58,7 +82,7 @@ impl HotlineFrameDecoder {
 }
 
 impl Decoder for HotlineFrameDecoder {
-    type Item = Vec<u8>;
+    type Item = HotlineFrame;
     type Error = io::Error;
 
     fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
@@ -79,7 +103,7 @@ impl Decoder for HotlineFrameDecoder {
         let bytes = envelope
             .to_bytes()
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
-        Ok(Some(bytes))
+        Ok(Some(HotlineFrame::InboundEnvelope(bytes)))
     }
 }
 
@@ -95,13 +119,28 @@ impl HotlineFrameEncoder {
     fn new() -> Self { Self { inner: HotlineCodec::new() } }
 }
 
-impl Encoder<Vec<u8>> for HotlineFrameEncoder {
+impl Encoder<HotlineFrame> for HotlineFrameEncoder {
     type Error = io::Error;
 
-    fn encode(&mut self, item: Vec<u8>, dst: &mut BytesMut) -> Result<(), Self::Error> {
-        let (envelope, _) = Envelope::from_bytes(&item)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
-        let payload = envelope.into_parts().into_payload();
+    fn encode(&mut self, item: HotlineFrame, dst: &mut BytesMut) -> Result<(), Self::Error> {
+        let payload = match item {
+            HotlineFrame::OutboundTransaction(bytes) => bytes,
+            HotlineFrame::Invalid(bytes) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "cannot encode invalid Hotline frame containing {} byte(s)",
+                        bytes.len()
+                    ),
+                ));
+            }
+            HotlineFrame::InboundEnvelope(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "cannot encode an inbound Hotline envelope as an outbound frame",
+                ));
+            }
+        };
         let parsed = parse_transaction(&payload)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
         let tx = HotlineTransaction::try_from(parsed)
@@ -111,21 +150,30 @@ impl Encoder<Vec<u8>> for HotlineFrameEncoder {
 }
 
 impl FrameCodec for HotlineFrameCodec {
-    type Frame = Vec<u8>;
+    type Frame = HotlineFrame;
     type Decoder = HotlineFrameDecoder;
     type Encoder = HotlineFrameEncoder;
     fn decoder(&self) -> Self::Decoder { HotlineFrameDecoder::new() }
     fn encoder(&self) -> Self::Encoder { HotlineFrameEncoder::new() }
-    fn frame_payload(frame: &Self::Frame) -> &[u8] { frame.as_slice() }
-    fn wrap_payload(&self, payload: Bytes) -> Self::Frame { payload.to_vec() }
+    fn frame_payload(frame: &Self::Frame) -> &[u8] { frame.payload() }
+    fn wrap_payload(&self, payload: Bytes) -> Self::Frame {
+        match Envelope::from_bytes(&payload) {
+            Ok((envelope, consumed)) if consumed == payload.len() => {
+                let transaction = envelope.into_parts().into_payload();
+                HotlineFrame::OutboundTransaction(transaction)
+            }
+            Ok(_) | Err(_) => HotlineFrame::Invalid(payload.to_vec()),
+        }
+    }
     fn max_frame_length(&self) -> usize { HOTLINE_LOGICAL_MESSAGE_BYTES }
 }
 
-/// Timeout for receiving the next physical fragment in one Hotline series.
+/// Timeout for completing one fragmented Hotline series.
 ///
-/// This mirrors the legacy transaction reader's five-second I/O timeout for
-/// multi-frame payload progress without changing the server's overall idle
-/// connection policy.
+/// Wireframe's message-assembly expiry is measured from the first frame, so
+/// the codec-level series deadline is also fixed at the first fragment: a slow
+/// trickle of continuation frames cannot extend an abandoned partial beyond
+/// the configured five-second bound.
 const SERIES_TIMEOUT: Duration = crate::transaction::IO_TIMEOUT;
 
 /// Tracker for one in-progress multi-fragment Hotline series.
@@ -212,7 +260,6 @@ impl InboundSeriesTracker {
             let active_series_mut = self.active_state_mut()?;
             active_series_mut.remaining -= data_size;
             active_series_mut.next_sequence = next_sequence;
-            active_series_mut.deadline = Instant::now() + SERIES_TIMEOUT;
         }
 
         continuation_frame_payload(message_key, sequence, IsLast(is_last), payload)
@@ -278,7 +325,7 @@ struct InboundSeriesState {
     remaining: usize,
     /// Sequence number required for the next continuation fragment.
     next_sequence: FrameSequence,
-    /// Deadline by which the next continuation fragment must arrive.
+    /// Deadline by which the series must complete, fixed at the first frame.
     deadline: Instant,
 }
 

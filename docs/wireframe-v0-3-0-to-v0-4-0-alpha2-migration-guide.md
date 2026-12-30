@@ -1,0 +1,156 @@
+# Wireframe v0.3.0 to v0.4.0-alpha2 migration guide
+
+This guide records the repository migration from `wireframe` v0.3.0 to the
+published `wireframe` v0.4.0-alpha2 (and matching `wireframe_testing`
+v0.4.0-alpha2). It is adapted from the upstream migration material at tag commit
+`109b9b67c69c6325fba743959c817e5c0c8bdd52`, keeping only the changes that
+affect mxd and noting where mxd differs from upstream examples.
+
+## Provenance
+
+- `wireframe = "0.4.0-alpha2"` and
+  `wireframe_testing = "0.4.0-alpha2"` resolve uniquely in `Cargo.lock`.
+- Upstream tag commit: `109b9b67c69c6325fba743959c817e5c0c8bdd52`.
+- Upstream `docs/v0-4-0-migration-guide.md` SHA-256:
+  `044e540ce8d0d91977c037630377a532a2b5e29777d1e5f801b0a18b58a47e07`.
+- Upstream `docs/v0-3-0-to-v0-4-0-migration-guide.md` SHA-256:
+  `50c3f84c4cea1427479b70cfda7ce9e799b5ad40365078f6f3b3649853bbbb1b`.
+- Upstream `docs/v0-4-0-alpha2-release-notes.md` SHA-256:
+  `1a97c1a2610510ae667650817efdc4366454060d16236941111b3610ee98c005`.
+- Upstream `docs/users-guide.md` SHA-256:
+  `ef610dc21c54c1abaabb68436fc6d3e06c0e25c698bc92b97bdfd2fa09b1ae1e`.
+
+## Version resolution and dependency requirements
+
+Use caret requirements in `Cargo.toml`:
+
+```toml
+[dependencies]
+wireframe = "0.4.0-alpha2"
+
+[dev-dependencies]
+wireframe_testing = "0.4.0-alpha2"
+```
+
+`Cargo.lock` must contain exactly one version of each crate. The Rust 1.95
+minimum is unchanged, and the repository toolchain remains `nightly-2026-12-01`
+for reproducible development builds.
+
+## The application is built once per server
+
+v0.3.0 called the application factory once per accepted connection. v0.4.0
+alpha2 builds and prepares one immutable application per server run and shares
+it across workers and connections. `WireframeServer::new` remains available as
+a startup-only factory that is evaluated once per server run, but the clearer
+path for an already-built graph is `WireframeServer::from_app`. Replace a
+per-connection factory with an application built from shared dependencies and
+passed to `WireframeServer::from_app`:
+
+```rust,ignore
+let builder = ApplicationBuilder { pool, argon2, presence };
+let server = builder.build_server()?;
+```
+
+Application preparation validates routes, push templates and budgets before any
+worker accepts connections. A preparation failure therefore cannot announce
+readiness. Request-scoped state belongs in setup, not in the application
+factory.
+
+## Connection view and setup state
+
+Register per-connection state with `on_connection_setup`. The callback receives
+a `ConnectionView<'static>` containing the published `ConnectionId`, the
+accepted socket's real `peer_addr`, and the decoded preamble. Return one state
+value; middleware and handlers retrieve it through
+`request.connection().state::<T>()`.
+
+mxd's `ConnectionState` owns the session mutex, negotiated `XorCompatibility`
+and `ClientCompatibility`, the domain `Context` (including the real peer), the
+outbound connection/messaging pair, and the RAII registration guard. Missing
+preamble, peer or connection identifier produces a fail-closed state with no
+registration; outbound frames for that state are rejected by the protocol hook
+and no domain dispatch or presence registration occurs.
+
+There is no task-local or process-wide task-ID handshake store in alpha2.
+`take_current_context()` and task-ID lookup registries are removed from the
+production path. Do not reconstruct them in adapters.
+
+## Protocol hooks and outbound frames
+
+`WireframeProtocol::before_send` now observes serialized outbound frames for
+handler replies and queued pushes, after codec wrapping. mxd keeps receiver
+specific XOR state in an application-owned weak `ConnectionCompatBridge` keyed
+by Wireframe `ConnectionId`, because alpha2 `ConnectionContext` does not lend
+setup state. The hook applies one receiver-specific XOR transformation and
+marks frames without valid connection state `Invalid`; missing state fails
+closed instead of emitting an application reply.
+
+The codec frame type is an enum: inbound envelopes, outbound transactions and
+invalid rejects. Outbound encoding accepts only transaction frames. Map
+`PushError::{Closed, QueueFull, RateLimited, FrameTooLarge}` to distinct domain
+errors, and remember that a push lane held during setup refuses immediately with
+`QueueFull` rather than waiting for its own drain.
+
+## Teardown and cleanup ownership
+
+`on_connection_teardown` receives the setup state by value after the transport
+has been released. It runs once for clean endings, processing errors, decode
+rejections, caught handler panics and cooperative shutdown; it is skipped when
+setup never completed or the connection future is dropped/aborted. Use
+connection-owned RAII guards for external registrations (session registry,
+presence, compatibility bridge, outbound identity) so abrupt drop still cleans
+up at most once. Presence and outbound removal fan-out is synchronous and best
+effort; never hold registry locks across awaits.
+`tests/wireframe_production_lifecycle_abort.rs` drops a real server runtime
+while a client is online to prove the RAII path removes every registration
+without invoking asynchronous teardown.
+
+## Message assembly caps and charges
+
+Configure `MessageAssemblyConfig` explicitly alongside `MemoryBudgets`.
+
+- Per-message logical limit: `HOTLINE_LOGICAL_MESSAGE_BYTES`
+  (1,048,596 bytes including the 20-byte header). The physical frame limit
+  remains `MAX_FRAME_DATA`, 32 KiB, so a logical request still travels as
+  normalized 20-byte-header fragments.
+- Expiry: `IO_TIMEOUT`.
+- Concurrent active assemblies: one (`max_concurrent_assemblies(1)`).
+- Aggregate per-connection and in-flight budget:
+  `HOTLINE_LOGICAL_MESSAGE_BYTES + MESSAGE_ASSEMBLY_ENTRY_OVERHEAD_BYTES` (64
+  bytes per active partial).
+
+Alpha2 charges the 64-byte entry overhead for every buffered partial, even an
+empty one. Recalculate aggregate budgets so one exact-limit logical request
+plus the entry charge fits, without widening the per-message or 32 KiB physical
+fragment limits. Verify exact-fit, one-over, declared-length mismatch,
+excess/concurrent and abandoned partials, expiry and charge release.
+Single-frame messages bypass the assembly budget; use fragmented messages when
+testing assembly caps over a socket.
+
+## Start a test server with the lifecycle harness
+
+`wireframe_testing::spawn_wireframe_server_on` binds a supplied listener, waits
+for readiness and returns `RunningWireframeServer`. The handle owns the
+shutdown control, exposes `local_addr()`, `shutdown_outcome()` and an
+idempotent bounded `shutdown()`, and has no blocking `Drop`: dropping it
+requests shutdown synchronously. `ServerHarnessOptions` sets readiness and
+shutdown bounds. Do not install a caller `ready_signal` on a server handed to
+the harness; for readiness-failure or custom drain tests, bind manually with
+`ready_signal`, `bind_existing_listener` and `spawn`.
+
+## Local mxd adaptations
+
+- `src/server/wireframe/builder.rs` holds the single production route,
+  middleware, protocol, budget and preamble graph; `src/wireframe/context.rs`
+  owns `ConnectionState`, and `src/wireframe/protocol.rs` owns the weak
+  compatibility bridge and outbound protocol hook.
+- The SQLite capability audit remains before bind, and
+  `mxd-wireframe-server listening on {addr}` is flushed only after preparation
+  and bind.
+- Existing subprocess `TestServer` suites remain for process-boundary checks;
+  focused real-socket lifecycle suites use the published alpha2 harness and the
+  production builder.
+- Coordination boundaries: issue #768 owns the shared unbound production
+  builder seam, issue #769 the harness/wrapper removal, issue #843 testkit
+  work, issue #904 rstest-bdd upgrades and issues #777/#781 Hotline
+  conformance. This migration records those links without absorbing their scope.

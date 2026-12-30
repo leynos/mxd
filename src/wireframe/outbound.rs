@@ -1,18 +1,19 @@
 //! Wireframe outbound messaging adapter.
 //!
-//! This module implements the outbound messaging trait for the wireframe
-//! transport, mapping domain transactions to wireframe push queues.
+//! This module maps domain transactions onto Wireframe push handles stored in
+//! the shared [`SessionRegistry`]. Wireframe owns connection identifiers and
+//! publishes each connection's handle under its [`ConnectionId`]; the adapter
+//! only translates the domain [`OutboundConnectionId`] to that identifier.
 
 use std::sync::{
     Arc,
-    OnceLock,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, Ordering},
 };
 
 use async_trait::async_trait;
 use tracing::warn;
 use wireframe::{
-    push::{PushError, PushHandle},
+    push::{PushError, PushHandle, PushPolicy, PushPriority},
     session::{ConnectionId, SessionRegistry},
 };
 
@@ -26,91 +27,36 @@ use crate::{
         OutboundTarget,
     },
     transaction::Transaction,
+    wireframe::codec::HotlineFrame,
 };
 
-/// Shared registry for mapping outbound connection identifiers to push handles.
-pub struct WireframeOutboundRegistry {
-    next_id: AtomicU64,
-    sessions: SessionRegistry<Vec<u8>>,
-}
-
-impl Default for WireframeOutboundRegistry {
-    fn default() -> Self {
-        Self {
-            next_id: AtomicU64::new(1),
-            sessions: SessionRegistry::default(),
-        }
-    }
-}
-
-impl WireframeOutboundRegistry {
-    /// Allocate a new outbound connection identifier.
-    #[must_use]
-    pub fn allocate_id(&self) -> OutboundConnectionId {
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        OutboundConnectionId::new(id)
-    }
-
-    fn insert(&self, id: OutboundConnectionId, handle: &PushHandle<Vec<u8>>) {
-        self.sessions.insert(ConnectionId::new(id.as_u64()), handle);
-    }
-
-    fn remove(&self, id: OutboundConnectionId) {
-        self.sessions.remove(&ConnectionId::new(id.as_u64()));
-    }
-
-    fn handle_for(&self, id: OutboundConnectionId) -> Option<PushHandle<Vec<u8>>> {
-        self.sessions.get(&ConnectionId::new(id.as_u64()))
-    }
-
-    fn active_handles(&self) -> Vec<PushHandle<Vec<u8>>> {
-        self.sessions
-            .active_handles()
-            .into_iter()
-            .map(|(_, handle)| handle)
-            .collect()
-    }
-}
-
-/// Per-connection outbound state for wireframe messaging.
+/// Per-connection outbound state and disconnect cleanup.
+///
+/// The Wireframe connection runtime publishes the push handle before
+/// connection setup, so this value does not allocate an identifier or store a
+/// second handle table. It owns the at-most-once cleanup of the connection's
+/// registry entry and presence snapshot, including the `302` disconnect
+/// notification fan-out.
 pub struct WireframeOutboundConnection {
     id: OutboundConnectionId,
-    registry: Arc<WireframeOutboundRegistry>,
+    sessions: Arc<SessionRegistry<HotlineFrame>>,
     presence: Arc<PresenceRegistry>,
-    runtime_handle: Option<tokio::runtime::Handle>,
-    handle: OnceLock<PushHandle<Vec<u8>>>,
+    cleaned: AtomicBool,
 }
 
 impl WireframeOutboundConnection {
-    /// Create a new outbound connection state.
+    /// Create outbound state for a connection.
     #[must_use]
-    pub fn new(
+    pub const fn new(
         id: OutboundConnectionId,
-        registry: Arc<WireframeOutboundRegistry>,
+        sessions: Arc<SessionRegistry<HotlineFrame>>,
         presence: Arc<PresenceRegistry>,
-    ) -> Self {
-        Self::new_with_runtime_handle(
-            id,
-            registry,
-            presence,
-            tokio::runtime::Handle::try_current().ok(),
-        )
-    }
-
-    /// Create a new outbound connection state with an explicit runtime handle.
-    #[must_use]
-    pub const fn new_with_runtime_handle(
-        id: OutboundConnectionId,
-        registry: Arc<WireframeOutboundRegistry>,
-        presence: Arc<PresenceRegistry>,
-        runtime_handle: Option<tokio::runtime::Handle>,
     ) -> Self {
         Self {
             id,
-            registry,
+            sessions,
             presence,
-            runtime_handle,
-            handle: OnceLock::new(),
+            cleaned: AtomicBool::new(false),
         }
     }
 
@@ -118,107 +64,152 @@ impl WireframeOutboundConnection {
     #[must_use]
     pub const fn id(&self) -> OutboundConnectionId { self.id }
 
-    /// Register the push handle for this connection.
-    pub fn register_handle(&self, handle: &PushHandle<Vec<u8>>) {
-        if self.handle.set(handle.clone()).is_err() {
-            warn!("outbound push handle already registered");
-            return;
+    /// Return the Wireframe connection identifier for this connection.
+    #[must_use]
+    pub const fn connection_id(&self) -> ConnectionId { ConnectionId::new(self.id.as_u64()) }
+
+    /// Publish a push handle for this connection.
+    ///
+    /// Production code relies on Wireframe's connection publication before
+    /// setup; this helper is retained for unit fixtures that drive the
+    /// messaging adapter directly.
+    pub fn register_handle(&self, handle: &PushHandle<HotlineFrame>) -> bool {
+        let inserted = self.sessions.insert(self.connection_id(), handle);
+        if !inserted {
+            warn!(
+                connection_id = self.id.as_u64(),
+                "outbound push handle already registered"
+            );
         }
-        self.registry.insert(self.id, handle);
+        inserted
     }
 
-    fn handle(&self) -> Option<PushHandle<Vec<u8>>> { self.handle.get().cloned() }
-
-    fn registry(&self) -> &WireframeOutboundRegistry { &self.registry }
-
-    fn take_disconnect_notification(&self) -> Option<(i32, Vec<OutboundConnectionId>, Vec<u8>)> {
-        let removal_result = self.presence.remove(self.id);
-        self.registry.remove(self.id);
-        let removal = removal_result?;
-        let user_id = removal.departed.user_id;
-        let encoded_message = build_notify_delete_user(user_id).map_err(|error| {
-            warn!(?error, user_id, "failed to encode notify-delete-user");
-        });
-        let message = encoded_message.ok()?;
-        Some((user_id, removal.remaining_peer_ids, message.to_bytes()))
-    }
-
-    fn spawn_disconnect_notification(
-        &self,
-        registry: Arc<WireframeOutboundRegistry>,
-        peer_ids: Vec<OutboundConnectionId>,
-        bytes: Vec<u8>,
-    ) {
-        let Some(runtime_handle) = &self.runtime_handle else {
-            warn!("no runtime handle available for disconnect notification");
+    /// Remove the connection's registrations and deliver disconnect fan-out.
+    ///
+    /// Cleanup runs at most once. Registration removal and the non-blocking
+    /// fan-out complete synchronously, so cancellation cannot leave stale
+    /// entries or half-delivered notifications.
+    pub fn cleanup(&self) {
+        let Some(plan) = self.take_disconnect_plan() else {
             return;
         };
-        runtime_handle.spawn(async move {
-            push_disconnect_notifications(registry, peer_ids, bytes).await;
-        });
+        push_disconnect_notifications(&self.sessions, plan);
+    }
+
+    /// Remove the connection's registrations without delivering fan-out.
+    ///
+    /// Returns the queued disconnect plan when a presence snapshot was
+    /// removed. Removal of the session handle always happens on the first call,
+    /// even when no presence snapshot exists.
+    fn take_disconnect_plan(&self) -> Option<DisconnectPlan> {
+        if self.cleaned.swap(true, Ordering::AcqRel) {
+            return None;
+        }
+        self.sessions.remove(&self.connection_id());
+        let removal = self.presence.remove(self.id)?;
+        let user_id = removal.departed.user_id;
+        let bytes = match build_notify_delete_user(user_id) {
+            Ok(message) => message.to_bytes(),
+            Err(error) => {
+                warn!(?error, user_id, "failed to encode notify-delete-user");
+                return None;
+            }
+        };
+        Some(DisconnectPlan {
+            peer_ids: removal.remaining_peer_ids,
+            bytes,
+        })
+    }
+
+    /// Synchronously remove registrations and deliver best-effort fan-out.
+    ///
+    /// `Drop` uses this path for connections whose task was aborted before
+    /// asynchronous teardown could run. Removal of the session handle and
+    /// presence snapshot and the non-blocking `302` fan-out all happen before
+    /// returning, so stale registrations cannot survive.
+    pub(crate) fn remove_and_notify(&self) {
+        let Some(plan) = self.take_disconnect_plan() else {
+            return;
+        };
+        push_disconnect_notifications(&self.sessions, plan);
     }
 }
 
 impl Drop for WireframeOutboundConnection {
-    fn drop(&mut self) {
-        let Some((_user_id, peer_ids, bytes)) = self.take_disconnect_notification() else {
-            return;
-        };
-        let registry = Arc::clone(&self.registry);
-        self.spawn_disconnect_notification(registry, peer_ids, bytes);
-    }
+    fn drop(&mut self) { self.remove_and_notify(); }
 }
 
-async fn push_disconnect_notifications(
-    registry: Arc<WireframeOutboundRegistry>,
+struct DisconnectPlan {
     peer_ids: Vec<OutboundConnectionId>,
     bytes: Vec<u8>,
-) {
-    for connection_id in peer_ids {
-        push_disconnect_notification(&registry, connection_id, &bytes).await;
+}
+
+fn push_disconnect_notifications(sessions: &SessionRegistry<HotlineFrame>, plan: DisconnectPlan) {
+    let frame = HotlineFrame::OutboundTransaction(plan.bytes);
+    for connection_id in plan.peer_ids {
+        let Some(handle) = sessions.get(&ConnectionId::new(connection_id.as_u64())) else {
+            continue;
+        };
+        if let Err(error) = try_push_frame(&handle, frame.clone(), PushPriority::High) {
+            warn!(
+                ?error,
+                target = connection_id.as_u64(),
+                "disconnect push failed"
+            );
+        }
     }
 }
 
-async fn push_disconnect_notification(
-    registry: &WireframeOutboundRegistry,
-    connection_id: OutboundConnectionId,
-    bytes: &[u8],
-) {
-    let Some(handle) = registry.handle_for(connection_id) else {
-        return;
-    };
-    if let Err(error) = handle.push_high_priority(bytes.to_vec()).await {
-        warn!(
-            ?error,
-            target = connection_id.as_u64(),
-            "disconnect push failed"
-        );
-    }
+fn try_push_frame(
+    handle: &PushHandle<HotlineFrame>,
+    frame: HotlineFrame,
+    priority: PushPriority,
+) -> Result<(), OutboundError> {
+    handle
+        .try_push(frame, priority, PushPolicy::ReturnErrorIfFull)
+        .map_err(map_push_error)
 }
 
-/// Wireframe implementation of outbound messaging.
+/// Wireframe implementation of outbound messaging over the shared registry.
 #[derive(Clone)]
 pub struct WireframeOutboundMessaging {
-    connection: Arc<WireframeOutboundConnection>,
+    current_id: OutboundConnectionId,
+    sessions: Arc<SessionRegistry<HotlineFrame>>,
 }
 
 impl WireframeOutboundMessaging {
-    /// Create a new wireframe outbound messaging adapter.
+    /// Create a messaging adapter for one connection and the shared registry.
     #[must_use]
-    pub const fn new(connection: Arc<WireframeOutboundConnection>) -> Self { Self { connection } }
+    pub const fn new(
+        current_id: OutboundConnectionId,
+        sessions: Arc<SessionRegistry<HotlineFrame>>,
+    ) -> Self {
+        Self {
+            current_id,
+            sessions,
+        }
+    }
 
     /// Return the outbound identifier for the current connection.
     #[must_use]
-    pub fn connection_id(&self) -> OutboundConnectionId { self.connection.id() }
+    pub const fn connection_id(&self) -> OutboundConnectionId { self.current_id }
 
-    async fn push_bytes(
-        handle: &PushHandle<Vec<u8>>,
-        bytes: Vec<u8>,
+    fn handle_for(&self, target: OutboundTarget) -> Option<PushHandle<HotlineFrame>> {
+        let id = match target {
+            OutboundTarget::Current => self.current_id,
+            OutboundTarget::Connection(id) => id,
+        };
+        self.sessions.get(&ConnectionId::new(id.as_u64()))
+    }
+
+    async fn push_frame(
+        handle: &PushHandle<HotlineFrame>,
+        frame: HotlineFrame,
         priority: OutboundPriority,
     ) -> Result<(), OutboundError> {
         let result = match priority {
-            OutboundPriority::High => handle.push_high_priority(bytes).await,
-            OutboundPriority::Low => handle.push_low_priority(bytes).await,
+            OutboundPriority::High => handle.push_high_priority(frame).await,
+            OutboundPriority::Low => handle.push_low_priority(frame).await,
         };
         result.map_err(map_push_error)
     }
@@ -232,14 +223,11 @@ impl OutboundMessaging for WireframeOutboundMessaging {
         message: Transaction,
         priority: OutboundPriority,
     ) -> Result<(), OutboundError> {
-        let maybe_handle = match target {
-            OutboundTarget::Current => self.connection.handle(),
-            OutboundTarget::Connection(id) => self.connection.registry().handle_for(id),
-        };
-        let Some(handle) = maybe_handle else {
+        let Some(handle) = self.handle_for(target) else {
             return Err(OutboundError::TargetUnavailable);
         };
-        Self::push_bytes(&handle, message.to_bytes(), priority).await
+        let frame = HotlineFrame::OutboundTransaction(message.to_bytes());
+        Self::push_frame(&handle, frame, priority).await
     }
 
     async fn broadcast(
@@ -247,21 +235,34 @@ impl OutboundMessaging for WireframeOutboundMessaging {
         message: Transaction,
         priority: OutboundPriority,
     ) -> Result<(), OutboundError> {
-        let handles = self.connection.registry().active_handles();
+        let handles = self.sessions.active_handles();
         if handles.is_empty() {
             return Err(OutboundError::TargetUnavailable);
         }
-        let bytes = message.to_bytes();
-        for handle in handles {
-            Self::push_bytes(&handle, bytes.clone(), priority).await?;
+        let frame = HotlineFrame::OutboundTransaction(message.to_bytes());
+        let mut first_error = None;
+        let push_priority = match priority {
+            OutboundPriority::High => PushPriority::High,
+            OutboundPriority::Low => PushPriority::Low,
+        };
+        for (_, handle) in handles {
+            if let Err(error) = try_push_frame(&handle, frame.clone(), push_priority) {
+                // Keep delivering to healthy receivers; report the first error
+                // so callers still learn that the broadcast was incomplete.
+                first_error.get_or_insert(error);
+            }
         }
-        Ok(())
+        first_error.map_or(Ok(()), Err)
     }
 }
 
 const fn map_push_error(error: PushError) -> OutboundError {
     match error {
         PushError::QueueFull => OutboundError::QueueFull,
+        PushError::RateLimited => OutboundError::RateLimited,
+        PushError::FrameTooLarge { size, max } => OutboundError::FrameTooLarge { size, max },
+        // A closed lane and unknown future push errors both mean messaging
+        // cannot be delivered, so callers see one stable closed-queue failure.
         _ => OutboundError::QueueClosed,
     }
 }
@@ -269,3 +270,7 @@ const fn map_push_error(error: PushError) -> OutboundError {
 #[cfg(test)]
 #[path = "outbound_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "outbound_cleanup_tests.rs"]
+mod outbound_cleanup_tests;

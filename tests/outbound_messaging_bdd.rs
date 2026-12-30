@@ -4,40 +4,50 @@ use std::{cell::RefCell, sync::Arc};
 
 use mxd::{
     PresenceRegistry,
-    server::outbound::{OutboundError, OutboundMessaging, OutboundPriority, OutboundTarget},
+    server::outbound::{
+        OutboundConnectionId,
+        OutboundError,
+        OutboundMessaging,
+        OutboundPriority,
+        OutboundTarget,
+    },
     transaction::{FrameHeader, Transaction, parse_transaction},
-    wireframe::outbound::{
-        WireframeOutboundConnection,
-        WireframeOutboundMessaging,
-        WireframeOutboundRegistry,
+    wireframe::{
+        codec::HotlineFrame,
+        outbound::{WireframeOutboundConnection, WireframeOutboundMessaging},
     },
 };
 use rstest::fixture;
 use rstest_bdd::assert_step_ok;
 use rstest_bdd_macros::{given, scenarios, then, when};
-use wireframe::push::{PushPriority, PushQueues};
+use wireframe::{
+    push::{PushHandle, PushPriority, PushQueues},
+    session::SessionRegistry,
+};
 
 struct OutboundWorld {
     connection: Arc<WireframeOutboundConnection>,
     messaging: WireframeOutboundMessaging,
-    queues: RefCell<Option<PushQueues<Vec<u8>>>>,
+    queues: RefCell<Option<PushQueues<HotlineFrame>>>,
+    handle: RefCell<Option<PushHandle<HotlineFrame>>>,
     result: RefCell<Option<Result<(), OutboundError>>>,
 }
 
 impl OutboundWorld {
     fn new() -> Self {
-        let registry = Arc::new(WireframeOutboundRegistry::default());
-        let id = registry.allocate_id();
+        let sessions = Arc::new(SessionRegistry::new());
+        let id = OutboundConnectionId::new(1);
         let connection = Arc::new(WireframeOutboundConnection::new(
             id,
-            registry,
+            Arc::clone(&sessions),
             Arc::new(PresenceRegistry::default()),
         ));
-        let messaging = WireframeOutboundMessaging::new(Arc::clone(&connection));
+        let messaging = WireframeOutboundMessaging::new(connection.id(), Arc::clone(&sessions));
         Self {
             connection,
             messaging,
             queues: RefCell::new(None),
+            handle: RefCell::new(None),
             result: RefCell::new(None),
         }
     }
@@ -70,7 +80,7 @@ fn world() -> OutboundWorld {
 
 #[given("a wireframe outbound messenger with a registered connection")]
 fn given_registered(world: &OutboundWorld) {
-    let build_result = PushQueues::<Vec<u8>>::builder()
+    let build_result = PushQueues::<HotlineFrame>::builder()
         .high_capacity(1)
         .low_capacity(1)
         .build();
@@ -84,11 +94,15 @@ fn given_registered(world: &OutboundWorld) {
         }
     };
     world.connection.register_handle(&handle);
+    world.handle.replace(Some(handle));
     world.queues.replace(Some(queues));
 }
 
 #[given("a wireframe outbound messenger without a registered connection")]
-fn given_unregistered(world: &OutboundWorld) { world.queues.replace(None); }
+fn given_unregistered(world: &OutboundWorld) {
+    world.handle.borrow_mut().take();
+    world.queues.replace(None);
+}
 
 #[when("I push a low priority message to the current connection")]
 async fn when_push_low(world: &OutboundWorld) {
@@ -121,7 +135,7 @@ fn then_push_fails(world: &OutboundWorld, message: String) {
     let Err(err) = result.as_ref() else {
         panic!("expected error");
     };
-    assert_eq!(err.to_string(), message);
+    assert_eq!(err.to_string(), message, "unexpected outbound push error");
 }
 
 #[then("the low priority queue receives the message")]
@@ -138,9 +152,20 @@ async fn then_queue_receives(world: &OutboundWorld) {
     let Some((priority, frame)) = queued else {
         panic!("expected a queued frame but queue was empty");
     };
-    assert_eq!(priority, PushPriority::Low);
-    let parsed = parse_transaction(&frame).unwrap_or_else(|err| panic_parse_transaction(&err));
-    assert_eq!(parsed, OutboundWorld::message());
+    assert_eq!(
+        priority,
+        PushPriority::Low,
+        "low-priority push must be queued on the low-priority lane"
+    );
+    let HotlineFrame::OutboundTransaction(bytes) = frame else {
+        panic!("expected an outbound transaction frame, got {frame:?}");
+    };
+    let parsed = parse_transaction(&bytes).unwrap_or_else(|err| panic_parse_transaction(&err));
+    assert_eq!(
+        parsed,
+        OutboundWorld::message(),
+        "queued frame must preserve the outbound transaction"
+    );
 }
 
 fn panic_parse_transaction(err: &mxd::transaction::TransactionError) -> Transaction {

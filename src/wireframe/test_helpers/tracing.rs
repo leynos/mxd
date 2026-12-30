@@ -6,7 +6,7 @@
 use std::{
     collections::HashMap,
     fmt,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 use tracing::{
@@ -24,12 +24,36 @@ use tracing::{
 /// [`capture_single_event`] covers the common case. This type is exposed for
 /// the rarer assertion that *no* event was emitted, which a single-event
 /// helper cannot express: it would fail for the wrong reason.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(crate) struct RecordingSubscriber {
     events: Arc<Mutex<Vec<RecordedEvent>>>,
 }
 
+impl Default for RecordingSubscriber {
+    /// Create an empty recording subscriber after pinning one live dispatcher.
+    ///
+    /// `tracing` recomputes its global maximum level and callsite interest
+    /// from the currently registered dispatchers whenever a `Dispatch` is
+    /// created. With tests running concurrently, a thread registering a
+    /// callsite can observe only its own short-lived dispatcher (or its own
+    /// thread with no default while another thread's dispatcher is the sole
+    /// registered one), so a callsite can be cached as uninterested or the
+    /// global maximum can fall below `WARN`. Keeping one dispatcher alive for
+    /// the lifetime of the test binary prevents that cache from being lowered
+    /// beneath the per-test thread-local capture.
+    fn default() -> Self {
+        pin_global_max_level();
+        Self::empty()
+    }
+}
+
 impl RecordingSubscriber {
+    fn empty() -> Self {
+        Self {
+            events: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
     /// Remove and return the events recorded so far.
     ///
     /// Taking rather than borrowing keeps the shared state empty for a later
@@ -162,6 +186,16 @@ impl Subscriber for RecordingSubscriber {
     fn enter(&self, _span: &Id) {}
 
     fn exit(&self, _span: &Id) {}
+}
+
+/// Hold one dispatcher for the lifetime of the test process.
+///
+/// The pinned subscriber is never installed as a thread default; it only
+/// supplies a stable, always-interested callsite registration and a `TRACE`
+/// maximum level hint while per-test dispatchers come and go.
+fn pin_global_max_level() {
+    static PINNED: OnceLock<tracing::Dispatch> = OnceLock::new();
+    let _ = PINNED.get_or_init(|| tracing::Dispatch::new(RecordingSubscriber::empty()));
 }
 
 /// Capture a single `tracing` event emitted by the provided closure.

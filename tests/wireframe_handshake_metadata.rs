@@ -11,7 +11,7 @@ use anyhow::Context;
 use mxd::{
     protocol::{PROTOCOL_ID, REPLY_LEN, VERSION},
     wireframe::{
-        connection::{HandshakeMetadata, has_current_context, take_current_context},
+        connection::HandshakeMetadata,
         handshake,
         preamble::HotlinePreamble,
         test_helpers::preamble_bytes,
@@ -25,7 +25,11 @@ use tokio::{
     sync::{mpsc, oneshot},
     time::{sleep, timeout},
 };
-use wireframe::{app::WireframeApp, server::WireframeServer};
+use wireframe::{
+    app::{ConnectionView, Envelope, WireframeApp},
+    serializer::BincodeSerializer,
+    server::WireframeServer,
+};
 
 const MAX_ATTEMPTS: usize = 50;
 const POLL_INTERVAL_MS: u64 = 10;
@@ -62,47 +66,45 @@ impl MetadataWorld {
     fn start_server(&self) {
         let recorded_state = Arc::clone(&self.recorded);
         let teardown_state = self.teardown_sender.clone();
-        let app_server = WireframeServer::new(move || {
-            let handshake = take_current_context()
-                .map(|context| context.handshake().clone())
+        let app_result = WireframeApp::<
+            BincodeSerializer,
+            HandshakeMetadata,
+            Envelope,
+            mxd::wireframe::codec::HotlineFrameCodec,
+        >::default()
+        .on_connection_setup(move |view: ConnectionView<'static>| {
+            let recorded_setup = Arc::clone(&recorded_state);
+            let handshake = view
+                .preamble::<HotlinePreamble>()
+                .map(|preamble| HandshakeMetadata::from(preamble.handshake()))
                 .unwrap_or_default();
-            let recorded_factory = Arc::clone(&recorded_state);
-            let teardown_factory = teardown_state.clone();
-            let app_result = WireframeApp::<
-                wireframe::serializer::BincodeSerializer,
-                (),
-                wireframe::app::Envelope,
-            >::default()
-            .app_data(handshake.clone())
-            .on_connection_setup(move || {
-                let recorded_setup = Arc::clone(&recorded_factory);
-                let handshake_for_state = handshake.clone();
-                async move {
-                    match recorded_setup.lock() {
-                        Ok(mut recorded) => {
-                            recorded.replace(handshake_for_state.clone());
-                        }
-                        Err(poisoned) => {
-                            panic!("recorded handshake lock poisoned: {poisoned}");
-                        }
+            async move {
+                match recorded_setup.lock() {
+                    Ok(mut recorded) => {
+                        recorded.replace(handshake.clone());
+                    }
+                    Err(poisoned) => {
+                        panic!("recorded handshake lock poisoned: {poisoned}");
                     }
                 }
-            })
-            .and_then(|app| {
-                app.on_connection_teardown(move |(): ()| {
-                    let teardown_setup = teardown_factory.clone();
-                    async move {
-                        let _send_result = teardown_setup.send(());
-                    }
-                })
-            });
-            match app_result {
-                Ok(app) => app,
-                Err(err) => panic!("failed to install connection setup: {err}"),
+                handshake
             }
         })
-        .workers(1)
-        .with_preamble::<HotlinePreamble>();
+        .and_then(|app| {
+            app.on_connection_teardown(move |_: HandshakeMetadata| {
+                let teardown_setup = teardown_state.clone();
+                async move {
+                    let _send_result = teardown_setup.send(());
+                }
+            })
+        });
+        let app = match app_result {
+            Ok(app) => app,
+            Err(err) => panic!("failed to install connection lifecycle: {err}"),
+        };
+        let app_server = WireframeServer::from_app(app)
+            .workers(1)
+            .with_preamble::<HotlinePreamble>();
 
         let handshake_server = handshake::install(app_server, Duration::from_millis(200));
         let bind_addr: SocketAddr = match "127.0.0.1:0".parse() {
@@ -319,7 +321,11 @@ fn then_sub_protocol(world: &MetadataWorld, tag: String) {
     };
     let mut expected = [0u8; 4];
     expected.copy_from_slice(tag.as_bytes());
-    assert_eq!(recorded.sub_protocol_tag(), expected);
+    assert_eq!(
+        recorded.sub_protocol_tag(),
+        expected,
+        "recorded handshake metadata must preserve the sub-protocol tag"
+    );
 }
 
 #[then("the recorded handshake sub-version is {sub_version}")]
@@ -327,7 +333,10 @@ fn then_sub_version(world: &MetadataWorld, sub_version: u16) {
     let Some(recorded) = world.recorded() else {
         panic!("handshake not recorded");
     };
-    assert_eq!(recorded.sub_version, sub_version);
+    assert_eq!(
+        recorded.sub_version, sub_version,
+        "recorded handshake metadata must preserve the sub-version"
+    );
 }
 
 #[then("the handshake registry is cleared after teardown")]
@@ -337,8 +346,10 @@ async fn then_registry_cleared(world: &MetadataWorld) -> Result<(), anyhow::Erro
 
 #[then("no handshake metadata is recorded")]
 fn then_no_metadata(world: &MetadataWorld) {
-    assert!(world.recorded().is_none());
-    assert!(!has_current_context());
+    assert!(
+        world.recorded().is_none(),
+        "rejected connection must not record handshake metadata"
+    );
 }
 
 scenarios!(

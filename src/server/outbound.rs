@@ -31,7 +31,7 @@ impl OutboundConnectionId {
     /// use mxd::server::outbound::OutboundConnectionId;
     ///
     /// let id = OutboundConnectionId::new(42);
-    /// assert_eq!(id.as_u64(), 42);
+    /// assert_eq!(id.as_u64(), 42, "identifier must preserve its value");
     /// ```
     #[must_use]
     pub const fn new(value: u64) -> Self { Self(value) }
@@ -44,7 +44,7 @@ impl OutboundConnectionId {
     /// use mxd::server::outbound::OutboundConnectionId;
     ///
     /// let id = OutboundConnectionId::new(7);
-    /// assert_eq!(id.as_u64(), 7);
+    /// assert_eq!(id.as_u64(), 7, "identifier accessor must return its value");
     /// ```
     #[must_use]
     pub const fn as_u64(self) -> u64 { self.0 }
@@ -84,6 +84,17 @@ pub enum OutboundError {
     /// The outbound queue has been closed.
     #[error("outbound queue closed")]
     QueueClosed,
+    /// The outbound queue rate limiter refused the push.
+    #[error("outbound queue rate limited")]
+    RateLimited,
+    /// The outbound frame exceeds the receiver codec's frame limit.
+    #[error("outbound frame of {size} bytes exceeds the {max}-byte limit")]
+    FrameTooLarge {
+        /// Size of the rejected frame payload.
+        size: usize,
+        /// Largest payload the receiver accepts.
+        max: usize,
+    },
 }
 
 /// Transport for sending a reply tied to the current request.
@@ -161,8 +172,11 @@ impl ReplyBuffer {
     ///     payload: Vec::new(),
     /// };
     /// buffer.send_reply(tx).expect("reply stored");
-    /// assert!(buffer.take_reply().is_some());
-    /// assert!(buffer.take_reply().is_none());
+    /// assert!(
+    ///     buffer.take_reply().is_some(),
+    ///     "first take returns the reply"
+    /// );
+    /// assert!(buffer.take_reply().is_none(), "second take returns none");
     /// ```
     #[must_use]
     pub const fn take_reply(&mut self) -> Option<Transaction> { self.reply.take() }
@@ -233,8 +247,14 @@ mod tests {
 
         buffer.send_reply(reply).expect("store reply");
 
-        assert!(buffer.take_reply().is_some());
-        assert!(buffer.take_reply().is_none());
+        assert!(
+            buffer.take_reply().is_some(),
+            "first take must return the stored reply"
+        );
+        assert!(
+            buffer.take_reply().is_none(),
+            "second take must return none after the reply was consumed"
+        );
     }
 
     #[rstest]
@@ -244,7 +264,11 @@ mod tests {
 
         let err = buffer.send_reply(reply).expect_err("second reply");
 
-        assert_eq!(err, OutboundError::ReplyAlreadySent);
+        assert_eq!(
+            err,
+            OutboundError::ReplyAlreadySent,
+            "a second reply must be rejected"
+        );
     }
 
     #[rstest]
@@ -256,6 +280,10 @@ mod tests {
             .block_on(messaging.push(OutboundTarget::Current, reply, OutboundPriority::Low))
             .expect_err("push should fail");
 
-        assert_eq!(err, OutboundError::MessagingUnavailable);
+        assert_eq!(
+            err,
+            OutboundError::MessagingUnavailable,
+            "the noop messaging adapter must report unavailable"
+        );
     }
 }
