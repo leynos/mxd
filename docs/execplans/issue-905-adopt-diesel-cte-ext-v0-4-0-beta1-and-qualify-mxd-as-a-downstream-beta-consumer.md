@@ -5,10 +5,10 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS (implementation, hosted CI on `ecf896d` and the baseline
-replay/static-linkage evidence are complete; the remaining gate is
-reconciliation of the latest CodeRabbit formal review findings, approval and
-merge)
+Status: IN PROGRESS (implementation and baseline/static-linkage evidence are
+complete; the branch was rebased onto `main` at `4f6be42` after PR #909 landed
+the `tiny_http`/coverage-cache fixes; the remaining gates are the rebased
+hosted CI, the final probe-fetch repair confirmation, approval and merge)
 
 Branch:
 
@@ -162,9 +162,17 @@ merged.
   CodeRabbit formal review `6562462615` on `ecf896d` reported two minor
   documentation findings (limit the no-defect claim to beta1; add a
   `cargo fetch --locked` prerequisite to the offline probe commands), both
-  repaired in the following documentation-only commit. Still open: renew
-  assessments for the new head, formal approval, #361/#863 and #709
-  reconciliation and merge.
+  repaired in the following documentation-only commit (`1f34338`); CodeRabbit
+  confirmed the ExecPlan half addressed (`5099954561`) but rejected the
+  `cargo fetch --locked` prerequisite because a fresh probe crate has no
+  lockfile (`5099959639`); `cargo fetch` without `--locked` is the repair on
+  the rebased branch. The branch was then rebased onto `main` at `4f6be42` (PR
+  #909) and the conflict in
+  `tests/workflow_contracts/test_coverage_cache_provider.py` resolved by
+  keeping main's version, the already-landed `tiny_http` lockfile commit
+  dropped, and the workflow cache commit skipped because main already has the
+  fix. Still open: hosted CI on the rebased head, renewed assessments and
+  formal approval, #361/#863 and #709 reconciliation and merge.
 
 ## Surprises & discoveries
 
@@ -231,7 +239,9 @@ merged.
   `cache-provider: external` disables that action cache; a workflow contract
   (`tests/workflow_contracts/test_coverage_cache_provider.py`) pins the setting
   on all three coverage jobs. Evidence: job 162790293659 log and the workflow
-  contract test.
+  contract test. Both fixes were subsequently landed on `main` as PR #909
+  (`4f6be42`); the branch was rebased onto that base, so this PR's diff no
+  longer includes them.
 - Observation: the PostgreSQL shared CTE scenarios and legacy upgrade passed
   against offline cached pgtestkit 19.0.0 binaries with `PG_BINARY_CACHE_DIR`,
   `PG_EMBEDDED_WORKER` and `PG_PASSWORD` supplied. Evidence:
@@ -301,16 +311,18 @@ merged.
   (`/tmp/issue-905/static-candidate-tests.out`); `ldd` on the built `mxd`
   binaries shows no `libsqlite3.so` dependency, and the build script output
   records `cargo:rustc-link-lib=static=sqlite3`.
-- Observation: `git diff --stat 5b86c0c..HEAD` shows no production (non-test)
+- Observation: `git diff --stat 4f6be42..HEAD` shows no production (non-test)
   source file under `src/` changed on this branch; all code additions are test
   modules (`src/db/tests/cte_path_tests/`, `src/db/schema_alignment_tests/`,
-  `tests/cte_statement_cache.rs` and
-  `tests/workflow_contracts/test_coverage_cache_provider.py`) plus manifest,
-  lockfile and workflow configuration. The requested base `ca5719a` is a
-  descendant of `5b86c0c` on `main` adding a setup-action update; it is not an
-  ancestor of this branch's head, so the merge diff will include that
-  setup-action update from main and the hosted checks are re-evaluated on the
-  combined candidate at merge time.
+  `tests/cte_statement_cache.rs`) plus manifest and lockfile configuration. The
+  branch was rebased onto `main` at `4f6be42` after PR #909 landed the
+  `tiny_http` and coverage-cache fixes, so this diff excludes those changes and
+  the hosted checks are evaluated on the new base/head candidate. On the
+  rebased base the test-only change is 1650 added / 2 deleted code lines (net
+  1648), configuration 123/85 (net 38) and non-ExecPlan documentation 506/29
+  (net 477); the documentation budget is exceeded because the adoption report
+  and guide sections record the static-linkage and baseline evidence; the
+  ExecPlan D12 disposition is retained.
 
 ## Decision log
 
@@ -411,10 +423,10 @@ as recorded above. No new upstream `diesel-cte-ext` defect was found in beta1
 (the negative control did reveal the statement-cache identity defect in the
 baseline Git pin recorded above). Migration friction was limited to the
 explicit beta pin, the required `async` feature, the coherent Diesel 2.4 family
-upgrade, and two CI-side issues fixed here: the pre-existing `tiny_http`
-advisory and the `generate-coverage` action's stale Cargo registry cache.
-Stable v0.4.0 adoption remains a follow-up after upstream publishes and MXD
-requalifies it.
+upgrade, and two CI-side issues discovered during qualification and since
+landed on `main` as PR #909: the pre-existing `tiny_http` advisory and the
+`generate-coverage` action's stale Cargo registry cache. Stable v0.4.0 adoption
+remains a follow-up after upstream publishes and MXD requalifies it.
 
 ## Context and orientation
 
@@ -785,6 +797,21 @@ probe commands in the adoption report (or noted removing `--offline`) so the
 reproduction works with an empty Cargo cache. Both are documentation-only
 repairs. Remaining work: commit and push, renew assessments and formal
 approval, merge, then reconcile #361/#863 and #709.
+
+Revision 18, 2026-12-30: PR #909 landed the prerequisite `tiny_http` 0.12.2 and
+`cache-provider: external` fixes on `main` (`4f6be42`), making this PR's copy
+conflict; rebased the branch onto `4f6be42`, dropped the now-upstream
+`tiny_http` lock commit, skipped the cache-workflow commit whose change main
+already carries, and kept `main`'s enhanced
+`tests/workflow_contracts/test_coverage_cache_provider.py` on the conflict.
+Also repaired the CodeRabbit-rejected probe prerequisite: a fresh probe crate
+has no lockfile, so the report now uses `cargo fetch` (not `--locked`) before
+the offline probes. Updated the report scope and Audit/issue reconciliation,
+ExecPlan outcomes, observations, EP-M5 progress and bdiff totals for the new
+base. Remaining work: push the rebased branch with an explicit lease, run
+hosted CI and CodeScene on the new candidate, request confirmation of the
+`cargo fetch` repair, renew assessments and formal approval, merge, then
+reconcile #361/#863 and #709.
 
 [^1]: <https://github.com/leynos/mxd/issues/905>
 

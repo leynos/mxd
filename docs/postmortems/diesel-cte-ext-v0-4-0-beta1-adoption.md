@@ -10,7 +10,10 @@ needed before replacing the beta pin with stable v0.4.0.
 
 - MXD candidate revision: working branch
   `issue-905-adopt-diesel-cte-ext-v0-4-0-beta1-and-qualify-mxd-as-a-downstream-beta-consumer`,
-  based on `5b86c0c9f1dddd7ae4d3c642955ea3084bce9800`.
+  rebased onto `main` at `4f6be426a86288cd10797c550ff95d5edf258ea6` (which
+  includes the prerequisite `tiny_http`/coverage-cache fixes from PR #909); the
+  original baseline for comparison is
+  `5b86c0c9f1dddd7ae4d3c642955ea3084bce9800`.
 - Upstream prerelease: `diesel-cte-ext` v0.4.0-beta1, the crates.io tarball
   with `.cargo_vcs_info.json` commit `582c8b38759633e7e67a5e2247717c2170c8fed1`
   and checksum
@@ -217,9 +220,9 @@ With a static archive copied to `/tmp/sqlite-static/lib/libsqlite3.a` (no
 `pkgconfig/sqlite3.pc` beside it), run the two cases from the crate directory:
 
 ```sh
-# Prerequisite: populate an empty Cargo cache once before the probes, or
-# remove --offline from both cargo run commands.
-cargo fetch --locked
+# Prerequisite: populate an empty Cargo cache and create the probe crate's
+# lockfile before the offline probes (or remove --offline from both commands).
+cargo fetch
 
 # actual: pkg-config probe succeeds against the host library and emits
 # cargo:rustc-link-lib=sqlite3; ldd shows libsqlite3.so.0
@@ -256,18 +259,20 @@ not that advisory.
 Hosted CI's dependency audit also flagged RUSTSEC-2026-0729 and
 RUSTSEC-2026-0730 against `tiny_http` 0.12.0, a pre-existing dependency of
 `stateright` 0.31 in the `mxd-verification` workspace member and present at the
-baseline revision; this was unrelated to the Diesel upgrade. A focused lockfile
-update moved `tiny_http` to the advisory-patched 0.12.2 within `stateright`'s
-`0.12` requirement, so `make audit` passes with no new exception.
-
-The lockfile update exposed a CI cache interaction rather than a dependency
-defect: the shared `generate-coverage` action's built-in GitHub cache restored
-an older `~/.cargo/registry` archive (`Linux-llvmcov-*`) after the job's
+baseline revision; this was unrelated to the Diesel upgrade. During the initial
+beta qualification a focused lockfile update moved `tiny_http` to the
+advisory-patched 0.12.2 within `stateright`'s `0.12` requirement, and that
+lockfile change exposed a CI cache interaction rather than a dependency defect:
+the shared `generate-coverage` action's built-in GitHub cache restored an older
+`~/.cargo/registry` archive (`Linux-llvmcov-*`) after the job's
 `cargo fetch --locked` had downloaded `tiny_http` 0.12.2, so the offline
 coverage resolver saw only 0.12.0 in run `52607824735` at `0aece09`. Passing
 `cache-provider: external` on the coverage steps leaves registry ownership with
 the job's setup-rust and `Swatinem/rust-cache`; a workflow contract pins the
-setting. This is a repository CI fix, not an upstream `diesel-cte-ext` finding.
+setting. Both fixes were later landed separately on `main` as PR #909
+(`4f6be42`), and this branch was rebased onto that base, so the current PR diff
+contains neither the `tiny_http` lockfile update nor the workflow cache change.
+Neither is an upstream `diesel-cte-ext` finding.
 
 PR #863 and issue #361 proposed removing the temporary Git pin for a released
 extension version. This beta adoption supersedes that intermediate change;
