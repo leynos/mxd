@@ -217,6 +217,10 @@ With a static archive copied to `/tmp/sqlite-static/lib/libsqlite3.a` (no
 `pkgconfig/sqlite3.pc` beside it), run the two cases from the crate directory:
 
 ```sh
+# Prerequisite: populate an empty Cargo cache once before the probes, or
+# remove --offline from both cargo run commands.
+cargo fetch --locked
+
 # actual: pkg-config probe succeeds against the host library and emits
 # cargo:rustc-link-lib=sqlite3; ldd shows libsqlite3.so.0
 SQLITE3_LIB_DIR=/tmp/sqlite-static/lib SQLITE3_STATIC=1 \
@@ -285,7 +289,8 @@ published and requalified.
 
 ## Upstream findings
 
-No confirmed upstream defect was found in the beta for the exercised paths. The
+No new confirmed upstream defect was found in beta1 for the exercised paths
+(the baseline Git pin's statement-cache identity defect is recorded above). The
 `WithCte` prepared-statement identity correction behaves as documented,
 recursive CTEs resolve correctly on both backends, and `pgtestkit` 0.9.1
 remains compatible. The only upstream friction observed is in `libsqlite3-sys`

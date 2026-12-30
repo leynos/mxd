@@ -5,9 +5,10 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS (implementation, hosted CI on `be32100` and the baseline
-replay/static-linkage evidence are complete; the remaining gate is CodeRabbit
-assessment follow-up, readiness, formal review and merge for the corrected head)
+Status: IN PROGRESS (implementation, hosted CI on `ecf896d` and the baseline
+replay/static-linkage evidence are complete; the remaining gate is
+reconciliation of the latest CodeRabbit formal review findings, approval and
+merge)
 
 Branch:
 
@@ -155,8 +156,14 @@ merged.
   was clean, and CodeRabbit confirmed both pre-merge warnings resolved. The
   corrected documentation commit records the report property wording, the
   baseline replay negative control, the static SQLite linkage outcome and the
-  EP-M5/over-budget disposition. Still open: CodeRabbit assessment follow-up on
-  the corrected head, readiness, formal approval, #361/#863 and #709
+  EP-M5/over-budget disposition. The PR is ready; hosted CI run `52702982237` at
+  `ecf896d` passed all jobs (812 SQLite and 782 PostgreSQL tests, one
+  pre-existing skip each, `provider=external`), CodeScene approved, and the
+  CodeRabbit formal review `6562462615` on `ecf896d` reported two minor
+  documentation findings (limit the no-defect claim to beta1; add a
+  `cargo fetch --locked` prerequisite to the offline probe commands), both
+  repaired in the following documentation-only commit. Still open: renew
+  assessments for the new head, formal approval, #361/#863 and #709
   reconciliation and merge.
 
 ## Surprises & discoveries
@@ -400,12 +407,14 @@ The cross-backend CTE scenarios and legacy-upgrade checks preserve the baseline
 rows, ordering, errors and rollback semantics on both backends. The
 prepared-statement identity regression runs on SQLite only and serves as the
 negative control: it fails twice on the baseline Git pin and passes on beta1,
-as recorded above. No upstream `diesel-cte-ext` defect was found. Migration
-friction was limited to the explicit beta pin, the required `async` feature,
-the coherent Diesel 2.4 family upgrade, and two CI-side issues fixed here: the
-pre-existing `tiny_http` advisory and the `generate-coverage` action's stale
-Cargo registry cache. Stable v0.4.0 adoption remains a follow-up after upstream
-publishes and MXD requalifies it.
+as recorded above. No new upstream `diesel-cte-ext` defect was found in beta1
+(the negative control did reveal the statement-cache identity defect in the
+baseline Git pin recorded above). Migration friction was limited to the
+explicit beta pin, the required `async` feature, the coherent Diesel 2.4 family
+upgrade, and two CI-side issues fixed here: the pre-existing `tiny_http`
+advisory and the `generate-coverage` action's stale Cargo registry cache.
+Stable v0.4.0 adoption remains a follow-up after upstream publishes and MXD
+requalifies it.
 
 ## Context and orientation
 
@@ -765,6 +774,17 @@ fallback and the explicit `=0.4.0-beta1` requirement hold: the issue explicitly
 asks for the exact pre-release requirement, which overrides the general caret
 mandate for this beta pin. Remaining work: commit and push, then request
 confirmation on the new head and proceed to formal approval and merge.
+
+Revision 17, 2026-12-30: resumed CodeRabbit after the branch review pause
+(queue request `af119305`, bumped to the queue head); CodeRabbit completed the
+formal review `6562462615` on `ecf896d` with two minor findings: limited the
+ExecPlan and report "no upstream defect" statements to "no new defect in beta1"
+while preserving the baseline Git pin's recorded statement-cache identity
+defect, and added a `cargo fetch --locked` prerequisite to the two `--offline`
+probe commands in the adoption report (or noted removing `--offline`) so the
+reproduction works with an empty Cargo cache. Both are documentation-only
+repairs. Remaining work: commit and push, renew assessments and formal
+approval, merge, then reconcile #361/#863 and #709.
 
 [^1]: <https://github.com/leynos/mxd/issues/905>
 
