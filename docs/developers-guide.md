@@ -2290,7 +2290,7 @@ the model targets with `--test` and never runs the doctests under Loom.
 ## Kani proofs
 
 The `kani.rs` modules under `src/` (header validation, transaction reading, the
-Wireframe codec, compatibility and compatibility policy) hold nine
+Wireframe codec, compatibility and compatibility policy) hold eleven
 `#[kani::proof]` harnesses, compiled only under `cfg(kani)`. `make kani` runs
 them with `cargo-kani -p mxd`, through `prover-tools kani run`, and fails if
 any harness does not verify. `.github/workflows/proofs.yml` runs the same
@@ -2310,8 +2310,9 @@ replace the pin with the new release's identity and its manifest digest, which
 the release's `SHA256SUMS` also lists. Kani compiles the crate with the
 snapshot's own toolchain, which can differ from the repository's nightly, so
 the workspace declares no `rust-version`: Cargo would otherwise refuse the
-package before Kani compiled anything. Verification takes about ten seconds;
-most of a run is the compile.
+package before Kani compiled anything. Verification takes seconds for most
+harnesses and roughly two minutes for the bounded XOR byte harness; a cold run
+is dominated by the compile.
 
 ## Spelling policy
 

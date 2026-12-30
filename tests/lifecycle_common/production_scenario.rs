@@ -7,6 +7,7 @@ use std::io::Write;
 
 use anyhow::{Result, anyhow};
 use mxd::{
+    PresenceRegistry,
     field_id::FieldId,
     server::{
         outbound::{OutboundConnectionId, OutboundMessaging, OutboundPriority, OutboundTarget},
@@ -101,8 +102,11 @@ pub async fn connect_and_login_clients() -> Result<TwoClientContext, AnyError> {
         plain_record.connection_id, xored_record.connection_id,
         "connections must receive distinct published identifiers"
     );
-    let xored_user_id =
-        crate::lifecycle_production_login::perform_logins(&mut plain, &mut xored, &started)?;
+    let xored_user_id = crate::lifecycle_production_login::perform_logins(
+        &mut plain,
+        &mut xored,
+        started.presence.as_ref(),
+    )?;
     Ok(TwoClientContext {
         _fixture: fixture,
         started,
@@ -121,14 +125,23 @@ pub async fn connect_and_login_clients() -> Result<TwoClientContext, AnyError> {
     reason = "Hotline protocol fields use network byte order"
 )]
 pub fn check_client_info_reply(ctx: &mut TwoClientContext) -> Result<(), AnyError> {
+    check_client_info_reply_for(&mut ctx.xored, ctx.xored_user_id)
+}
+
+/// Verify a 303 client-info reply keeps the display name plaintext.
+#[expect(clippy::panic_in_result_fn, reason = "test assertions")]
+pub fn check_client_info_reply_for(
+    stream: &mut std::net::TcpStream,
+    user_id: i32,
+) -> Result<(), AnyError> {
     let info_request = make_transaction(
         TransactionType::GetClientInfoText,
         13,
-        &[(FieldId::UserId, ctx.xored_user_id.to_be_bytes().to_vec())],
+        &[(FieldId::UserId, user_id.to_be_bytes().to_vec())],
     )?;
-    ctx.xored.write_all(&info_request.to_bytes())?;
-    let info_header = read_header_from_stream(&mut ctx.xored)?;
-    let info_payload = read_payload_from_stream(&mut ctx.xored, info_header.data_size as usize)?;
+    stream.write_all(&info_request.to_bytes())?;
+    let info_header = read_header_from_stream(stream)?;
+    let info_payload = read_payload_from_stream(stream, info_header.data_size as usize)?;
     let info_fields = decode_params(&info_payload)?;
     assert_eq!(info_header.error, 0, "client-info request must succeed");
     assert_eq!(
@@ -141,6 +154,55 @@ pub fn check_client_info_reply(ctx: &mut TwoClientContext) -> Result<(), AnyErro
         Some(b"".as_slice()),
         "303 Data field must remain present and plaintext"
     );
+    Ok(())
+}
+
+/// Request the file list and verify text fields for one receiver.
+#[expect(clippy::panic_in_result_fn, reason = "test assertions")]
+pub fn check_file_list_reply(
+    stream: &mut std::net::TcpStream,
+    is_xored: bool,
+    id: u32,
+) -> Result<(), AnyError> {
+    let request = make_transaction(TransactionType::GetFileNameList, id, &[])?;
+    stream.write_all(&request.to_bytes())?;
+    let reply_header = read_header_from_stream(stream)?;
+    let payload = read_payload_from_stream(stream, reply_header.data_size as usize)?;
+    assert_eq!(
+        reply_header.error, 0,
+        "file list request must succeed for the receiver"
+    );
+    let fields = decode_params(&payload)?;
+    let xored_a = xor_bytes(b"fileA.txt");
+    let xored_c = xor_bytes(b"fileC.txt");
+    let expected_files: [(&[u8], &[u8]); 2] = if is_xored {
+        [
+            (b"fileA.txt", xored_a.as_slice()),
+            (b"fileC.txt", xored_c.as_slice()),
+        ]
+    } else {
+        [(b"fileA.txt", b"fileA.txt"), (b"fileC.txt", b"fileC.txt")]
+    };
+    let expected_fields = expected_files
+        .iter()
+        .map(|(_, wire)| (FieldId::FileName, (*wire).to_vec()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        fields, expected_fields,
+        "file list text fields must be receiver-specific and transformed once"
+    );
+    if is_xored {
+        let decoded = XorCompatibility::enabled().decode_payload(&payload)?;
+        let decoded_fields = decode_params(&decoded)?;
+        let original = expected_files
+            .iter()
+            .map(|(plain, _)| (FieldId::FileName, (*plain).to_vec()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            decoded_fields, original,
+            "one XOR decode must restore the original file names"
+        );
+    }
     Ok(())
 }
 
@@ -289,7 +351,7 @@ pub fn check_broadcast_receiver(
 /// Drop the XOR client and verify the plain receiver gets 302.
 pub async fn check_disconnect_notification(
     plain: &mut std::net::TcpStream,
-    started: &Started,
+    presence: &PresenceRegistry,
     xored_user_id: i32,
 ) -> Result<(), AnyError> {
     let delete_h = read_header_from_stream(plain)?;
@@ -304,7 +366,7 @@ pub async fn check_disconnect_notification(
         Some(xored_user_id),
         "302 UserId must identify the departed presence entry"
     );
-    poll_until(|| started.presence.online_snapshots().len() == 1).await?;
+    poll_until(|| presence.online_snapshots().len() == 1).await?;
     Ok(())
 }
 

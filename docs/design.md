@@ -258,11 +258,14 @@ known.
 
 Roadmap item 1.5.4 adds bounded Kani proofs for compatibility logic so the
 adapter-level quirks stay regression-resistant without widening runtime
-behaviour. The proofs cover XOR round-trips for bounded parameter payloads and
-client-kind/version gating boundaries, while `rstest` and `rstest-bdd`
-scenarios continue to exercise end-to-end routing outcomes. This split keeps
-formal checks focused on pure invariants and keeps transport integration
-confidence in behavioural suites.
+behaviour. The proofs check the exact `0xff` complement, Data-field
+transformation, Name/numeric exclusions and round-trip for bounded slices with
+fixed four-byte field witnesses, plus client-kind/version gating against
+independent threshold literals. They do not model Tokio concurrency or
+connection lifecycle interleavings; `rstest`, `rstest-bdd` and real-socket
+lifecycle tests continue to exercise those outcomes. This split keeps formal
+checks focused on pure invariants and keeps transport integration confidence in
+behavioural suites.
 
 ### Internal compatibility matrix governance
 

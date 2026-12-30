@@ -146,7 +146,11 @@ and explicit dependencies. Timeframes are intentionally omitted.
   outbound transport/messaging traits and reply buffering, wiring the command
   pipeline to emit replies via the traits, implementing the wireframe outbound
   adapter over push handles, and covering the behaviour with unit and BDD
-  tests. Dependencies: 1.4.2.
+  tests. Dependencies: 1.4.2. Migration note (2026-12-30): under Wireframe
+  v0.4.0-alpha2 the running server executes `WireframeProtocol::before_send`
+  for replies and queued pushes, registers each connection's push handle, and
+  real-socket tests verify directed pushes, broadcasts, presence 301/302 and
+  receiver-specific XOR/plaintext bytes; see #767 and #806.
 - [x] 1.4.5. Provide a reply builder that mirrors Hotline error propagation and
   logging conventions. Acceptance: Error replies retain the original
   transaction IDs and are logged through the existing tracing infrastructure.
@@ -167,6 +171,9 @@ and explicit dependencies. Timeframes are intentionally omitted.
   password, message, and news bodies with the XOR toggle enabled. Status:
   Completed on 2 February 2026 by adding adapter-level XOR detection and
   encoding, plus unit, BDD, and validator parity coverage. Dependencies: 1.2.
+  Migration note (2026-12-30): v0.4.0-alpha2 runs outbound XOR in `before_send`
+  on the server path; tests assert exact wire bytes for replies, pushes and
+  broadcasts on plaintext and XOR receivers (#767, #806).
 - [x] 1.5.2. Gate protocol quirks on the handshake sub-version so Hotline 1.9
   fallbacks remain available. Acceptance: Compatibility tests prove Hotline
   1.8.5, Hotline 1.9, and SynHX all log in and receive the correct login
@@ -177,7 +184,10 @@ and explicit dependencies. Timeframes are intentionally omitted.
   field (160), and gates banner fields 161/162 accordingly (included for
   Hotline 1.8.5/1.9, omitted for SynHX). Subsequent feature implementations
   must consult this compatibility policy when applying client-specific quirks.
-  Dependencies: 1.2.3.
+  Dependencies: 1.2.3. Migration note (2026-12-30): v0.4.0-alpha2 delivers
+  accepted handshake metadata through connection setup to the compatibility
+  policy, and real-socket tests verify the Hotline 1.9 and SynHX login
+  behaviour (#767).
 - [x] 1.5.3. Publish an internal compatibility matrix documenting supported
   clients, known deviations, and required toggles. Acceptance: The matrix lives
   in `docs/` and is referenced by release notes during QA sign-off. Status:
@@ -190,7 +200,10 @@ and explicit dependencies. Timeframes are intentionally omitted.
   gating for bounded inputs without panics. Status: Completed on
   10 February 2026 by adding Kani harnesses for XOR payload round-trips and
   sub-version/login-version compatibility gating, plus boundary-focused unit
-  and behavioural regression coverage. Dependencies: 1.5.2.
+  and behavioural regression coverage. Dependencies: 1.5.2. Migration note
+  (2026-12-30): hardened Kani harnesses assert the exact `0xff` complement and
+  field-selection/round-trip invariants plus independent version thresholds
+  (#767).
 - [x] 1.5.5. Add wireframe compatibility guardrails and a routing entrypoint.
   Acceptance: A `WireframeRouter` provides the only public routing entrypoint, a
   `CompatibilityLayer` runs request and reply hooks, and a spy-based test
@@ -289,19 +302,13 @@ and explicit dependencies. Timeframes are intentionally omitted.
   sets per-message, per-connection, and in-flight budgets explicitly, oversized
   or stalled fragmented inputs are disconnected predictably, and integration
   tests cover soft-pressure and hard-cap behaviour. Dependencies: 1.3.2, 1.6.1.
-- [x] 1.7.2. Add regression coverage for the v0.4.0-alpha2 budgeting and
-  assembly controls using the published `wireframe_testing` lifecycle harness.
-  Acceptance: focused real-socket and budget tests assert exact-limit assembly
-  under the 64-byte entry charge, rejection of oversized and excess partials,
-  expiry and charge release without widening the Hotline wire limits. The
-  alpha2 low-level `drive_with_*` in-memory helpers still target the deprecated
-  per-connection builder and cannot carry an accepted preamble; their adoption
-  remains under 1.7.4 and issue #843. Dependencies: 1.7.1. Evidence:
-  `tests/wireframe_memory_budgets.rs`, `src/server/wireframe/budgets.rs`, and
-  focused lifecycle suites from issue #767
-  (`tests/wireframe_production_lifecycle.rs`,
-  `tests/wireframe_production_lifecycle_life.rs`, and
-  `tests/wireframe_production_lifecycle_abort.rs`).
+- [ ] 1.7.2. Add regression coverage for the v0.4.0-alpha2 budgeting and
+  fragmentation controls using `wireframe::testkit`. Acceptance: low-level
+  transport tests use partial-frame, fragment, and slow-I/O helpers instead of
+  bespoke scaffolding and assert message-assembly outcomes without panicking.
+  Issue #843 owns this item; the migration in #767 supplies the explicit alpha2
+  budget tests and lifecycle coverage as input without substituting its
+  narrower scope for #843's testkit criteria. Dependencies: 1.7.1.
 - [ ] 1.7.3. Introduce a wireframe client streaming harness built on
   `call_streaming`, `receive_streaming`, and `send_streaming`. Acceptance: the
   harness exercises multi-frame request and response flows against

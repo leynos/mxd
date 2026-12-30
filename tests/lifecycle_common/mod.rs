@@ -73,7 +73,8 @@ pub struct Fixture {
     _db: Option<test_util::TestDb>,
     /// Shared presence registry observed by the production graph.
     pub presence: Arc<PresenceRegistry>,
-    pool: DbPool,
+    /// Database pool shared by fixture setup helpers.
+    pub(crate) pool: DbPool,
 }
 
 impl Fixture {

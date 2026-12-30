@@ -6,7 +6,7 @@
 use std::io::Write;
 
 use anyhow::{Result, anyhow};
-use mxd::{field_id::FieldId, transaction::decode_params};
+use mxd::{PresenceRegistry, field_id::FieldId, transaction::decode_params};
 use test_util::AnyError;
 
 use crate::{
@@ -17,7 +17,6 @@ use crate::{
         read_payload_from_stream,
     },
     lifecycle_production::{TEST_VERSION, field_value, xor_login_transaction},
-    lifecycle_started::Started,
 };
 
 /// Perform plaintext and XOR logins and check negotiated reply fields.
@@ -29,7 +28,7 @@ use crate::{
 pub fn perform_logins(
     plain: &mut std::net::TcpStream,
     xored: &mut std::net::TcpStream,
-    started: &Started,
+    presence: &PresenceRegistry,
 ) -> Result<i32, AnyError> {
     let plain_login = login_transaction(b"alice", b"secret", Some(HOTLINE19_VERSION), 11)?;
     plain.write_all(&plain_login.to_bytes())?;
@@ -68,16 +67,16 @@ pub fn perform_logins(
         "numeric fields must not be XOR-transformed"
     );
 
-    check_presence_and_notify(plain, started)
+    check_presence_and_notify(plain, presence)
 }
 
 /// Verify both logins entered presence and the plain client gets the 301.
 #[expect(clippy::panic_in_result_fn, reason = "test assertions")]
 pub fn check_presence_and_notify(
     plain: &mut std::net::TcpStream,
-    started: &Started,
+    presence: &PresenceRegistry,
 ) -> Result<i32, AnyError> {
-    let snapshots = started.presence.online_snapshots();
+    let snapshots = presence.online_snapshots();
     assert_eq!(snapshots.len(), 2, "both logins must enter presence");
     let plain_presence = snapshots
         .iter()

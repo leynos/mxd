@@ -5,7 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: ACTIVE — repairs complete; final gate rerun, publication, and PR 911
+review/merge pending
 
 Branch: `issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2`
 
@@ -171,10 +172,14 @@ decisions remain unchanged.
       and `wireframe_testing = "0.4.0-alpha2"`; `cargo tree --offline --locked
       -i wireframe` shows one version of each (compile-level check pending in
       the shared build queue).
-- [~] EP-M1 compile-level API migration: source migration compiles with
+- [x] EP-M1 compile-level API migration: source migration compiles with
       `sqlite test-support`; `cargo check --offline --locked --features
       "sqlite test-support" --tests` and the 499-test library suite pass
-      (`/tmp/check-issue767.log`, `/tmp/test-lib-issue767.log`).
+      (`/tmp/check-issue767.log`, `/tmp/test-lib-issue767.log`). Rust 1.95
+      library check also passes for `sqlite test-support` (`/tmp/check195.log`,
+      `cargo +1.95 check --offline --locked --features "sqlite test-support"
+      --lib`), and the test-target check passes with `/tmp/check195-tests.log`
+      (`--tests`).
 - [x] EP-M2 immutable prepared app, connection setup state, bridge and RAII
       cleanup: builder seam, `ConnectionView` setup, `ConnectionState`,
       `HotlineProtocol` weak bridge, middleware fail-closed path and
@@ -197,10 +202,16 @@ decisions remain unchanged.
       stalled continuation and declared-length handling.
 - [x] (2026-12-30) Focused production-builder lifecycle tests
       (`wireframe_testing` harness) and memory-budget tests pass with
-      `sqlite test-support`: 14 integration tests (3 lifecycle, 7 lifecycle
-      failure/cleanup, 4 memory-budget subprocess cases), plus 14 focused
-      context/outbound unit tests. Logs: see the focused lifecycle log paths in
-      Artefacts and notes.
+      `sqlite test-support`: 15 integration tests (5 production lifecycle
+      including the unmodified production-builder two-client case, 7 lifecycle
+      failure/cleanup, 3 other lifecycle, 4 memory-budget subprocess cases),
+      plus focused context/outbound unit tests. The unmodified production
+      builder case
+      (`unmodified_production_builder_serves_two_clients_and_cleans_up`)
+      verifies setup/teardown, presence 301/302, plaintext and XOR file-list
+      replies, continued service and shutdown without test lifecycle callbacks.
+      Logs: `/tmp/focused-lifecycle-production-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out`
+      and `/tmp/kani-mxd-hardened-final.out`.
 - [x] (2026-12-30) The migration guide, users guide, design, developers guide,
       roadmap, verification strategy and docs index are refreshed against
       alpha2 source, including `PreparedApp`/`handle_connection_result`,
@@ -258,9 +269,19 @@ decisions remain unchanged.
       `origin/main` and dropped the duplicate workflow/lockfile changes now
       supplied by PR #909. Local Kani (9 harnesses), SQLite (667), PostgreSQL
       (586 plus 58), wireframe-only (640), lint, Loom and metadata gates pass
-      after the rebase.
-- [ ] Update PR 401 owning harness design blocker 5 after migration
-      verification, then push, draft PR, CodeRabbit review and merge closure.
+      after the rebase. Post-assessment repairs added the independent budget
+      oracle and three failing-before-fix mutation controls
+      (`/tmp/budget-mutation-aggregate-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out`,
+      `/tmp/budget-mutation-max-size-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out`,
+      `/tmp/budget-mutation-logical-cap-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out`),
+      the unmodified production builder two-client test, hardened Kani
+      assertions and verification docs, an explicit `OutboundError` variant
+      tolerance, and corrected roadmap 1.7.2 ownership. Local Kani now verifies
+      11 hardened harnesses (`/tmp/kani-mxd-hardened-final.out`).
+- [x] (2026-12-30) Updated PR 401 owning harness design blocker 5 and sections
+      9/12.5/13 plus its PR description; pushed commit `a07a807` to
+      `agent/rstest-bdd-wireframe-harness-design` and verified the remote head
+      matches. PR 401 review/merge remains outside this branch's closure.
 
 ## Surprises & discoveries
 
@@ -481,6 +502,96 @@ decisions remain unchanged.
   teardown deadlock while preserving at-most-once registrations. Date/Author:
   2026-12-30 / assistant.
 
+- D16. Decision: add independent protocol oracle constants and mutation
+  controls for budget accounting. `src/server/wireframe/budgets.rs` now pins
+  the 20-byte header, 1 MiB payload + header logical cap, 64-byte entry charge
+  and aggregate budget from literals rather than production constants, and
+  asserts the configured assembly limits. Three temporary mutations were each
+  applied alone and rejected by the focused `budget_tests`: (a) omitting the
+  entry charge from `AGGREGATE_BUDGET_BYTES` failed the reserve and exact-limit
+  tests, (b) lowering `with_max_message_size` by one failed the oracle and
+  exact-limit tests, and (c) raising `HOTLINE_LOGICAL_MESSAGE_BYTES` by one
+  failed the oracle, reserve and rejection tests. The sources were restored
+  exactly; logs are
+  `/tmp/budget-mutation-aggregate-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out`,
+  `/tmp/budget-mutation-max-size-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out`
+  and
+  `/tmp/budget-mutation-logical-cap-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out`.
+  Date/Author: 2026-12-30 / assistant.
+- D17. Decision: exercise the unmodified production builder with a dedicated
+  two-client real-socket test, separate from the observed test lifecycle
+  harness. `tests/lifecycle_common/production.rs` (`Fixture::production` and
+  `ProductionServer::start`) starts the unmodified builder on a pre-bound
+  listener; `tests/wireframe_production_lifecycle.rs` logs in plain `alice` and
+  XOR `bob`, checks the 301, 303 and receiver-specific file-list bytes (granting
+  `bob` the fixture ACL in test setup), drops the XOR client and checks the
+  302 and remaining service, then checks presence cleanup and clean shutdown.
+  Internal session/bridge registries remain private to that builder;
+  observed-harness tests continue to cover their direct state and directed
+  push/broadcast paths. Date/Author: 2026-12-30 / assistant.
+- D18. Decision: harden the existing Kani harnesses without claiming
+  unbounded or lifecycle proof. The codec harness compares header validation
+  and fragment chunking against independent 1 MiB/32 KiB literals, checks
+  contiguous offsets and lengths, and covers `u32` payloads up to two 32 KiB
+  fragments; the reader continuation harness uses independent field
+  comparisons; compatibility policy uses independent threshold literals; XOR
+  asserts the exact `0xff` complement, Data transformation, Name/numeric
+  exclusions and round-trip for bounded slices (0..=8 bytes) with fixed
+  four-byte field witnesses. Larger symbolic payload-vector harnesses were
+  rejected by Kani's memory envelope and were not retained. All 11 harnesses
+  verify with the pinned snapshot (`/tmp/kani-mxd-hardened-final.out`). Tokio
+  concurrency, lifecycle interleavings and unbounded inputs remain outside
+  Kani; the hosted Loom check only compiles/lints, while local `make test-loom`
+  explores the bounded models. Date/Author: 2026-12-30 / assistant.
+- D19. Decision: the public `OutboundError` enum gains `RateLimited` and
+  `FrameTooLarge` to preserve distinct `PushError` outcomes. The package is
+  unpublished (`publish = false`, version 0.1.0) and in-repository exhaustive
+  matches were updated; no external consumer is known. This is recorded as an
+  interface tolerance in the migration guide; any external exhaustive match
+  must handle the new variants. Date/Author: 2026-12-30 / assistant.
+- D20. Decision: keep coordination scopes separate. Issue #768 owns the
+  shared-builder acceptance though this branch provides
+  `src/server/wireframe/builder.rs` and `test_support::build_server`; issue
+  #843 owns roadmap 1.7.2, which was corrected back to unchecked while keeping
+  #767's alpha2 evidence as input; #904 was delivered separately on main (PR
+  #908, commit 766f1a7) before this branch was rechecked, so this branch does
+  not absorb it; #324 and #806 remain open for their own acceptance (this
+  migration removes the registry entirely, runs hooks on the real server, and
+  adds 301/302/XOR evidence/design notes without closing them); #401 and
+  #777/#781 are untouched except for the #401 blocker 5 document update.
+  Date/Author: 2026-12-30 / assistant.
+- D21. Decision: record the Rust 1.95 minimum with the library and test-target
+  check results
+  (`cargo +1.95 check --offline --locked --features "sqlite test-support" --lib`,
+  exit 0, `/tmp/check195.log`; `--tests`, exit 0, `/tmp/check195-tests.log`).
+  The checked-in development toolchain remains `nightly-2026-12-01`; the
+  `+1.95` run used the stable toolchain already installed on the host and did
+  not bypass compile admission. Date/Author: 2026-12-30 / assistant.
+
+## Outcomes & retrospective
+
+The migration delivers the alpha2 runtime model: one immutable prepared
+application graph, connection-owned setup state created from `ConnectionView`,
+receiver-specific `before_send` XOR on replies and queued pushes, explicit
+`MessageAssemblyConfig` and aggregate budgets that account for the 64-byte
+entry charge, and at-most-once cleanup on normal, error, panic, preemption and
+runtime-drop paths. Focused real-socket suites distinguish observed test
+lifecycle hooks from the unmodified production builder, and the hardened Kani
+harness and budget oracle/mutation controls record both what is verified and
+what remains bounded.
+
+Lessons recorded for future work: alpha2's setup/teardown window makes RAII
+ownership in `ConnectionState` essential because preemption can skip teardown;
+the entry charge is part of aggregate admission even though per-message caps
+remain logical; production lifecycle wiring needs a test through the unmodified
+builder rather than only observed hooks; test fixture ACLs must grant both
+login users when exercising XOR text replies; independent protocol literals and
+negative mutation controls expose shared-constant drift; and Kani memory limits
+require small bounded witnesses rather than broad symbolic vectors. The D15
+file/code breach remains a reviewer disposition, roadmap 1.7.2 remains owned by
+issue #843, and issues #324, #768, #806, #843 and #904 retain their separate
+acceptance and delivery paths.
+
 ## Conformance basis
 
 Upstream inspected source: `wireframe 0.4.0-alpha2` and
@@ -562,7 +673,9 @@ active partial.
 - INV-ASM: for one logical message with retained bytes `R` (metadata plus
   body), admission succeeds iff `R <= 1,048,596`, `R + 64 <= aggregate budget`,
   and active assembly count <= 1; charges are released on completion, expiry or
-  rejection.
+  rejection, except that a duplicate first frame retains the original partial
+  and charge, and a continuation whose declared body length differs from the
+  supplied bytes retains the partial and charge until expiry.
 - INV-READY: no readiness line or `ready_signal` occurs unless pool setup,
   audit and application preparation/bind succeeded; shutdown drains idle
   clients within the configured bound and reports terminal errors.
@@ -589,9 +702,13 @@ active partial.
   setup, intentional close/abort, receiver mismatch.
 - INV-ASM: `rstest` boundary tests (exact limit, one over, oversized,
   malformed declared lengths, concurrent second partial, expired partial,
-  abandoned/released charge) plus direct `MessageAssemblyState` accounting
-  checks; compare against an independent arithmetic oracle for cap and 64-byte
-  entry charge. Negative controls mutate budgets/max message size and must fail.
+  abandoned/released charge, duplicate first frame and body-length mismatch
+  retention) plus direct `MessageAssemblyState` accounting checks; compare
+  against an independent arithmetic oracle for cap and 64-byte entry charge.
+  Negative controls mutate `explicit_memory_budgets`,
+  `HOTLINE_LOGICAL_MESSAGE_BYTES` and `explicit_message_assembly_config` (max
+  message size) and must fail the focused budget tests; the mutation runs and
+  their logs are recorded in Decision log D16 and Artefacts and notes.
 - INV-READY: existing SQLite audit/bind ordering test plus preparation/startup
   failure test with a pre-bound listener/readiness receiver; shutdown test
   asserting bounded drain and terminal error classification. Negative control:
@@ -600,10 +717,14 @@ active partial.
   `make check-fmt`, `make lint`, `make test` (SQLite/PostgreSQL/wireframe-only
   and documentation lanes), `make test-rstest-bdd-ui`, `make markdownlint`,
   `make spelling` and `make nixie` when diagrams change. Record actual logs and
-  pass/fail evidence in this plan. No formal proof is introduced: the change is
-  a version migration with existing bounded Rust invariants; Kani and Verus
-  would not add value beyond the focused arithmetic/property tests and existing
-  verification suite.
+  pass/fail evidence in this plan. Existing Kani harnesses provide bounded
+  assurance for framing, XOR and compatibility-policy predicates (independent
+  protocol literals/complements, contiguous fragment offsets, bounded
+  payload/u32 lengths); they do not prove Tokio concurrency or the full
+  lifecycle, and the hosted Loom check compiles and lints the models rather
+  than exploring interleavings. The lifecycle relies on real-socket, unit and
+  abort tests plus RAII inspection; no complete formal lifecycle proof is
+  claimed.
 
 ### Suggested BDD features
 
@@ -804,6 +925,27 @@ Focused lifecycle and budget logs:
 /tmp/test-issue767-focused-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out
 /tmp/test-issue767-focused-lib-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out
 /tmp/test-issue767-lifecycle-life-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out
+/tmp/focused-lifecycle-production-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out
+```
+
+Budget mutation control logs:
+
+```plaintext
+/tmp/budget-mutation-aggregate-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out
+/tmp/budget-mutation-max-size-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out
+/tmp/budget-mutation-logical-cap-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out
+```
+
+Hardened Kani logs (11 harnesses verified):
+
+```plaintext
+/tmp/kani-mxd-hardened-final.out
+/tmp/kani-hardened-single.out
+/tmp/kani-hardened-xor-name.out
+/tmp/kani-hardened-xor-numeric.out
+/tmp/kani-hardened-xor-four.out
+/tmp/kani-hardened-codec.out
+/tmp/kani-hardened-reader-policy-other.out
 ```
 
 Abort lifecycle logs:
@@ -880,3 +1022,17 @@ duplicate the production route graph or create a second session registry.
   formatting, documentation, workflow-contract, SQLite/PostgreSQL/
   wireframe-only, Loom and metadata gates pass after the rebase; the repair
   commit is complete and ready for publication.
+- 2026-12-30: Post-assessment repair: added the independent budget oracle and
+  three mutation controls, the unmodified production-builder two-client test,
+  hardened Kani harnesses (11 verified; independent literals/complements,
+  contiguous offsets, field-selection witnesses, documented bounds), corrected
+  roadmap 1.7.2 ownership to #843, split coordination dispositions for
+  #324/#768/#806/#843/#904/#401, and added the Outcomes & retrospective
+  section. PR 401 document/description were updated; final sequential gates,
+  publication, renewed assessments and merge remain.
+
+Revision note (2026-12-30): this revision added the independent budget oracle
+and mutation controls, unmodified production-builder two-client coverage,
+hardened Kani assertions and documented bounds, coordination dispositions, and
+the Outcomes & retrospective section, and updated PR 401 blocker 5. Final
+sequential gates, publication, renewed assessments and merge remain.

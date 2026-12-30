@@ -15,6 +15,15 @@ use wireframe::message_assembler::{
 
 use super::*;
 
+// Independent protocol oracle from docs/protocol.md (20-byte header plus
+// 1 MiB payload) and Wireframe alpha2's documented 64-byte assembly entry
+// charge. These literals intentionally avoid production constants so drift in
+// the cap, entry charge or aggregate budgets makes the tests fail.
+const ORACLE_HEADER_BYTES: usize = 20;
+const ORACLE_LOGICAL_BYTES: usize = 1_048_576 + ORACLE_HEADER_BYTES;
+const ORACLE_ENTRY_BYTES: usize = 64;
+const ORACLE_AGGREGATE_BYTES: usize = ORACLE_LOGICAL_BYTES + ORACLE_ENTRY_BYTES;
+
 #[fixture]
 fn configured_state() -> MessageAssemblyState {
     let budgets = explicit_memory_budgets();
@@ -31,20 +40,23 @@ fn configured_state() -> MessageAssemblyState {
 #[test]
 fn budgets_reserve_one_exact_logical_message_plus_entry_charge() {
     let budgets = explicit_memory_budgets();
-    let aggregate = MAX + ENTRY;
+    let aggregate = ORACLE_AGGREGATE_BYTES;
     assert_eq!(
         (
             budgets.bytes_per_message().as_usize(),
             budgets.bytes_per_connection().as_usize(),
             budgets.bytes_in_flight().as_usize(),
         ),
-        (MAX, aggregate, aggregate),
+        (ORACLE_LOGICAL_BYTES, aggregate, aggregate),
         "per-message cap stays logical while aggregate budgets include entry charge"
     );
 }
 
 #[test]
-fn explicit_message_assembly_config_sets_all_limits() {
+fn configured_limits_match_independent_protocol_oracle() {
+    assert_eq!(HEADER, ORACLE_HEADER_BYTES, "header length oracle");
+    assert_eq!(MAX, ORACLE_LOGICAL_BYTES, "logical message cap oracle");
+    assert_eq!(ENTRY, ORACLE_ENTRY_BYTES, "entry charge oracle");
     let config = explicit_message_assembly_config();
     assert_eq!(
         (
@@ -52,8 +64,8 @@ fn explicit_message_assembly_config_sets_all_limits() {
             config.expiry(),
             config.max_concurrent_assemblies().map(NonZeroUsize::get),
         ),
-        (Some(MAX), Some(IO_TIMEOUT), Some(1)),
-        "assembly cap, expiry and concurrent limit must be configured explicitly"
+        (Some(ORACLE_LOGICAL_BYTES), Some(IO_TIMEOUT), Some(1)),
+        "assembly cap, expiry and concurrent limit must match the independent oracle"
     );
 }
 
@@ -62,15 +74,15 @@ fn exact_limit_fragmented_message_is_admitted_with_entry_charge(
     configured_state: MessageAssemblyState,
 ) {
     let mut state = configured_state;
-    let metadata = vec![0u8; HEADER];
-    let body_len = MAX - metadata.len();
+    let metadata = vec![0u8; ORACLE_HEADER_BYTES];
+    let body_len = ORACLE_LOGICAL_BYTES - ORACLE_HEADER_BYTES;
     let first_body = vec![1u8; 1024];
     let rest = vec![2u8; body_len - first_body.len()];
     let first = FirstFrame::new(1, metadata.clone(), first_body.clone(), body_len);
     admit_first(&mut state, &first);
     assert_charge(
         &state,
-        metadata.len() + first_body.len() + ENTRY,
+        ORACLE_HEADER_BYTES + first_body.len() + ORACLE_ENTRY_BYTES,
         "first fragment charges metadata, body and entry overhead",
     );
     let complete = state
@@ -84,7 +96,12 @@ fn exact_limit_fragmented_message_is_admitted_with_entry_charge(
 
 #[rstest]
 #[case(
-    FirstFrame::new(2, vec![0u8; HEADER], vec![0u8; 1024], MAX - HEADER + 1),
+    FirstFrame::new(
+        2,
+        vec![0u8; ORACLE_HEADER_BYTES],
+        vec![0u8; 1024],
+        ORACLE_LOGICAL_BYTES - ORACLE_HEADER_BYTES + 1,
+    ),
     "MessageTooLarge"
 )]
 #[case(
@@ -114,16 +131,21 @@ fn rejected_first_frame_does_not_charge(
 
 #[test]
 fn aggregate_budget_rejects_one_byte_over_charged_limit() {
-    let budget = MAX + ENTRY - 1;
+    let budget = ORACLE_AGGREGATE_BYTES - 1;
     let mut state = MessageAssemblyState::with_budgets(
-        NonZeroUsize::new(MAX * 2).expect("cap"),
+        NonZeroUsize::new(ORACLE_LOGICAL_BYTES * 2).expect("cap"),
         IO_TIMEOUT,
         Some(NonZeroUsize::new(budget).expect("non-zero aggregate budget")),
         None,
     )
     .with_max_concurrent_assemblies(Some(NonZeroUsize::new(1).expect("non-zero cap")));
-    let body_len = MAX - HEADER;
-    let first = FirstFrame::new(3, vec![0u8; HEADER], vec![0u8; body_len], body_len);
+    let body_len = ORACLE_LOGICAL_BYTES - ORACLE_HEADER_BYTES;
+    let first = FirstFrame::new(
+        3,
+        vec![0u8; ORACLE_HEADER_BYTES],
+        vec![0u8; body_len],
+        body_len,
+    );
     let err = first_rejected(&mut state, &first);
     assert!(
         matches!(err, MessageAssemblyError::ConnectionBudgetExceeded { .. }),
@@ -138,7 +160,7 @@ fn empty_body_partial_still_charges_entry_overhead(configured_state: MessageAsse
     admit_first(&mut state, &first);
     assert_charge(
         &state,
-        ENTRY,
+        ORACLE_ENTRY_BYTES,
         "empty partial still consumes the entry charge",
     );
     state.purge_expired_at(Instant::now() + IO_TIMEOUT + Duration::from_millis(1));
@@ -196,13 +218,13 @@ fn charge_accumulates_across_continuations_and_releases_on_completion(
     configured_state: MessageAssemblyState,
 ) {
     let mut state = configured_state;
-    let metadata = vec![0u8; HEADER];
+    let metadata = vec![0u8; ORACLE_HEADER_BYTES];
     let (first_body, middle, last) = (vec![1u8; 10], vec![2u8; 20], vec![3u8; 34]);
     let first = FirstFrame::new(10, metadata.clone(), first_body.clone(), 64);
     admit_first(&mut state, &first);
     assert_charge(
         &state,
-        metadata.len() + first_body.len() + ENTRY,
+        metadata.len() + first_body.len() + ORACLE_ENTRY_BYTES,
         "first fragment charge mismatch",
     );
     assert!(
@@ -214,7 +236,7 @@ fn charge_accumulates_across_continuations_and_releases_on_completion(
     );
     assert_charge(
         &state,
-        metadata.len() + first_body.len() + middle.len() + ENTRY,
+        metadata.len() + first_body.len() + middle.len() + ORACLE_ENTRY_BYTES,
         "continuation charge accumulates on the partial",
     );
     let complete = state
@@ -227,7 +249,12 @@ fn charge_accumulates_across_continuations_and_releases_on_completion(
 
 #[rstest]
 #[case(
-    FirstFrame::new(11, vec![0u8; HEADER], b"ab".to_vec(), 4),
+    FirstFrame::new(
+        11,
+        vec![0u8; ORACLE_HEADER_BYTES],
+        b"ab".to_vec(),
+        4,
+    ),
     "DeclaredTotalExceeded",
     "abandoned partial releases charge"
 )]

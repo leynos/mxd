@@ -1,6 +1,6 @@
 name: Proofs
 
-# The `kani.rs` modules under `src/` hold nine Kani proof harnesses. Proof code
+# The `kani.rs` modules under `src/` hold eleven Kani proof harnesses. Proof code
 # that no job runs is a comment, so this workflow runs them: on a pull request
 # that touches what they verify or how they are run, and weekly. It is its own
 # workflow rather than a job in `ci.yml`, whose triggers are unconditional and

@@ -139,8 +139,9 @@ For `create-user`, require the command to exit successfully and print
   version field (160) and receive the banner fields 161/162 in addition to the
   server version.
 - Compatibility behaviour is unchanged by roadmap item 1.5.4; that milestone
-  adds bounded Kani verification for XOR round-trips and login
-  sub-version/version gating invariants.
+  adds bounded Kani verification for XOR complement/field-selection round-trips
+  and login sub-version/version gating invariants against independent protocol
+  literals.
 - Presence parity is now available in the wireframe server. After a successful
   login, users whose account carries the `NO_AGREEMENT` privilege are
   immediately visible to peers. Users who must accept the server agreement
@@ -352,8 +353,9 @@ authenticated-session continuity, file listing, and news routing flows in
 Stateright model live in `tests/features/session_gating_verification.feature`
 and are bound by the `mxd-verification` test harness. Compatibility
 verification also includes Kani harnesses in `src/wireframe/compat/kani.rs` and
-`src/wireframe/compat_policy/kani.rs`, which prove bounded XOR and login-gating
-invariants without changing runtime behaviour. Presence validation now also
-includes `rstest` routing coverage for `300/303/304`, a router-level
+`src/wireframe/compat_policy/kani.rs`, which check bounded XOR complement and
+field-selection invariants and login-gating thresholds against independent
+protocol literals without changing runtime behaviour. Presence validation now
+also includes `rstest` routing coverage for `300/303/304`, a router-level
 `rstest-bdd` scenario for join/update/delete flows, and a direct unit test of
 the wireframe disconnect hook that emits `302`.

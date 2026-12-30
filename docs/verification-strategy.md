@@ -89,16 +89,25 @@ Use Kani when:
 Harnesses live adjacent to the code they verify and compile only under
 `#[cfg(kani)]`.
 
-Current harnesses cover transaction framing invariants in
+Eleven harnesses cover transaction framing invariants in
 `src/transaction/reader/kani.rs`, `src/wireframe/codec/kani.rs`, and
-`src/header_util/kani.rs`, proving header validation, fragment sizing, and
-transaction ID echoing for bounded payloads.
+`src/header_util/kani.rs`: header validation against the independent protocol
+predicate, contiguous fragment offsets for payloads up to 64 KiB through two
+physical fragments, continuation field comparisons, and transaction ID echoing.
+The header and fragment harnesses compare against independent protocol literals
+(1 MiB, 32 KiB) rather than deriving their expectations from the production
+constants.
 
-Roadmap item 1.5.4 extends Kani coverage to compatibility invariants in
-`src/wireframe/compat/kani.rs` and `src/wireframe/compat_policy/kani.rs`. These
-harnesses prove XOR encode/decode round-trips for bounded payloads and
-sub-version/version gating behaviour for bounded handshake and login values,
-without panics.
+Compatibility invariants in `src/wireframe/compat/kani.rs` and
+`src/wireframe/compat_policy/kani.rs` assert the exact `0xff` complement and
+round-trip for bounded byte slices, Data-field transformation and round-trip,
+exclusion of Name and numeric fields, and sub-version/version gating against
+independent threshold literals (2, 151, 190). The four-byte payload witness is
+bounded; symbolic slice lengths are covered up to eight bytes for the byte
+transform, while payload vectors use fixed witnesses to stay within Kani's
+memory envelope. These proofs do not cover Tokio concurrency, connection
+lifecycle interleavings, or unbounded payloads; real-socket lifecycle tests and
+RAII inspection carry those obligations.
 
 ### Loom
 
@@ -275,7 +284,9 @@ publish counterexample artefacts for triage.
 The Loom models run daily at 17:30 UTC and on manual dispatch in
 `.github/workflows/loom.yml`. A pull request touching the kernels runs
 `.github/workflows/loom-check.yml` instead, which lints and compiles the models
-under `--cfg loom` without exploring them. See "Loom models" in
+under `--cfg loom` without exploring them; a passing compile/lint check is not
+an interleaving result. `make test-loom` on the candidate worktree performs the
+bounded exploration and checks the expected model list. See "Loom models" in
 `docs/developers-guide.md`.
 
 ## Running locally
@@ -304,8 +315,10 @@ cargo kani -p mxd --harness kani_validate_continuation_frame_matches_predicate
 cargo kani -p mxd --harness kani_reply_header_echoes_id
 
 # Kani harnesses (compatibility invariants)
-cargo kani -p mxd --harness kani_xor_bytes_round_trip_bounded
-cargo kani -p mxd --harness kani_xor_payload_round_trip_text_fields_bounded
+cargo kani -p mxd --harness kani_xor_bytes_matches_complement_and_round_trip
+cargo kani -p mxd --harness kani_xor_payload_transforms_data_field_four_bytes
+cargo kani -p mxd --harness kani_xor_payload_preserves_name_field
+cargo kani -p mxd --harness kani_xor_payload_preserves_numeric_field
 cargo kani -p mxd --harness kani_client_kind_sub_version_precedence
 cargo kani -p mxd --harness kani_login_extras_boundary_gate
 ```

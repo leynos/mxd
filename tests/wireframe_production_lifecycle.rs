@@ -8,6 +8,7 @@ use std::{
 use anyhow::Result;
 use lifecycle_common::*;
 use lifecycle_production::*;
+use lifecycle_production_login::perform_logins;
 use lifecycle_production_scenario::*;
 use lifecycle_started::*;
 use mxd::{
@@ -42,7 +43,12 @@ async fn two_clients_exercise_shared_graph_and_receiver_compatibility() -> Resul
     check_directed_push(&mut ctx).await?;
     check_broadcast(&mut ctx).await?;
     drop(ctx.xored);
-    check_disconnect_notification(&mut ctx.plain, &ctx.started, ctx.xored_user_id).await?;
+    check_disconnect_notification(
+        &mut ctx.plain,
+        ctx.started.presence.as_ref(),
+        ctx.xored_user_id,
+    )
+    .await?;
 
     let unknown = make_transaction(TransactionType::Other(900), 501, &[])?;
     ctx.plain.write_all(&unknown.to_bytes())?;
@@ -197,5 +203,54 @@ async fn receiver_specific_reply_xor_transforms_text_reply_for_xor_client() -> R
     drop(client);
     wait_for_empty_registries(&started).await?;
     started.shutdown().await?;
+    Ok(())
+}
+
+#[expect(clippy::panic_in_result_fn, reason = "test assertions")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unmodified_production_builder_serves_two_clients_and_cleans_up() -> Result<(), AnyError> {
+    let fixture = Fixture::new().await?;
+    fixture.grant_bob_file_visibility().await?;
+    let mut started = ProductionServer::start(&fixture).await?;
+    let mut plain = connect(started.addr)?;
+    plain.write_all(&handshake_bytes(0))?;
+    assert_eq!(
+        recv_handshake_reply(&mut plain)?,
+        HANDSHAKE_OK,
+        "plain client handshake through the production builder must succeed"
+    );
+    let mut xored = connect(started.addr)?;
+    xored.write_all(&handshake_bytes(2))?;
+    assert_eq!(
+        recv_handshake_reply(&mut xored)?,
+        HANDSHAKE_OK,
+        "XOR client handshake through the production builder must succeed"
+    );
+
+    let xored_user_id = perform_logins(&mut plain, &mut xored, fixture.presence.as_ref())?;
+    check_client_info_reply_for(&mut xored, xored_user_id)?;
+    check_file_list_reply(&mut plain, false, 16)?;
+    check_file_list_reply(&mut xored, true, 17)?;
+
+    drop(xored);
+    check_disconnect_notification(&mut plain, fixture.presence.as_ref(), xored_user_id).await?;
+
+    let unknown = make_transaction(TransactionType::Other(900), 503, &[])?;
+    plain.write_all(&unknown.to_bytes())?;
+    let reply_header = read_header_from_stream(&mut plain)?;
+    let _ = read_payload_from_stream(&mut plain, reply_header.data_size as usize)?;
+    assert_eq!(
+        reply_header.error, ERR_INTERNAL_SERVER,
+        "remaining client must stay usable after production teardown of its peer"
+    );
+
+    drop(plain);
+    poll_until(|| fixture.presence.online_snapshots().is_empty()).await?;
+    started.shutdown().await?;
+    assert_eq!(
+        started.server.shutdown_outcome(),
+        Some(ShutdownOutcome::Completed),
+        "production server shutdown must complete cleanly"
+    );
     Ok(())
 }

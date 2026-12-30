@@ -91,6 +91,12 @@ invalid rejects. Outbound encoding accepts only transaction frames. Map
 errors, and remember that a push lane held during setup refuses immediately with
 `QueueFull` rather than waiting for its own drain.
 
+`OutboundError` is a public enum in this workspace and gained the `RateLimited`
+and `FrameTooLarge` variants so those push outcomes stay distinct. The crate is
+unpublished (`publish = false`, version 0.1.0) and all in-repository exhaustive
+matches were updated; any external exhaustive match must handle the new
+variants.
+
 ## Teardown and cleanup ownership
 
 `on_connection_teardown` receives the setup state by value after the transport
@@ -125,7 +131,12 @@ plus the entry charge fits, without widening the per-message or 32 KiB physical
 fragment limits. Verify exact-fit, one-over, declared-length mismatch,
 excess/concurrent and abandoned partials, expiry and charge release.
 Single-frame messages bypass the assembly budget; use fragmented messages when
-testing assembly caps over a socket.
+testing assembly caps over a socket. An independent literal oracle and
+failing-before-fix mutations of the aggregate budget, maximum message size and
+logical cap record that these checks detect drift. A duplicate first frame and
+a continuation whose declared body length differs from the supplied bytes
+retain the original partial and charge until expiry; completion, expiry and
+other rejections release it.
 
 ## Start a test server with the lifecycle harness
 
@@ -150,7 +161,21 @@ the harness; for readiness-failure or custom drain tests, bind manually with
 - Existing subprocess `TestServer` suites remain for process-boundary checks;
   focused real-socket lifecycle suites use the published alpha2 harness and the
   production builder.
+- The unmodified production builder is verified with a separate two-client
+  socket test covering setup/teardown wiring, 301/302 presence, plaintext and
+  XOR file-list replies, continued service and clean shutdown; observed-hook
+  tests cover internal registries, directed pushes and broadcasts. Kani covers
+  bounded framing/XOR/policy predicates only; it does not prove Tokio
+  concurrency or lifecycle interleavings, and the hosted Loom check compiles
+  and lints models without exploring them.
 - Coordination boundaries: issue #768 owns the shared unbound production
-  builder seam, issue #769 the harness/wrapper removal, issue #843 testkit
-  work, issue #904 rstest-bdd upgrades and issues #777/#781 Hotline
-  conformance. This migration records those links without absorbing their scope.
+  builder seam and its acceptance (this branch provides `builder.rs` and
+  `test_support::build_server`); issue #769 owns harness/wrapper removal; issue
+  #843 owns roadmap 1.7.2 testkit coverage (left unchecked with this branch's
+  alpha2 evidence as input); issue #904 is the separate rstest-bdd 0.6.1
+  migration (PR #908), so this branch stays on 0.6.0; issues #777/#781 own
+  Hotline conformance decisions; #324 and #806 remain open for their own
+  acceptance criteria. This migration removes the old handshake registry
+  entirely and records 301/302/XOR/design evidence without closing #324 or
+  #806, and updates PR #401's harness design blocker 5 when migration
+  verification lands.
