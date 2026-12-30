@@ -120,23 +120,17 @@ fn build_fallible_world(value: u32) -> Result<FallibleWorld, String> {
     }
 }
 
-// The fixture macro wraps single-expression bodies in braces; rustfmt keeps
-// these one-liners, so the resulting `unused_braces` lint needs a narrow allow.
-#[expect(
-    clippy::allow_attributes,
-    reason = "rustc does not emit the paired unfulfilled_lint_expectations warning"
-)]
-#[allow(unused_braces, reason = "fixture macro expansion produces braces")]
 #[fixture]
-fn fallible_world() -> Result<FallibleWorld, String> { build_fallible_world(42) }
+fn fallible_world() -> Result<FallibleWorld, String> {
+    let value = 42;
+    build_fallible_world(value)
+}
 
-#[expect(
-    clippy::allow_attributes,
-    reason = "rustc does not emit the paired unfulfilled_lint_expectations warning"
-)]
-#[allow(unused_braces, reason = "fixture macro expansion produces braces")]
 #[fixture]
-fn failing_world() -> Result<FallibleWorld, String> { build_fallible_world(u32::MAX) }
+fn failing_world() -> Result<FallibleWorld, String> {
+    let value = u32::MAX;
+    build_fallible_world(value)
+}
 
 #[given("a world initialized from a result fixture")]
 fn given_fallible_world(fallible_world: &FallibleWorld) {

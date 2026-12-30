@@ -93,22 +93,18 @@ impl Drop for CanaryWorld {
     }
 }
 
-#[expect(
-    clippy::allow_attributes,
-    reason = "rustfmt requires braces around a single-expression fixture body"
-)]
-#[allow(unused_braces, reason = "fixture macro expansion produces braces")]
 #[fixture]
-fn world() -> CanaryWorld { CanaryWorld::new() }
+fn world() -> CanaryWorld {
+    let world = CanaryWorld::new();
+    world
+}
 
 /// The fallible async step overrides this fixture with its returned value.
-#[expect(
-    clippy::allow_attributes,
-    reason = "rustfmt requires braces around a single-expression fixture body"
-)]
-#[allow(unused_braces, reason = "fixture macro expansion produces braces")]
 #[fixture]
-fn actual() -> u32 { 0 }
+fn actual() -> u32 {
+    let value = 0;
+    value
+}
 
 #[given("a tokio harness world with an empty event log")]
 fn given_empty_world(world: &CanaryWorld) {
@@ -281,6 +277,9 @@ fn error_after_suspending_records_failure_without_pass() {
                 && record.scenario_name() == ERROR_SCENARIO
         })
         .collect();
+    // A failed scenario is never recorded as passed; the guard records only
+    // when the body completes, and an error leaves the record absent rather
+    // than `Passed`. Assert absence here and never assert a failed status.
     assert!(
         records
             .iter()

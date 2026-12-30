@@ -294,11 +294,12 @@ Feature: Tokio harness suspension contracts
 
 ## Conformance basis
 
-The issue brief at <https://github.com/leynos/mxd/issues/904> and the published
-upstream `v0.6.1` users' guide and migration guide at commit
-`8af5c213384660dba3ce095386d735974b899d62` are the governing sources. No
-repository Terms of Reference, technical design, or ADR governs this test
-dependency migration.
+The issue brief[^issue-904] and the published upstream `v0.6.1` users' guide
+and migration guide at commit `8af5c213384660dba3ce095386d735974b899d62` are
+the governing sources. No repository Terms of Reference, technical design, or
+ADR governs this test dependency migration.
+
+[^issue-904]: <https://github.com/leynos/mxd/issues/904>
 
 - `REQ-GRAPH`: every BDD family package resolves at 0.6.1 across all workspace
   feature sets with `compile-time-validation` retained. Trace:
