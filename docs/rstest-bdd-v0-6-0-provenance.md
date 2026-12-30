@@ -271,13 +271,13 @@ passed and 2 ignored probes; `transaction_streaming` 3 passed;
 `make test-rstest-bdd-ui` passed on head `c051c17` (rebased as `4c55b3e`),
 recorded in `a213cf9` (rebased as `6e1a8db`), with 16 tests (0 skipped) through
 a warmed nested trybuild build under locked offline Cargo. The compile-pass
-fixture `tests/ui/pass_named_harness.rs` compiled with its suspending
-`TokioHarness` step over a borrowed mutable world, the missing-scenario
-compile-fail control still failed as expected, and the test-mode
-`fixture_scenarios` wrappers executed `named_scenario`, `async_mutable_world`
-and `tokio_harness_suspends_mutable_world`; the latter yields with
-`tokio::task::yield_now().await`, mutates the borrowed world and is checked by
-a synchronous `Then`. Evidence: `/tmp/ui3-issue904-...out`.
+fixture `tests/rstest-bdd-ui/tests/ui/pass_named_harness.rs` compiled with its
+suspending `TokioHarness` step over a borrowed mutable world, the
+missing-scenario compile-fail control still failed as expected, and the
+test-mode `fixture_scenarios` wrappers executed `named_scenario`,
+`async_mutable_world` and `tokio_harness_suspends_mutable_world`; the latter
+yields with `tokio::task::yield_now().await`, mutates the borrowed world and is
+checked by a synchronous `Then`. Evidence: `/tmp/ui3-issue904-...out`.
 
 ### Final sequential gate record
 

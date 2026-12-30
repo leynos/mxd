@@ -276,9 +276,11 @@ After the prerequisite PR #909 merged into `main`, the branch was rebased onto
 suite reran clean on `16450f3`; hosted CI on that head passed every check,
 including the required `coverage`, `validator-sqlite` and `build-test-result`
 checks. The documentation-only heads `9adc3ae`, `3332e9b` and `114ccfd` ran
-`make check-fmt` and `make markdownlint` (both exit 0) and hosted CI.
-CodeRabbit's review of `114ccfd` required per-commit attribution of the
-validation lanes and gates, plus checking off roadmap item 6.2.4 and
+`make check-fmt` and `make markdownlint` (both exit 0). Hosted CI ran on
+`3332e9b` and `114ccfd` and passed every check; `9adc3ae` was pushed with
+`[skip ci]` and so had no hosted run, which is why the empty commit `3332e9b`
+followed it. CodeRabbit's review of `114ccfd` required per-commit attribution
+of the validation lanes and gates, plus checking off roadmap item 6.2.4 and
 documenting the canary in the developers' guide; those documentation repairs
 landed before the final review request. What remains is CodeRabbit review
 approval and the merge.
