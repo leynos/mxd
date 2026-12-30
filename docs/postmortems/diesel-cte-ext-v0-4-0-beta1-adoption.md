@@ -25,14 +25,15 @@ needed before replacing the beta pin with stable v0.4.0.
   `3cf03560e2802e1cf69e55b6bacfb77432f85332a1387bf6af26980031af65ac`.
 - Release notes[^1]; migration guide[^2]; publication workflow run[^3].
 - Locked graph (root `Cargo.lock`, 591 `[[package]]` entries at this rebased
-  head; 586 at the pre-adoption baseline and 466 in the unmodified dependency
-  graph reported by `cargo metadata`, which excludes workspace members and
-  optional edges; root requirement `diesel` `2.4`, `diesel-async` `0.10`,
-  `diesel_migrations` `2.4`): `diesel` 2.4.1, `diesel-async` 0.10.1,
-  `diesel_migrations` 2.4.0, `diesel_derives` 2.4.1, `diesel-cte-ext`
-  0.4.0-beta1 from `registry+https://github.com/rust-lang/crates.io-index`,
-  `libsqlite3-sys` 0.40.0, and `pq-sys` 0.7.5. `pgtestkit` remains 0.9.1 in the
-  PostgreSQL test graph only.
+  head; 586 at the pre-adoption baseline.
+  `cargo metadata --locked --offline --format-version 1` reports 466 packages
+  in its resolved graph, 8 workspace members and 458 dependencies. Root
+  requirement `diesel` `2.4`, `diesel-async` `0.10`, `diesel_migrations` `2.4`):
+  `diesel` 2.4.1, `diesel-async` 0.10.1, `diesel_migrations` 2.4.0,
+  `diesel_derives` 2.4.1, `diesel-cte-ext` 0.4.0-beta1 from
+  `registry+https://github.com/rust-lang/crates.io-index`, `libsqlite3-sys`
+  0.40.0, and `pq-sys` 0.7.5. `pgtestkit` remains 0.9.1 in the PostgreSQL test
+  graph only.
 - Baseline graph (revision `5b86c0c`) had `diesel` 2.3.14, `diesel-async`
   0.9.2, `diesel_migrations` 2.3.2, `diesel_derives` 2.3.4, `libsqlite3-sys`
   0.35.0, and the Git-pinned `diesel-cte-ext` 0.1.0 at

@@ -16,8 +16,10 @@ CodeScene passing on `d119bcd`. Earlier hosted runs `52799708726` at `94c2213`,
 passed, and CodeRabbit reviewed `4fe25fa` with no actionable comments and all
 14 pre-merge checks passing. The branch was rebased onto `main` at `4f6be42`
 after PR #909 landed the `tiny_http`/coverage-cache fixes, and then onto
-`766f1a7` after PR #908 (rstest-bdd v0.6.1, issue #904) landed; remaining gates
-are the CodeRabbit review of `d119bcd`, renewed assessments, approval and merge)
+`766f1a7` after PR #908 (rstest-bdd v0.6.1, issue #904) landed. CodeRabbit
+reviewed `d119bcd` (review `6565700226`, documentation findings addressed in
+`0028337` and `a73c899`); remaining gates are the CodeRabbit review of the
+documentation-repair head, renewed assessments, approval and merge)
 
 Branch:
 
@@ -230,10 +232,15 @@ merged.
   `d119bcd` and requested documentation-record corrections only; those were
   pushed as `0028337` (591-package lockfile count with the 466 `cargo metadata`
   explanation, rebased-head run citation, footnote ordering, fenced branch
-  identifier, baseline wording, Revision 24). Still open: the CodeRabbit review
-  of the documentation-record head, renewed ExecPlan (Revision 24) and
-  original-issue assessments, formal approval, #361/#863 and #709
-  reconciliation and merge.
+  identifier, baseline wording, Revision 24) and `a73c899` (fenced branch
+  block, rusqlite footnotes, baseline wording, Revision 25). The `d119bcd`
+  assessments (ExecPlan Revision 23 and original issue) found no confirmed
+  correctness defect and requested two record corrections: the `466` metadata
+  count explanation and the active status listing the `d119bcd` review as
+  outstanding. Those are corrected in the following documentation commit
+  (Revision 26). Still open: the CodeRabbit review of the documentation-repair
+  head, renewed ExecPlan (Revision 26) and original-issue assessments, formal
+  approval, #361/#863 and #709 reconciliation and merge.
 
 ## Surprises & discoveries
 
@@ -985,6 +992,17 @@ corrections were committed on top of the run-citation update as `0028337`;
 work: observe the CodeRabbit review of `0028337`, renew the ExecPlan (Revision
 25) and original-issue assessments, obtain formal approval, merge, then
 reconcile issues 361, 863 and 709.
+
+Revision 26, 2026-12-30: addressed the two record corrections requested by the
+ExecPlan Revision 23 and original-issue assessments on `d119bcd`: replaced the
+`466` `cargo metadata` explanation with the exact command and its resolved
+counts (466 packages: 8 workspace members and 458 dependencies; root
+`Cargo.lock` has 591 `[[package]]` entries), and aligned the active Status so
+the completed CodeRabbit review of `d119bcd` is distinguished from the review
+of the documentation-repair head. Remaining work: observe the CodeRabbit review
+of the documentation-repair head, renew the ExecPlan (Revision 26) and
+original-issue assessments, obtain formal approval, merge, then reconcile
+issues 361, 863 and 709.
 
 [^1]: <https://github.com/leynos/mxd/issues/905>
 
