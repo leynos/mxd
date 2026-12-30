@@ -2,7 +2,7 @@
 
 use rstest::{fixture, rstest};
 use rstest_bdd::{StepContext, StepError, StepExecution, StepKeyword, StepText, find_step};
-use rstest_bdd_macros::{then, when};
+use rstest_bdd_macros::{given, then, when};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Number(i32);
@@ -94,12 +94,90 @@ fn replacement_visible(number: &Number, expected: i32) {
     assert_eq!(number.0, expected);
 }
 
-#[rstest_bdd_macros::scenario(path = "tests/features/rstest_bdd_migration.feature")]
+#[rstest_bdd_macros::scenario(
+    path = "tests/features/rstest_bdd_migration.feature",
+    name = "Yielding steps retain fixture overrides"
+)]
 #[tokio::test(flavor = "current_thread")]
 async fn yielding_steps_override_only_their_scenario_fixture(number: Number) {
     assert_eq!(
         number,
         Number(1),
         "step overrides leave the original fixture intact"
+    );
+}
+
+/// World created through the fallible fixture path.
+struct FallibleWorld {
+    value: u32,
+}
+
+fn build_fallible_world(value: u32) -> Result<FallibleWorld, String> {
+    if value == u32::MAX {
+        Err("fixture initialization failed".to_owned())
+    } else {
+        Ok(FallibleWorld { value })
+    }
+}
+
+#[fixture]
+fn fallible_world() -> Result<FallibleWorld, String> {
+    let value = 42;
+    build_fallible_world(value)
+}
+
+#[fixture]
+fn failing_world() -> Result<FallibleWorld, String> {
+    let value = u32::MAX;
+    build_fallible_world(value)
+}
+
+#[given("a world initialized from a result fixture")]
+fn given_fallible_world(fallible_world: &FallibleWorld) {
+    assert_eq!(
+        fallible_world.value, 42,
+        "the result fixture must insert its inner world"
+    );
+}
+
+#[when("the fallible world is mutated")]
+fn when_fallible_world_mutated(fallible_world: &mut FallibleWorld) { fallible_world.value += 1; }
+
+#[then("the fallible world reflects the mutation")]
+fn then_fallible_world_mutated(fallible_world: &FallibleWorld) {
+    assert_eq!(
+        fallible_world.value, 43,
+        "steps must mutate the world unwrapped from the result fixture"
+    );
+}
+
+#[rstest_bdd_macros::scenario(
+    path = "tests/features/rstest_bdd_migration.feature",
+    name = "A result fixture succeeds"
+)]
+fn result_fixture_succeeds(fallible_world: Result<FallibleWorld, String>) -> Result<(), String> {
+    Ok(())
+}
+
+#[rstest_bdd_macros::scenario(
+    path = "tests/features/rstest_bdd_migration.feature",
+    name = "A failing result fixture propagates its error"
+)]
+#[ignore = "driven by failing_result_fixture_propagates_error"]
+fn failing_result_fixture_probe(
+    #[from(failing_world)] _fallible_world: Result<FallibleWorld, String>,
+) -> Result<(), String> {
+    Ok(())
+}
+
+#[rstest]
+fn failing_result_fixture_propagates_error() {
+    let outcome = failing_result_fixture_probe();
+    let Err(error) = outcome else {
+        panic!("a failing result fixture must fail the scenario");
+    };
+    assert!(
+        error.contains("fixture initialization failed"),
+        "the fixture error must propagate, got: {error}"
     );
 }

@@ -499,28 +499,50 @@ images and runtime packages.
 
 ## Behavioural testing strategy
 
-The behavioural suite uses `rstest-bdd` v0.6.0 in both the root crate and
+The behavioural suite uses `rstest-bdd` v0.6.1 in both the root crate and
 `crates/mxd-verification`.
 
 - Keep ordinary synchronous scenarios on the default harness. Use
   `scenarios!` bindings to a specific `.feature` file and
-  `fixtures = [name: Type]` for consistent shared-world injection.
-- For immediately ready async steps, select the canonical
-  `harness = rstest_bdd_harness_tokio::TokioHarness`. The obsolete
-  `runtime = "tokio-current-thread"` selector is no longer used.
-- `TokioHarness` polls each async step once. A step yielding `Pending` fails,
-  so `create_user_bdd`, `wireframe_handshake_metadata`, and
-  `wireframe_transaction_encoding` use named
-  `#[scenario(path = "…", name = "…")]` bindings under external
-  `#[tokio::test(flavor = "current_thread")]` async tests. These tests await
-  each step and permit socket I/O, timers, and scheduling without nesting
-  runtimes. This follows the published 0.6.0 API while upstream issue
-  [#820](https://github.com/leynos/rstest-bdd/issues/820) remains relevant.
-- `tests/bdd_binding_coverage.rs` compares feature scenario names with those
-  explicit bindings. Add a binding when adding a scenario; the coverage check
-  rejects omitted, duplicated, or stale names.
+  `fixtures = [name: Type]` for consistent shared-world injection. The
+  `scenarios!` macro discovers every scenario in the file and generates the
+  binding wrapper, so adding a scenario usually needs no Rust change.
+- For async-sensitive scenarios, select the canonical
+  `harness = rstest_bdd_harness_tokio::TokioHarness`. Since v0.6.1 it awaits
+  async steps to completion on the harness's current-thread Tokio runtime and
+  `LocalSet`, so socket I/O, timers, channels, and scheduling may suspend as
+  needed. The obsolete `runtime = "tokio-current-thread"` selector is not used.
+  `create_user_bdd`, `wireframe_handshake_metadata`, and
+  `wireframe_transaction_encoding` use `scenarios!` with this harness.
+- `tests/tokio_harness_canary.rs` is the differential canary for the
+  suspending `TokioHarness` step. Its scenarios use a borrowed world whose
+  async step awaits a one-shot signal sent by a spawned task after a yield, so
+  the step is not ready on its first poll: a harness that polls once fails them
+  (as v0.6.0 did), while v0.6.1 awaits them on its current-thread runtime and
+  local task set and tears the world down cleanly. The canary's `Cargo.toml`
+  target declares `required-features = ["test-support"]`, and `make test` runs
+  it in all three root lanes, each of which enables `test-support`.
+- Retained manual `#[scenario]` bindings are deliberate. Index-selected
+  bindings cover `src/wireframe/handshake_bdd.rs`, `src/wireframe/preamble.rs`,
+  and `src/server/wireframe/bdd.rs`; `tests/runtime_selection_bdd.rs` selects
+  between cfg-gated scenarios; and `tests/rstest_bdd_migration.rs` pins
+  migration regressions under an external Tokio test.
+  `tests/bdd_binding_coverage.rs` checks that those manual bindings still cover
+  every scenario in their features, rejecting omitted, duplicated, or stale
+  entries. Do not add a manual binding to a suite that uses `scenarios!`.
+- A custom `HarnessAdapter` does not become asynchronous automatically. Its
+  synchronous `run` method keeps the earlier contract, and an async scenario
+  body driven through `request.run` still fails unless it completes on the
+  first poll; only a harness that awaits `ScenarioRunRequest::run_async` on its
+  own executor resumes suspending bodies. No custom adapter exists locally, and
+  issue #769 and PR #401 remain separate work.
 - `tests/rstest_bdd_migration.rs` exercises aliased errors and returned values,
-  deliberate underscore fixture keys, and a genuinely suspending step.
+  deliberate underscore fixture keys, fallible `Result` fixtures with error
+  propagation, and a genuinely suspending step. `scenarios!` upgrades a
+  generated signature to a fallible return when a fixture returns
+  `Result<T, E>` or `StepResult<T, E>`; a manual `#[scenario]` must declare the
+  fallible return explicitly. Borrowed result fixtures are rejected, and the
+  private upstream `allow_fixture_expansion_lints` macro is not used locally.
 - The handshake scenarios in `src/wireframe/handshake_bdd.rs` are the reference
   shape for a world that performs real network I/O. `HandshakeWorld` holds only
   plain `Option` fields, so the world is an ordinary owned value with no
@@ -551,15 +573,17 @@ The behavioural suite uses `rstest-bdd` v0.6.0 in both the root crate and
 ### Compile-time scenario contracts
 
 The non-published `tests/rstest-bdd-ui` workspace package uses `trybuild` to
-check named `TokioHarness` selection, the mutable-world async step pattern, and
-the diagnostic for an unknown scenario title. Run it directly with
+check named `TokioHarness` selection (including a suspending async step over a
+borrowed mutable world), the external mutable-world async step pattern, and the
+diagnostic for an unknown scenario title. Run it directly with
 `make test-rstest-bdd-ui`; the aggregate `make test` target and the CI test
 lane include this package.
 
 The trybuild fixtures and their contracts are:
 
 - `tests/ui/pass_named_harness.rs` must compile: named scenario selection with
-  `harness = rstest_bdd_harness_tokio::TokioHarness`.
+  `harness = rstest_bdd_harness_tokio::TokioHarness` and a suspending async
+  step over a borrowed mutable world.
 - `tests/ui/pass_mutable_world_async_steps.rs` must compile: a borrowed world
   fixture with a synchronous `Given`, an async `When` taking `&mut World`, a
   synchronous `Then`, and a named scenario bound to an external
@@ -572,13 +596,17 @@ The trybuild fixtures and their contracts are:
 binary target only. The bodies of `#[test]` functions are not type-checked in
 that mode, so a scenario declared at the top level of a pass fixture
 contributes nothing beyond a binary-level compile of its imports and macro use.
-The scenario wrapper contracts that matter — the macro-generated wrapper for a
-mutable-world async step, and named selection under both harness paths — are
-therefore pinned by the `fixture_scenarios` module inside
+The scenario wrapper contracts that matter — the macro-generated wrappers for a
+mutable-world async step, named selection under both harness paths, and a
+suspending `TokioHarness` step over a borrowed mutable world — are therefore
+pinned by the `fixture_scenarios` module inside
 `tests/rstest-bdd-ui/tests/ui.rs`, which is the package's integration-test
-target and is compiled by `cargo test` in test mode. Add a wrapper contract
-there, not to a fixture, when the generated function itself is what should be
-checked.
+target and is compiled and executed by `cargo test` in test mode. Its
+`tokio_harness_suspends_mutable_world` wrapper yields before mutating the
+borrowed world, and its synchronous `Then` step asserts the mutation, so a
+compile-only pass cannot satisfy the contract. Add a wrapper contract there,
+not to a fixture, when the generated function or its step execution is what
+should be checked.
 
 The `path` in `#[scenario]` is relative to `CARGO_MANIFEST_DIR`, so the same
 `.feature` file needs a different string in each of those two places. A
@@ -598,9 +626,10 @@ workspace denies. The same suppression, with its
 (`src/wireframe/handshake_bdd.rs` and `tests/wireframe_transaction.rs`); match
 that shape rather than expanding the body, which does not survive formatting.
 
-The mutable-world fixture uses `tokio` directly, so the UI package declares
-`tokio = "1"` as its own dev-dependency rather than inheriting it from the root
-package manifest. Extend `tests/ui.rs` whenever a fixture is added; an
+The mutable-world and suspending fixtures use `tokio` directly and the
+`rstest_bdd_macros` step attributes, so the UI package declares `tokio = "1"`
+as its own dev-dependency rather than inheriting the tokio requirement from the
+root package manifest. Extend `tests/ui.rs` whenever a fixture is added; an
 unregistered fixture silently never runs.
 
 The trybuild test compiles separate fixture crates and can take longer than an

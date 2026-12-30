@@ -87,6 +87,23 @@ before each `Scenario` in a feature file, enabling shared setup across
 scenarios. Advanced constructs such as data tables and doc strings provide
 structured or free‑form arguments to steps.
 
+In a Scenario Outline, a `<name>` token in step text, doc strings, and data
+table cells is a placeholder only when `name` is a column header of the
+outline's `Examples` table; it is then replaced by that column's value for the
+row. Every occurrence of a declared placeholder is replaced. Any other
+angle-bracket text, such as XML markup or a generic type, is literal and
+reaches the step unchanged, so no escaping is needed to carry
+`<message><label></message>` when only `label` is a column. Values are inserted
+once and never rescanned, so a value that itself looks like a placeholder, such
+as `<none>`, reaches the step verbatim. Because an undeclared token is valid
+literal text, a misspelt placeholder is not a compile error; the language
+server's `example-column-missing` warning reports such tokens in the editor.
+
+Both macros skip Examples rows whose cells are all empty. Each remaining row
+generates one case in source order and supplies the values for its own steps.
+Generated tests keep their numbered names, such as `case_1` and `case_2`, so
+existing exact test filters still work.
+
 ### Example feature file
 
 ```gherkin
@@ -260,6 +277,8 @@ exactly as before; mutability is an opt‑in convenience.
   scenarios.
 
 #### Simple mutable world
+
+<!-- tested-example: mutable-world-scenario -->
 
 ```rust,no_run
 use rstest::fixture;
@@ -882,8 +901,11 @@ feature, the matched scenario, and—when dealing with `Scenario Outline`—the
 `Examples:` block that produced each generated row. Expressions support the
 operators `and`, `or`, and `not` (case-insensitive) and respect the precedence
 `not` > `and` > `or`; parentheses may be used to override this ordering. Tags
-include the leading `@`. When the filter is combined with `index` or `name`,
-the macro emits a compile error if the selected scenario does not satisfy the
+include the leading `@` followed by one or more ASCII letters, digits,
+underscores, hyphens, colons, or full stops. Matching is exact and
+case-sensitive. For example, `@stage:draft and @v1.2` excludes `@v1.20` when
+`@v1.2` is absent. When the filter is combined with `index` or `name`, the
+macro emits a compile error if the selected scenario does not satisfy the
 expression.
 
 ### Harness adapter and attribute policy
@@ -907,12 +929,14 @@ Use them in this order of preference:
 When `harness` is specified, the generated test body delegates scenario
 execution through the harness adapter. The macro wraps the runtime portion of
 the test (context setup, step executor loop, skip handler, and user block) in a
-`ScenarioRunner` closure, constructs a `ScenarioRunRequest` with metadata
-(feature path, scenario name, line number, and tags), and calls
-`HarnessAdapter::run()`. The harness is instantiated via
-`<HarnessType as Default>::default()`, so the harness type must implement both
-`HarnessAdapter` and `Default`. The built-in `StdHarness` satisfies both
-requirements and simply executes the closure directly. `StdHarness` behavioural
+`ScenarioRunner` body, constructs a `ScenarioRunRequest` with metadata (feature
+path, scenario name, line number, and tags), and calls `HarnessAdapter::run()`.
+The harness decides how the body is driven: a harness that owns an async
+runtime awaits it, so `async fn` steps run to completion on that runtime, and
+any other harness drives it on the current thread. The harness is instantiated
+via `<HarnessType as Default>::default()`, so the harness type must implement
+both `HarnessAdapter` and `Default`. The built-in `StdHarness` satisfies both
+requirements and simply executes the body directly. `StdHarness` behavioural
 tests cover three guarantees: metadata remains visible on the request passed to
 the harness boundary, the runner closure executes once, and runner panics
 propagate unchanged. If a harness cannot initialize its runtime or framework
@@ -1022,11 +1046,11 @@ edition = "2024"
 
 [dependencies]
 bevy = { version = "0.14", default-features = false }
-rstest-bdd-harness = "0.6.0"
+rstest-bdd-harness = "0.6.1"
 
 [dev-dependencies]
-rstest-bdd = "0.6.0"
-rstest-bdd-macros = "0.6.0"
+rstest-bdd = "0.6.1"
+rstest-bdd-macros = "0.6.1"
 ```
 
 The harness type must implement `Default` because generated scenario tests
@@ -1196,7 +1220,7 @@ It is available as a dev-dependency:
 
 ```toml
 [dev-dependencies]
-rstest-bdd-harness-tokio = "0.6.0"
+rstest-bdd-harness-tokio = "0.6.1"
 ```
 
 A direct `rstest-bdd-harness` dependency is not required when using
@@ -1227,6 +1251,41 @@ fn queues_a_scheduled_reminder() {}
 Keep explicit `attributes = ...` only for overrides, attributes-only tests, or
 unrecognized paths where the default cannot be inferred.
 
+#### Async steps under the Tokio harness
+
+The scenario function stays synchronous, and step definitions may be `async fn`.
+`TokioHarness` awaits each async step on its current-thread runtime, so a step
+that suspends is resumed until it completes. A step may await a timer, a
+channel, a socket, or the `JoinHandle` of a task it spawned:
+
+```rust,no_run
+# use rstest_bdd_macros::when;
+# struct Queue;
+# impl Queue {
+#     async fn flush(&self) {}
+# }
+#[when("the messages have been flushed")]
+async fn flush(queue: &Queue) {
+    queue.flush().await;
+}
+```
+
+Synchronous and asynchronous steps can be mixed in one scenario. Every step
+runs on the same runtime and `LocalSet`, so a task spawned by one step can be
+awaited by a later one, and a skip, a panic, or a returned error behaves as it
+does in an `async fn` scenario.
+
+The harness guarantees completion of the work a step awaits. It does not wait
+for detached tasks. After the scenario body returns, the harness performs a
+single `tokio::task::yield_now().await` tick before the runtime is dropped, so
+a simple detached task may still finish there; a task that needs further
+wake-ups may still be pending when the scenario ends, and is dropped with the
+runtime. Await the task's `JoinHandle` in a step when its completion is part of
+the scenario.
+
+The same holds for the legacy `runtime = "tokio-current-thread"` argument to
+`scenarios!`, which resolves to `TokioHarness`.
+
 ### Using the GPUI harness
 
 The `rstest-bdd-harness-gpui` crate provides Graphical Processing User
@@ -1235,7 +1294,7 @@ as a dev-dependency:
 
 ```toml
 [dev-dependencies]
-rstest-bdd-harness-gpui = "0.6.0"
+rstest-bdd-harness-gpui = "0.6.1"
 ```
 
 A direct `rstest-bdd-harness` dependency is not required when using
@@ -2142,10 +2201,9 @@ compile-time warning. For new code, use the explicit harness form described in
 
 The deprecated `runtime = "tokio-current-thread"` syntax generates synchronous
 (not `async fn`) test functions executed via `TokioHarness`. Async step
-definitions (`async fn`) are not supported. For async scenario tests, use
-explicit `async fn` scenario tests with `#[tokio::test]` annotation, or use the
-explicit `harness = rstest_bdd_harness_tokio::TokioHarness` form with
-synchronous steps that drive async work via `tokio::spawn_local`.
+definitions (`async fn`) are supported and are awaited to completion, exactly
+as under the explicit `harness = rstest_bdd_harness_tokio::TokioHarness` form;
+see [Async steps under the Tokio harness](#async-steps-under-the-tokio-harness).
 
 ### Recommended patterns for async work in steps
 
@@ -2379,6 +2437,44 @@ Harnesses that need framework resources can choose a non-unit context type and
 pass it through `request.run(context)`. For example, a GPUI harness can use
 `TestAppContext`, and a Bevy harness can use `bevy::ecs::World`.
 
+A harness that owns an async runtime should await `request.run_async(context)`
+on that runtime instead of calling `request.run(context)`. The scenario body
+then runs each `async fn` step through its native async handler, and a step
+that suspends is resumed by the harness's executor. The future is not `Send`,
+so it must be awaited on the thread that received the request. Await it inside a
+`LocalSet`, as `TokioHarness` does: a step may call
+`tokio::task::spawn_local`, and `block_on` alone does not establish the local
+task set that call needs:
+
+```rust,no_run
+use rstest_bdd_harness::{HarnessAdapter, HarnessError, HarnessResult, ScenarioRunRequest};
+
+#[derive(Default)]
+struct MyAsyncHarness;
+
+impl HarnessAdapter for MyAsyncHarness {
+    type Context = ();
+
+    fn run<T>(
+        &self,
+        request: ScenarioRunRequest<'_, Self::Context, T>,
+    ) -> HarnessResult<T> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(HarnessError::RuntimeBuildFailed)?;
+        let local_set = tokio::task::LocalSet::new();
+        Ok(local_set.block_on(&runtime, request.run_async(())))
+    }
+}
+```
+
+A harness that starts a Tokio runtime and still calls `request.run(context)`
+gives async steps no way to be resumed: a step that suspends fails with an
+error saying that it was run synchronously while a runtime was active.
+`request.run(context)` remains the right call for a harness with no async
+runtime, where an async step falls back to a runtime of its own.
+
 The built-in `StdHarness` implements the same trait and runs the closure
 synchronously without an async runtime or UI harness.
 
@@ -2458,14 +2554,14 @@ To enable validation, pin a feature in the project's `dev-dependencies`:
 
 ```toml
 [dev-dependencies]
-rstest-bdd-macros = { version = "0.6.0", features = ["compile-time-validation"] }
+rstest-bdd-macros = { version = "0.6.1", features = ["compile-time-validation"] }
 ```
 
 For strict checking use:
 
 ```toml
 [dev-dependencies]
-rstest-bdd-macros = { version = "0.6.0", features = ["strict-compile-time-validation"] }
+rstest-bdd-macros = { version = "0.6.1", features = ["strict-compile-time-validation"] }
 ```
 
 Steps are only validated when one of these features is enabled.
@@ -2515,6 +2611,12 @@ Best practices for writing effective scenarios include:
   placeholders and capture any non-newline text using a non-greedy match.
 
 ## Data tables and doc strings
+
+A `docstring: String` step parameter receives the body of a triple-quoted or
+triple-backtick block. A media type on its opening line, such as `"""json` or
+```` ```application/json; charset=utf-8 ````, is removed before dedenting. The
+body keeps the same whitespace as a bare block. Closing the delimiter on the
+same line preserves literal content, so `"""json"""` passes `json`.
 
 Steps may supply structured or free-form data via a trailing argument. A data
 table is received by including a parameter annotated with `#[datatable]` or
@@ -2770,7 +2872,7 @@ Localization tooling can be added to `Cargo.toml` as follows:
 
 ```toml
 [dependencies]
-rstest-bdd = "0.6.0"
+rstest-bdd = "0.6.1"
 i18n-embed = { version = "0.16", features = ["fluent-system", "desktop-requester"] }
 unic-langid = "0.9"
 ```
@@ -3175,10 +3277,12 @@ offending attributes is omitted.
   one, a warning diagnostic is published on the doc string in the feature file.
 
 - **Missing Examples column** (`example-column-missing`): When a step in a
-  Scenario Outline uses a placeholder (e.g., `<count>`) that has no matching
-  column header in the Examples table, a warning diagnostic is published on the
-  step that references the undefined placeholder. The message lists the
-  available columns to help identify typos or missing data.
+  Scenario Outline uses a placeholder-shaped token (e.g., `<count>`) that has
+  no matching column header in the Examples table, a warning diagnostic is
+  published on the step that holds the token. The message lists the available
+  columns to help identify typos or missing data. The macros treat such a token
+  as literal text, so the warning is advisory: it also appears for intentional
+  markup such as `<message>`.
 
 - **Surplus Examples column** (`example-column-surplus`): When an Examples
   table includes a column header that is not referenced by any `<placeholder>`

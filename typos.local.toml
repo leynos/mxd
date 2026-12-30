@@ -71,7 +71,7 @@ ignore = [
 
 [files]
 exclude = [
-  # Immutable rstest-bdd v0.6.0 imports; provenance records their checksums.
+  # Immutable rstest-bdd v0.6.1 imports; provenance records their checksums.
   "docs/rstest-bdd-users-guide.md",
   "docs/rstest-bdd-v0-6-0-migration-guide.md",
   # Immutable database migrations.

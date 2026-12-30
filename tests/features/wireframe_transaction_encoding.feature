@@ -35,6 +35,12 @@ Feature: Wireframe transaction encoding
     Then encoding succeeds
     And the encoded bytes match the legacy encoder
 
+  Scenario: Encodes a valid empty Transaction via TryFrom and matches legacy encoding
+    Given a valid transaction with 0 field
+    When I encode the transaction
+    Then encoding succeeds
+    And the encoded bytes match the legacy encoder
+
   Scenario: Rejects a Transaction with invalid flags
     Given a transaction with invalid flags
     When I encode the transaction

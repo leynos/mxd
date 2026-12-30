@@ -120,9 +120,10 @@ Documentation is organized by purpose and audience.
 - `rstest-bdd-users-guide.md` — Behaviour-driven testing guide.
 - `rstest-bdd-v0-5-0-migration-guide.md` — Historical migration guide for
   rstest-bdd v0.5.0.
-- `rstest-bdd-v0-6-0-migration-guide.md` — Immutable upstream v0.6.0 guide.
-- `rstest-bdd-v0-6-0-provenance.md` — Import provenance and local migration
-  evidence.
+- `rstest-bdd-v0-6-0-migration-guide.md` — Immutable upstream v0.6.1 guide
+  (historical v0.6.0 path; includes the v0.6.1 upgrade section).
+- `rstest-bdd-v0-6-0-provenance.md` — v0.6.1 import provenance, historical
+  v0.6.0 evidence, and local migration notes.
 - `rstest-bdd-v0-6-0-link-map.json` — Upstream relative-link destinations.
 - `rust-testing-with-rstest-fixtures.md` — Testing patterns with rstest.
 - `rust-doctest-dry-guide.md` — Doctest patterns guide.
@@ -178,12 +179,14 @@ Detailed execution plans for roadmap tasks:
 
 ```text
 tests/
-├── features/              # BDD feature files
-│   ├── create_user_command/
-│   ├── runtime_selection.feature
-│   └── session_gating_verification.feature
+├── features/              # BDD feature files (including canary and migration)
+├── bdd_binding_coverage.rs  # Guard for intentionally manual scenario bindings
+├── create_user_bdd.rs     # SQLite-gated scenarios! suite
+├── rstest_bdd_migration.rs # Migration regression contracts and fallible fixture
+├── tokio_harness_canary.rs # Suspending TokioHarness differential canary
 ├── transaction_streaming.rs
 ├── wireframe_handshake_metadata.rs
+├── wireframe_transaction_encoding.rs
 ├── wireframe_transaction.rs
 └── wireframe_xor_compat.rs
 ```
