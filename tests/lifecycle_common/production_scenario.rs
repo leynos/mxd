@@ -119,17 +119,16 @@ pub async fn connect_and_login_clients() -> Result<TwoClientContext, AnyError> {
 }
 
 /// Verify 303 client info keeps the display name plaintext.
-#[expect(clippy::panic_in_result_fn, reason = "test assertions")]
-#[expect(
-    clippy::big_endian_bytes,
-    reason = "Hotline protocol fields use network byte order"
-)]
 pub fn check_client_info_reply(ctx: &mut TwoClientContext) -> Result<(), AnyError> {
     check_client_info_reply_for(&mut ctx.xored, ctx.xored_user_id)
 }
 
 /// Verify a 303 client-info reply keeps the display name plaintext.
 #[expect(clippy::panic_in_result_fn, reason = "test assertions")]
+#[expect(
+    clippy::big_endian_bytes,
+    reason = "Hotline protocol fields use network byte order"
+)]
 pub fn check_client_info_reply_for(
     stream: &mut std::net::TcpStream,
     user_id: i32,

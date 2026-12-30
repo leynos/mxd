@@ -129,10 +129,10 @@ impl ProductionServer {
     /// Returns an error when the application graph cannot be built, the
     /// listener cannot be bound, or the server cannot start.
     pub async fn start(fixture: &Fixture) -> Result<Self, AnyError> {
-        let server = fixture.production()?;
+        let unbound = fixture.production()?;
         let listener = StdTcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))?;
         let addr = listener.local_addr()?;
-        let server = wireframe_testing::spawn_wireframe_server_on(server, listener).await?;
+        let server = wireframe_testing::spawn_wireframe_server_on(unbound, listener).await?;
         Ok(Self { addr, server })
     }
 
