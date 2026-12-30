@@ -7,24 +7,27 @@ be kept up to date as work proceeds.
 
 Status: IN PROGRESS (implementation, baseline/static-linkage evidence, hosted
 CI and the documentation repairs from reviews `6564284221`, `6564853400`,
-`6565700226` and `6566032209` are complete; hosted CI run `52835334937` at the
-latest qualified rebased head `13e7efc` (base `766f1a7`) passed all jobs,
-including 822 SQLite and 794 PostgreSQL tests (the four skips per lane match
-main run `52820610904` at `766f1a7`), including the two new
-`cte_statement_cache_postgres` tests, and `provider=external`, with CodeScene
-passing on `13e7efc`. Earlier rebased-head runs `52831503576` at `939fe81` and
-`52825665953` at `d119bcd` (base `766f1a7`) passed with the same counts, as did
-`52818868284` at `82a90a7` (base `4f6be42`), `52799708726` at `94c2213`,
-`52810265145` at `a6e6919`, and the earlier runs listed in the Outcomes
-section, and CodeRabbit reviewed `4fe25fa` with no actionable comments and all
-14 pre-merge checks passing. The branch was rebased onto `main` at `4f6be42`
-after PR #909 landed the `tiny_http`/coverage-cache fixes, and then onto
-`766f1a7` after PR #908 (rstest-bdd v0.6.1, issue #904) landed. CodeRabbit
-reviewed `d119bcd` (review `6565700226`, documentation findings addressed in
-`0028337` and `a73c899`) and `939fe81` (review `6566032209`, one minor inline
-finding repaired in `13e7efc`); remaining gates are the CodeRabbit review of
-`13e7efc`, the renewed assessments of the record correction in this Revision 28
-head, approval and merge)
+`6565700226`, `6566032209` and `6566442994` are complete; hosted CI run
+`52837367454` at `0607c0d` (base `766f1a7`) passed all jobs, including 822
+SQLite and 794 PostgreSQL tests (the four skips per lane match main run
+`52820610904` at `766f1a7`), including the two new
+`cte_statement_cache_postgres` tests, with `cache-provider: github`, and
+CodeScene approved `0607c0d`. The preceding rebased-head runs `52835334937` at
+`13e7efc`, `52831503576` at `939fe81` and `52825665953` at `d119bcd` (base
+`766f1a7`) passed with the same 822/794 counts. Earlier runs `52818868284` at
+`82a90a7` (base `4f6be42`), `52799708726` at `94c2213` and `52810265145` at
+`a6e6919` recorded 812 SQLite and 784 PostgreSQL tests, and the earlier runs
+listed in the Outcomes section recorded fewer still; CodeRabbit reviewed
+`4fe25fa` with no actionable comments and all 14 pre-merge checks passing. The
+branch was rebased onto `main` at `4f6be42` after PR #909 landed the
+`tiny_http`/coverage-cache fixes, and then onto `766f1a7` after PR #908
+(rstest-bdd v0.6.1, issue #904) landed. CodeRabbit reviewed `d119bcd` (review
+`6565700226`, documentation findings addressed in `0028337` and `a73c899`),
+`939fe81` (review `6566032209`, one minor inline finding repaired in `13e7efc`)
+and `0607c0d` (review `6566442994`, 14/14 pre-merge checks passed, two minor
+inline findings `5103039441` and `5103039452` repaired in this Revision 29
+head); remaining gates are the CodeRabbit confirmation of those two repairs,
+the renewed assessments of this head, approval and merge)
 
 Branch:
 
@@ -257,10 +260,16 @@ merged.
   27 assessment on `13e7efc` (comment `8234182365`) found no confirmed
   production correctness defect and asked to correct the adoption report's
   latest-run claim so it names the latest passing run rather than `d119bcd`;
-  this Revision 28 corrects the report and the Status/Outcomes record. Still
-  open: observe the CodeRabbit review of the Revision 28 head, renew the
-  assessments on that head, request final approval, merge, and reconcile issues
-  361, 863 and 709.
+  Revision 28 corrected the report and the Status/Outcomes record. CodeRabbit
+  reviewed `0607c0d` (review `6566442994`, 14/14 pre-merge checks passed) with
+  two minor inline findings: `5103039441` (the Status implied 822/794 for runs
+  `52818868284`, `52799708726` and `52810265145` that recorded 812/784; they
+  now carry their own 812/784 counts) and `5103039452` (the Status named
+  `13e7efc` for the outstanding review while the Revision 28 record named the
+  Revision 28 head; the Status now records the completed review of `0607c0d`
+  and the repairs in this Revision 29 head). Still open: confirm the two
+  repairs, renew the assessments on the Revision 29 head, request final
+  approval, merge, and reconcile issues 361, 863 and 709.
 
 ## Surprises & discoveries
 
@@ -520,23 +529,26 @@ landed), 52825665953[^8] at the rebased head `d119bcd` (base `766f1a7`; 822
 SQLite and 794 PostgreSQL tests passed, 4 skips per lane matching main run
 `52820610904` at `766f1a7`, `provider=external`, all jobs, CodeScene passed),
 52831503576 at `939fe81` (same 822/794 counts and skips, all jobs, CodeScene
-passed) and 52835334937[^9] at `13e7efc` (same 822/794 counts and skips,
+passed), 52835334937[^9] at `13e7efc` (same 822/794 counts and skips,
 `provider=external`, all jobs, CodeScene passed; local
-`cs delta 766f1a7 13e7efc --error-on-warnings` clean), which is the latest
-qualifying run. The cross-backend CTE scenarios and legacy-upgrade checks
-preserve the baseline rows, ordering, errors and rollback semantics on both
-backends. The prepared-statement identity regression has a SQLite target (five
-tests) and an embedded PostgreSQL target (two tests, added for review
-`6563252177`); the SQLite target serves as the negative control: it fails twice
-on the baseline Git pin and passes on beta1, and the PostgreSQL target passes
-on beta1 as recorded above. No new upstream `diesel-cte-ext` defect was found
-in beta1 (the negative control did reveal the statement-cache identity defect
-in the baseline Git pin recorded above). Migration friction was limited to the
-explicit beta pin, the required `async` feature, the coherent Diesel 2.4 family
-upgrade, and two CI-side issues discovered during qualification and since
-landed on `main` as PR #909: the pre-existing `tiny_http` advisory and the
-`generate-coverage` action's stale Cargo registry cache. Stable v0.4.0 adoption
-remains a follow-up after upstream publishes and MXD requalifies it.
+`cs delta 766f1a7 13e7efc --error-on-warnings` clean) and 52837367454[^10] at
+`0607c0d` (same 822/794 counts and skips, `cache-provider: github`, all jobs,
+CodeScene passed; local `cs delta 766f1a7 0607c0d --error-on-warnings` clean),
+which is the latest qualifying run. The cross-backend CTE scenarios and
+legacy-upgrade checks preserve the baseline rows, ordering, errors and rollback
+semantics on both backends. The prepared-statement identity regression has a
+SQLite target (five tests) and an embedded PostgreSQL target (two tests, added
+for review `6563252177`); the SQLite target serves as the negative control: it
+fails twice on the baseline Git pin and passes on beta1, and the PostgreSQL
+target passes on beta1 as recorded above. No new upstream `diesel-cte-ext`
+defect was found in beta1 (the negative control did reveal the statement-cache
+identity defect in the baseline Git pin recorded above). Migration friction was
+limited to the explicit beta pin, the required `async` feature, the coherent
+Diesel 2.4 family upgrade, and two CI-side issues discovered during
+qualification and since landed on `main` as PR #909: the pre-existing
+`tiny_http` advisory and the `generate-coverage` action's stale Cargo registry
+cache. Stable v0.4.0 adoption remains a follow-up after upstream publishes and
+MXD requalifies it.
 
 ## Context and orientation
 
@@ -1050,6 +1062,20 @@ CodeRabbit review of this head, renew the ExecPlan (Revision 28) and
 original-issue assessments, request final approval, merge, and reconcile issues
 361, 863 and 709.
 
+Revision 29, 2026-12-30: CodeRabbit formal review `6566442994` on `0607c0d`
+(14/14 pre-merge checks passed) reported two minor inline findings.
+`5103039441`: the Status grouped runs `52818868284`, `52799708726` and
+`52810265145` under the later 822/794 counts although they recorded 812 SQLite
+and 784 PostgreSQL tests; the Status now gives those runs their own 812/784
+counts. `5103039452`: the Status named `13e7efc` as the head awaiting review
+while the Revision 28 record named the Revision 28 head; the Status now records
+the completed review of `0607c0d` (review `6566442994`, with the two repairs in
+this Revision 29 head) and hosted run `52837367454` at `0607c0d` (822/794
+counts, `cache-provider: github`, CodeScene approved, local `cs delta` clean).
+Remaining work: confirm the two repairs, renew the ExecPlan (Revision 29) and
+original-issue assessments, request final approval, merge, and reconcile issues
+361, 863 and 709.
+
 [^1]: <https://github.com/leynos/mxd/issues/905>
 
 [^2]: <https://github.com/leynos/mxd/actions/runs/52613906598>
@@ -1067,3 +1093,5 @@ original-issue assessments, request final approval, merge, and reconcile issues
 [^8]: <https://github.com/leynos/mxd/actions/runs/52825665953>
 
 [^9]: <https://github.com/leynos/mxd/actions/runs/52835334937>
+
+[^10]: <https://github.com/leynos/mxd/actions/runs/52837367454>
