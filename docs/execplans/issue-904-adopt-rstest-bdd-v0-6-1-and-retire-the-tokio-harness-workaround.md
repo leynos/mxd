@@ -130,16 +130,20 @@ delivered head.
   `make test-rstest-bdd-ui` passed (16 tests, 0 skipped, exit 0), including the
   suspending `tokio_harness_suspends_mutable_world` wrapper, the compile-fail
   control and the test-mode `fixture_scenarios` wrappers.
-- [x] (2026-12-30) Ran the final sequential gates on head `95879a2`:
-  `make check-fmt` (3 s), `make lint-postgres` (593 s), `make lint-sqlite`
-  (6570 s), `make lint-wireframe-only` (1510 s), `make typecheck` (1481 s),
-  `make check-locked` (1 s), `make test` (4706 s; PostgreSQL 561, SQLite 642,
-  wireframe-only 615, UI 16, verification 69, fuzz 8, concurrency 7 and 7
-  doctests, members 28), `make test-rstest-bdd-ui` (2573 s; 16 tests),
-  `make markdownlint` (12 s), `make interrogate` (1 s, 100% coverage) and
-  `make nixie` (2 s), all exit 0. The first `make test` failed in `test-sqlite`
-  because `RSTEST_TIMEOUT=20` runs generated scenarios through rstest's
-  worker-thread timeout wrapper; fixed in `95879a2` by capturing an
+- [x] (2026-12-30) Ran the final sequential gates across the pre-rebase
+  migration heads; the provenance record names the head each gate ran on:
+  `c051c17` for `make check-fmt` (3 s) and `make markdownlint` (12 s);
+  `a213cf9` for `make check-locked` (1 s), `make nixie` (2 s) and
+  `make typecheck` (1481 s), and the `make lint-postgres` attempt that failed
+  in Whitaker on `unwrap_or_else`; `896fa12` for `make lint-postgres` (593 s),
+  `make lint-sqlite` (6570 s) and `make lint-wireframe-only` (1510 s) after
+  replacing it with `let ... else`; and `95879a2` for `make test` (4706 s;
+  PostgreSQL 561, SQLite 642, wireframe-only 615, UI 16, verification 69, fuzz
+  8, concurrency 7 and 7 doctests, members 28), `make test-rstest-bdd-ui` (2573
+  s; 16 tests), `make check-fmt`, `make markdownlint` and `make interrogate` (1
+  s, 100% coverage), all exit 0. The first `make test` on `896fa12` failed in
+  `test-sqlite` because `RSTEST_TIMEOUT=20` runs generated scenarios through
+  rstest's worker-thread timeout wrapper; fixed in `95879a2` by capturing an
   `Arc<AtomicU32>` drop counter from the `world` fixture.
 - [x] (2026-12-30) Cleared the CodeRabbit agent review: the first review on
   `95879a2` raised five minor findings (issue URL footnote, paired
@@ -158,6 +162,17 @@ delivered head.
   `main` (16 commits, head `16450f3`) and opened draft PR #908. Hosted CI on
   `16450f3` passed every check, including required `coverage`,
   `validator-sqlite` and `build-test-result`.
+- [x] (2026-12-30) Marked PR #908 ready and recorded the documentation-only
+  heads: `9adc3ae` (post-rebase evidence, `[skip ci]`), `3332e9b` (empty commit
+  to run CI) and `114ccfd` (wrap the provenance validation lanes).
+  `make check-fmt` and `make markdownlint` passed on `114ccfd`, and hosted CI
+  runs on `16450f3`, `3332e9b` and `114ccfd` passed every check. CodeRabbit's
+  review of `114ccfd` left one inline finding (the validation record did not
+  name the head of each lane and gate, and the documentation gates needed a
+  rerun on `114ccfd`) and one failed pre-merge check (roadmap item 6.2.4 was
+  not checked off and the developers' guide lacked a canary paragraph). The
+  repair commit attributes each focused lane and gate to its commit, checks off
+  roadmap item 6.2.4, and adds the canary paragraph.
 - [ ] Reach CodeRabbit review approval and merge equilibrium.
 
 ## Surprises & discoveries
@@ -260,7 +275,13 @@ After the prerequisite PR #909 merged into `main`, the branch was rebased onto
 `4f6be426a86288cd10797c550ff95d5edf258ea6` and the complete sequential gate
 suite reran clean on `16450f3`; hosted CI on that head passed every check,
 including the required `coverage`, `validator-sqlite` and `build-test-result`
-checks. What remains is CodeRabbit review approval and the merge.
+checks. The documentation-only heads `9adc3ae`, `3332e9b` and `114ccfd` ran
+`make check-fmt` and `make markdownlint` (both exit 0) and hosted CI.
+CodeRabbit's review of `114ccfd` required per-commit attribution of the
+validation lanes and gates, plus checking off roadmap item 6.2.4 and
+documenting the canary in the developers' guide; those documentation repairs
+landed before the final review request. What remains is CodeRabbit review
+approval and the merge.
 
 ## Surprises & discoveries (continued)
 
@@ -558,3 +579,11 @@ merging at equilibrium.
 2026-12-30: Recorded the prerequisite PR #909 merge, the rebase onto `main`
 (head `16450f3`), the post-rebase sequential gate rerun, and the green hosted
 CI run. Remaining work is CodeRabbit review approval and merge.
+
+2026-12-30: Addressed CodeRabbit's review of `114ccfd`: the provenance record
+now attributes each focused lane and gate to its commit (including the
+pre-rebase `lint-pg2` Whitaker failure on `a213cf9` fixed in `896fa12`, and the
+`make test` failure on `896fa12` fixed in `95879a2`), the documentation-only
+heads and hosted CI runs are recorded, roadmap item 6.2.4 is checked off with
+its completion note, and the developers' guide describes
+`tests/tokio_harness_canary.rs`. The final review request and merge remain.

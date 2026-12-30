@@ -1,10 +1,13 @@
 # rstest-bdd v0.6.0/v0.6.1 migration evidence
 
-Status: v0.6.1 migration implementation complete; full sequential gates passed
-on head `16450f3` after the rebase onto merged `main` (hosted CI green; PR
-review and merge pending). Local notes are separate from the immutable upstream
-copies. This document records the current v0.6.1 import and adoption evidence,
-and preserves the historical v0.6.0 migration record below.
+Status: v0.6.1 migration implementation complete. The complete sequential gate
+suite passed on the pre-rebase head `9919254` and on `16450f3`, the rebased
+head on merged `main`. The documentation-only heads that followed, through
+`114ccfd`, passed `make check-fmt` and `make markdownlint` (both exit 0 on
+`114ccfd`) and hosted CI. PR #908 review and merge are pending. Local notes are
+separate from the immutable upstream copies. This document records the current
+v0.6.1 import and adoption evidence, and preserves the historical v0.6.0
+migration record below.
 
 ## Authoritative imports
 
@@ -192,11 +195,24 @@ steps are not supported under a harness — use
 
 On the locked 0.6.1 graph the same focused suite passed (4 passed, 0 failed, 2
 intentionally ignored probes). The probes separately confirm world teardown and
-that a failed scenario is never recorded as passed.
+that a failed scenario is never recorded as passed. Both runs used the working
+tree later committed as `9ec5ca4` (rebased as `cf4938a`); the red run is
+`/tmp/canary-red4-issue904-...out` and the green run is
+`/tmp/canary-green-issue904-...out`.
 
 After retiring the workaround bindings, three focused feature lanes ran the
-same eight selected test targets with `CARGO_NET_OFFLINE=true` set (gate logs
-below use the `issue904-...-<branch>-named` `/tmp` suffix abbreviated):
+same eight selected test targets with `CARGO_NET_OFFLINE=true` set. Gate logs
+below abbreviate the
+`issue904-issue-904-adopt-rstest-bdd-v0-6-1-and-retire-the-tokio-harness-workaround.out`
+suffix as `issue904-...`. Each lane ran before the rebase onto `main`; the
+table names the pre-rebase commit or tree it exercised and the rebased commit
+carrying the same patch:
+
+| Lane             | Commit exercised                    | Evidence                                         |
+| ---------------- | ----------------------------------- | ------------------------------------------------ |
+| SQLite           | working tree of `c2ff959`/`14885b1` | `/tmp/migration-tests-issue904-...-2.out`        |
+| PostgreSQL       | head `c2ff959`/`14885b1`            | `/tmp/migration-tests-postgres-issue904-...out`  |
+| SQLite-plus-TOML | head `368e603`/`78dc438`            | `/tmp/migration-tests-wireframe-issue904-...out` |
 
 ```sh
 cargo test --offline --locked --features "sqlite test-support" \
@@ -251,80 +267,107 @@ passed; `create_user_bdd` 2 passed; `outbound_messaging_bdd` 2 passed;
 passed and 2 ignored probes; `transaction_streaming` 3 passed;
 `wireframe_handshake_metadata` 3 passed; and `wireframe_transaction_encoding`
 11 passed. Evidence: `/tmp/migration-tests-wireframe-issue904-...out`.
-`make test-rstest-bdd-ui` passed with 16 tests (0 skipped) through a warmed
-nested trybuild build under locked offline Cargo. The compile-pass fixture
-`tests/ui/pass_named_harness.rs` compiled with its suspending `TokioHarness`
-step over a borrowed mutable world, the missing-scenario compile-fail control
-still failed as expected, and the test-mode `fixture_scenarios` wrappers
-executed `named_scenario`, `async_mutable_world` and
-`tokio_harness_suspends_mutable_world`; the latter yields with
+
+`make test-rstest-bdd-ui` passed on head `c051c17` (rebased as `4c55b3e`),
+recorded in `a213cf9` (rebased as `6e1a8db`), with 16 tests (0 skipped) through
+a warmed nested trybuild build under locked offline Cargo. The compile-pass
+fixture `tests/ui/pass_named_harness.rs` compiled with its suspending
+`TokioHarness` step over a borrowed mutable world, the missing-scenario
+compile-fail control still failed as expected, and the test-mode
+`fixture_scenarios` wrappers executed `named_scenario`, `async_mutable_world`
+and `tokio_harness_suspends_mutable_world`; the latter yields with
 `tokio::task::yield_now().await`, mutates the borrowed world and is checked by
 a synchronous `Then`. Evidence: `/tmp/ui3-issue904-...out`.
 
 ### Final sequential gate record
 
-Run in order on commit `95879a2` (the same head as the migration code, with the
-`RSTEST_TIMEOUT`-aware canary teardown fix), each with its exit status captured
-under `/tmp`:
+The implementation was linted and tested before the review repairs. The
+migration code and the canary teardown fix first met each gate across three
+heads, because a failing lint or test was repaired before the next gate ran.
+The table names the pre-rebase head each gate ran on and the rebased commit
+that carries the same patch:
 
-| Gate                       | Result | Evidence                                                                                                                                                |
-| -------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make check-fmt`           | exit 0 | `checkfmt3-issue904-...out` (3 s)                                                                                                                       |
-| `make lint-postgres`       | exit 0 | `lint-pg3-issue904-...out` (593 s); `interrogate` passed in `lint-pg2-issue904-...out`                                                                  |
-| `make lint-sqlite`         | exit 0 | `lint-sqlite-issue904-...out` (6570 s)                                                                                                                  |
-| `make lint-wireframe-only` | exit 0 | `lint-wf-issue904-...out` (1510 s)                                                                                                                      |
-| `make typecheck`           | exit 0 | `typecheck2-issue904-...out` (1481 s)                                                                                                                   |
-| `make check-locked`        | exit 0 | `locked-issue904-...out` (1 s)                                                                                                                          |
-| `make test`                | exit 0 | `test2-issue904-...out` (4706 s); PostgreSQL 561+, SQLite 642, wireframe-only 615, UI 16, verification 69, fuzz 8, concurrency 7+7 doctests, members 28 |
-| `make test-rstest-bdd-ui`  | exit 0 | `ui3-issue904-...out` (2573 s); 16 tests, 0 skipped                                                                                                     |
-| `make markdownlint`        | exit 0 | `mdlint3-issue904-...out` (12 s); spelling gate included                                                                                                |
-| `make nixie`               | exit 0 | `nixie-issue904-...out` (2 s)                                                                                                                           |
+| Gate                       | Head run on         | Result | Evidence                                                                  |
+| -------------------------- | ------------------- | ------ | ------------------------------------------------------------------------- |
+| `make check-fmt`           | `c051c17`/`4c55b3e` | exit 0 | `checkfmt3-issue904-...out` (3 s)                                         |
+| `make markdownlint`        | `c051c17`/`4c55b3e` | exit 0 | `mdlint3-issue904-...out` (12 s; spelling gate included)                  |
+| `make nixie`               | `a213cf9`/`6e1a8db` | exit 0 | `nixie-issue904-...out` (2 s)                                             |
+| `make check-locked`        | `a213cf9`/`6e1a8db` | exit 0 | `locked-issue904-...out` (1 s)                                            |
+| `make typecheck`           | `a213cf9`/`6e1a8db` | exit 0 | `typecheck2-issue904-...out` (1481 s)                                     |
+| `make lint-postgres`       | `a213cf9`/`6e1a8db` | exit 2 | `lint-pg2-issue904-...out` (3412 s; Whitaker finding, see below)          |
+| `make interrogate`         | `a213cf9`/`6e1a8db` | exit 0 | `lint-pg2-issue904-...out` (prerequisite of the failed lint-postgres run) |
+| `make lint-postgres`       | `896fa12`/`ec2985e` | exit 0 | `lint-pg3-issue904-...out` (593 s)                                        |
+| `make lint-sqlite`         | `896fa12`/`ec2985e` | exit 0 | `lint-sqlite-issue904-...out` (6570 s)                                    |
+| `make lint-wireframe-only` | `896fa12`/`ec2985e` | exit 0 | `lint-wf-issue904-...out` (1510 s)                                        |
+| `make test`                | `896fa12`/`ec2985e` | exit 2 | `test-issue904-...out` (2095 s; `test-sqlite` canary teardown, see below) |
+| `make test`                | `95879a2`/`4ed8ef0` | exit 0 | `test2-issue904-...out` (4706 s; lane counts in the text below)           |
+| `make test-rstest-bdd-ui`  | `95879a2`/`4ed8ef0` | exit 0 | `ui3-issue904-...out` (2573 s; 16 tests, 0 skipped)                       |
+| `make check-fmt`           | `95879a2`/`4ed8ef0` | exit 0 | `checkfmt4-issue904-...out` (2 s)                                         |
+| `make markdownlint`        | `95879a2`/`4ed8ef0` | exit 0 | `mdlint4-issue904-...out` (10 s; spelling gate included)                  |
+| `make interrogate`         | `95879a2`/`4ed8ef0` | exit 0 | `interrogate-issue904-...out` (1 s)                                       |
 
-The `make test` first attempt failed in `test-sqlite`: under
+The `make lint-postgres` attempt on `a213cf9` failed in Whitaker with
+`no_unwrap_or_else_panic` on the canary's `failure.unwrap_or_else(|| panic!)`.
+Commit `896fa12` (rebased as `ec2985e`) replaced it with a `let ... else` that
+keeps the same panic diagnostic, and the `lint-pg3` run on `896fa12` passed.
+
+The `make test` first attempt on `896fa12` failed in `test-sqlite`: under
 `RSTEST_TIMEOUT=20` rstest wraps the generated `#[ignore]` probe in
 `execute_with_timeout_sync`, which runs it on a worker thread, so the canary's
 thread-local drop counter observed zero drops. The fix in commit `95879a2`
-replaces the thread-local counter with an `Arc<AtomicU32>` captured from the
-`world` fixture, observing teardown on whichever thread drops the world; the
-rerun above passed. The three skipped tests per root lane are the three ignored
-probes added by the migration (two canary probes and the failing-fixture probe
-in `rstest_bdd_migration`), each driven by an ordinary passing test; the one
+(rebased as `4ed8ef0`) replaces the thread-local counter with an
+`Arc<AtomicU32>` captured from the `world` fixture, observing teardown on
+whichever thread drops the world. The full `make test` rerun on `95879a2`
+passed. The three skipped tests per root lane are the three ignored probes
+added by the migration (two canary probes and the failing-fixture probe in
+`rstest_bdd_migration`), each driven by an ordinary passing test; the one
 skipped verification test is the existing Docker/TLC model check. `make test`
-includes `test-rstest-bdd-ui`, which was also run separately. Hosted CI
-(`vk watch --required`), CodeRabbit review, draft PR publication and merge
-remain pending.
+includes `test-rstest-bdd-ui`, which was also run separately.
 
 ### Post-review repair gate record
 
 CodeRabbit agent review on commit `95879a2` raised five minor findings: the
 issue URL in the ExecPlan prose, forbidden paired `allow`/`expect` fixture
 suppressions in three test files, and the canary reporting assertion that would
-pass on an empty iterator. The repairs removed the suppressions by giving each
-fixture a comment-and-expression body (avoiding both `unused_braces` and
-Clippy's `let_and_return`), converted the issue URL to a footnote, and
-documented that the 0.6.1 scenario guard records only a completed pass, so a
-failed scenario emits no record. A second review raised one comment-wording
-finding on the same assertion, fixed in commit `9919254`.
+pass on an empty iterator. The repairs, recorded in `0d072ad` (rebased as
+`c61278f`), removed the suppressions by giving each fixture a
+comment-and-expression body (avoiding both `unused_braces` and Clippy's
+`let_and_return`), converted the issue URL to a footnote, and documented that
+the 0.6.1 scenario guard records only a completed pass, so a failed scenario
+emits no record.
 
-The complete sequential gate suite was rerun on `9919254`, each with its exit
+The `let_and_return` repair was applied after the lint suites on `95879a2` had
+passed: `final-lint-pg-issue904-...out` failed Clippy on `0d072ad` (the `world`
+fixture body and the `actual` fixture's `let value = 0; value`), and commit
+`5ed843b` (rebased as `05c403f`) moved the fixture values into expression
+bodies. A second review raised one comment-wording finding on the reporting
+assertion, fixed in commit `9919254` (rebased as `a20a8a5`), and the canary's
+module header and probe name were aligned in `b460477` and `1276c5f` (rebased as
+`d86fba0` and `095d554`).
+
+The complete sequential gate suite was rerun on `9919254` after those commits,
+with every code file at its final content (the rebased equivalents are
+`c61278f`, `05c403f`, `d86fba0`, `095d554` and `a20a8a5`), each with its exit
 status captured under `/tmp`:
 
-| Gate                           | Result | Evidence                                                      |
-| ------------------------------ | ------ | ------------------------------------------------------------- |
-| `make check-fmt`               | exit 0 | `final6-fmt-issue904-...out` (2 s)                            |
-| `make lint-postgres`           | exit 0 | `final6-lint-pg-issue904-...out` (45 s)                       |
-| `make lint-sqlite`             | exit 0 | `final6-lint-sqlite-issue904-...out` (22 s)                   |
-| `make lint-wireframe-only`     | exit 0 | `final6-lint-wf-issue904-...out` (20 s)                       |
-| `make typecheck`               | exit 0 | `final6-typecheck-issue904-...out` (4 s)                      |
-| `make check-locked`            | exit 0 | `final6-locked-issue904-...out` (0 s)                         |
-| `make test`                    | exit 0 | `final6-test-issue904-...out` (199 s; lanes as listed above)  |
-| `make test-rstest-bdd-ui`      | exit 0 | `final6-ui-issue904-...out` (46 s; 16 tests, 0 skipped)       |
-| `make markdownlint`            | exit 0 | `final6-mdlint-issue904-...out` (8 s; spelling gate included) |
-| `make nixie`                   | exit 0 | `final6-nixie-issue904-...out` (3 s)                          |
-| `make interrogate`             | exit 0 | `final6-interrogate-issue904-...out` (1 s)                    |
-| `make test-workflow-contracts` | exit 0 | `final6-workflow-issue904-...out` (8 s)                       |
+| Gate                           | Commit    | Result | Evidence                                                      |
+| ------------------------------ | --------- | ------ | ------------------------------------------------------------- |
+| `make check-fmt`               | `9919254` | exit 0 | `final6-fmt-issue904-...out` (2 s)                            |
+| `make lint-postgres`           | `9919254` | exit 0 | `final6-lint-pg-issue904-...out` (45 s)                       |
+| `make lint-sqlite`             | `9919254` | exit 0 | `final6-lint-sqlite-issue904-...out` (22 s)                   |
+| `make lint-wireframe-only`     | `9919254` | exit 0 | `final6-lint-wf-issue904-...out` (20 s)                       |
+| `make typecheck`               | `9919254` | exit 0 | `final6-typecheck-issue904-...out` (4 s)                      |
+| `make check-locked`            | `9919254` | exit 0 | `final6-locked-issue904-...out` (0 s)                         |
+| `make test`                    | `9919254` | exit 0 | `final6-test-issue904-...out` (199 s; lanes as listed above)  |
+| `make test-rstest-bdd-ui`      | `9919254` | exit 0 | `final6-ui-issue904-...out` (46 s; 16 tests, 0 skipped)       |
+| `make markdownlint`            | `9919254` | exit 0 | `final6-mdlint-issue904-...out` (8 s; spelling gate included) |
+| `make nixie`                   | `9919254` | exit 0 | `final6-nixie-issue904-...out` (3 s)                          |
+| `make interrogate`             | `9919254` | exit 0 | `final6-interrogate-issue904-...out` (1 s)                    |
+| `make test-workflow-contracts` | `9919254` | exit 0 | `final6-workflow-issue904-...out` (8 s)                       |
 
-The third CodeRabbit agent review on `9919254` reported zero findings.
+The third CodeRabbit agent review on `9919254` reported zero findings. Commit
+`917d786` (rebased as `16450f3`) then recorded this gate evidence in the
+ExecPlan and this document; it touches only those two Markdown files.
 
 ### Post-rebase gate record
 
@@ -332,30 +375,67 @@ PR #909 (the prerequisite that updated `tiny_http` to 0.12.2 for `make audit`
 and added `cache-provider: external` to the coverage workflows) was merged into
 `main` as `4f6be426a86288cd10797c550ff95d5edf258ea6`. The migration branch was
 rebased onto that commit, replaying 16 commits to head
-`16450f3faf61970f288127024df9e0e449a63c52`.
+`16450f3faf61970f288127024df9e0e449a63c52`. The rebased commits carry the same
+code as the pre-rebase commits named above: `8188aa5` (guides), `cf4938a`
+(v0.6.1 adoption and canary), `14885b1` (suite migration), `78dc438` and
+`961a9ce` (lane evidence), `4c55b3e` (UI lint fix), `6e1a8db` (UI evidence),
+`ec2985e` (`let ... else`), `4ed8ef0` (canary teardown), `cd05bc3` (gate
+evidence), `c61278f` (review repairs), `05c403f` (`let_and_return`), `d86fba0`
+and `095d554` (canary wording), `a20a8a5` (assertion comment) and `16450f3`
+(post-review record).
 
 The complete sequential gate suite was rerun on `16450f3`, each with its exit
 status captured under `/tmp`:
 
-| Gate                           | Result | Evidence                                                        |
-| ------------------------------ | ------ | --------------------------------------------------------------- |
-| `make check-fmt`               | exit 0 | `main1-fmt-issue904-...out` (2 s)                               |
-| `make lint-postgres`           | exit 0 | `main1-lint-pg-issue904-...out` (232 s)                         |
-| `make lint-sqlite`             | exit 0 | `main1-lint-sqlite-issue904-...out` (253 s)                     |
-| `make lint-wireframe-only`     | exit 0 | `main1-lint-wf-issue904-...out` (94 s)                          |
-| `make typecheck`               | exit 0 | `main1-typecheck-issue904-...out` (38 s)                        |
-| `make check-locked`            | exit 0 | `main1-locked-issue904-...out` (2 s)                            |
-| `make test`                    | exit 0 | `main1-test-issue904-...out` (980 s; same lane counts as above) |
-| `make test-rstest-bdd-ui`      | exit 0 | `main1-ui-issue904-...out` (32 s; 16 tests, 0 skipped)          |
-| `make markdownlint`            | exit 0 | `main1-mdlint-issue904-...out` (10 s; spelling gate included)   |
-| `make nixie`                   | exit 0 | `main1-nixie-issue904-...out` (1 s)                             |
-| `make interrogate`             | exit 0 | `main1-interrogate-issue904-...out` (1 s)                       |
-| `make test-workflow-contracts` | exit 0 | `main1-workflow-issue904-...out` (9 s; 436 passed)              |
-| `make audit`                   | exit 0 | `main1-audit-issue904-...out` (3 s)                             |
+| Gate                           | Commit    | Result | Evidence                                                        |
+| ------------------------------ | --------- | ------ | --------------------------------------------------------------- |
+| `make check-fmt`               | `16450f3` | exit 0 | `main1-fmt-issue904-...out` (2 s)                               |
+| `make markdownlint`            | `16450f3` | exit 0 | `main1-mdlint-issue904-...out` (10 s; spelling gate included)   |
+| `make nixie`                   | `16450f3` | exit 0 | `main1-nixie-issue904-...out` (1 s)                             |
+| `make check-locked`            | `16450f3` | exit 0 | `main1-locked-issue904-...out` (2 s)                            |
+| `make interrogate`             | `16450f3` | exit 0 | `main1-interrogate-issue904-...out` (1 s)                       |
+| `make test-workflow-contracts` | `16450f3` | exit 0 | `main1-workflow-issue904-...out` (9 s; 436 passed)              |
+| `make audit`                   | `16450f3` | exit 0 | `main1-audit-issue904-...out` (3 s)                             |
+| `make lint-postgres`           | `16450f3` | exit 0 | `main1-lint-pg-issue904-...out` (232 s)                         |
+| `make lint-sqlite`             | `16450f3` | exit 0 | `main1-lint-sqlite-issue904-...out` (253 s)                     |
+| `make lint-wireframe-only`     | `16450f3` | exit 0 | `main1-lint-wf-issue904-...out` (94 s)                          |
+| `make typecheck`               | `16450f3` | exit 0 | `main1-typecheck-issue904-...out` (38 s)                        |
+| `make test`                    | `16450f3` | exit 0 | `main1-test-issue904-...out` (980 s; same lane counts as above) |
+| `make test-rstest-bdd-ui`      | `16450f3` | exit 0 | `main1-ui-issue904-...out` (32 s; 16 tests, 0 skipped)          |
 
-Hosted pull-request CI on `16450f3` passed every check, including the required
-`coverage`, `validator-sqlite` and `build-test-result` checks. Hosted CI, draft
-PR publication and merge remain pending at the time of writing.
+### Post-rebase documentation and review-repair record
+
+The heads after `16450f3` changed Markdown files only. Each documentation head
+ran `make check-fmt` and `make markdownlint` after its last edit and had no
+Rust or workflow change since the `16450f3` suite above:
+
+| Head      | Change                                                         | `make check-fmt`                          | `make markdownlint`                     |
+| --------- | -------------------------------------------------------------- | ----------------------------------------- | --------------------------------------- |
+| `9adc3ae` | Record the post-rebase gate evidence (pushed with `[skip ci]`) | exit 0, `main1-docfmt-issue904-...-2.out` | exit 0, `main1-docmd-issue904-...out`   |
+| `3332e9b` | Empty commit to run hosted CI on the true tip                  | exit 0, `main2-fmt-issue904-...out`       | exit 0, `main2-mdlint-issue904-...out`  |
+| `114ccfd` | Wrap the provenance validation lanes within 80 columns         | exit 0, `doc114-fmt-issue904-...out`      | exit 0, `doc114-mdlint-issue904-...out` |
+
+The first `main1-docfmt` attempt on the `9adc3ae` working tree exited 2 because
+`mdtablefix` would reformat the new table; the table was formatted and the
+rerun above passed. The provenance table for the focused lanes was reflowed the
+same way before `114ccfd`. Reflog entries (`git reflog --date=iso`) record the
+commit time of each head above, which establishes the head each gate ran on.
+
+Hosted pull-request CI passed every check, including the required `coverage`,
+`validator-sqlite` and `build-test-result` checks, on `16450f3` (run
+`52776199029`), on `3332e9b` (run `52782069973`) and on `114ccfd` (run
+`52785244496`). An earlier hosted run on the pre-rebase head `917d786` failed in
+`build-test (postgres)` and `coverage`; both failures were fixed by the
+prerequisite #909 merge into `main`.
+
+CodeRabbit reviewed `114ccfd` on 30 December 2026 and left one inline finding
+on this validation section ("The validation record does not name the reviewed
+head") and one failed Developer Documentation pre-merge check (roadmap item
+6.2.4 and the canary paragraph in the developers' guide). The repair commit
+after `114ccfd` corrects the gate attribution above, checks off roadmap item
+6.2.4 with its completion note citing PR #908, and adds the canary paragraph to
+the developers' guide. Its `make check-fmt` and `make markdownlint` results on
+the repair head are recorded in the pull request thread for that commit.
 
 ### Scenario inventory comparison and ignored controls
 

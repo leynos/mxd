@@ -514,6 +514,14 @@ The behavioural suite uses `rstest-bdd` v0.6.1 in both the root crate and
   needed. The obsolete `runtime = "tokio-current-thread"` selector is not used.
   `create_user_bdd`, `wireframe_handshake_metadata`, and
   `wireframe_transaction_encoding` use `scenarios!` with this harness.
+- `tests/tokio_harness_canary.rs` is the differential canary for the
+  suspending `TokioHarness` step. Its scenarios use a borrowed world whose
+  async step awaits a one-shot signal sent by a spawned task after a yield, so
+  the step is not ready on its first poll: a harness that polls once fails them
+  (as v0.6.0 did), while v0.6.1 awaits them on its current-thread runtime and
+  local task set and tears the world down cleanly. The canary's `Cargo.toml`
+  target declares `required-features = ["test-support"]`, and `make test` runs
+  it in all three root lanes, each of which enables `test-support`.
 - Retained manual `#[scenario]` bindings are deliberate. Index-selected
   bindings cover `src/wireframe/handshake_bdd.rs`, `src/wireframe/preamble.rs`,
   and `src/server/wireframe/bdd.rs`; `tests/runtime_selection_bdd.rs` selects

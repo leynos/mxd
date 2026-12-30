@@ -586,11 +586,20 @@ and explicit dependencies. Timeframes are intentionally omitted.
   catch regressions quickly. Acceptance: Alerts fire when error rates exceed
   thresholds, and dashboards expose trend data for release readiness.
   Dependencies: 6.2.2.
-- [ ] 6.2.4. Adopt async behavioural scenarios for async-sensitive BDD suites.
+- [x] 6.2.4. Adopt async behavioural scenarios for async-sensitive BDD suites.
   Acceptance: Async scenarios cover queue delivery, handshake metadata polling,
   and streaming fragment iteration without per-world runtimes, following the
   plan in `docs/execplans/adopt-rstest-bdd-v0-4-0.md` under "Roadmap follow-up:
-  async behavioural scenarios". Dependencies: 6.2.3.
+  async behavioural scenarios". Status: Completed on 30 December 2026 by PR
+  #908, which bound `tests/wireframe_handshake_metadata.rs` to `scenarios!`
+  with the canonical `TokioHarness`, replacing #616's named `#[scenario]`
+  workaround now that v0.6.1 awaits suspending steps, and kept
+  `tests/outbound_messaging_bdd.rs` and `tests/transaction_streaming.rs` on the
+  same harness binding. None of the three suites owns a Tokio runtime or calls
+  `block_on`. The PR also added `tests/tokio_harness_canary.rs` to guard
+  suspending async steps. Suites that still own a runtime hold embedded
+  PostgreSQL fixtures and remain synchronous, as described in
+  `docs/developers-guide.md`. Dependencies: 6.2.3.
 
 ### 6.3. Maintain documentation accuracy
 
