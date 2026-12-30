@@ -141,8 +141,16 @@ delivered head.
   because `RSTEST_TIMEOUT=20` runs generated scenarios through rstest's
   worker-thread timeout wrapper; fixed in `95879a2` by capturing an
   `Arc<AtomicU32>` drop counter from the `world` fixture.
-- [ ] Clear CodeRabbit, push the draft PR, clear hosted CI and reach merge
-  equilibrium.
+- [x] (2026-12-30) Cleared the CodeRabbit agent review: the first review on
+  `95879a2` raised five minor findings (issue URL footnote, paired
+  `allow`/`expect` fixture suppressions in three test files, and the
+  empty-iterator reporting assertion). Fixtures now use comment-and-expression
+  bodies that avoid `unused_braces` and Clippy `let_and_return`; the canary
+  error probe documents that 0.6.1 records only a completed pass. A second
+  review raised one comment-wording finding, fixed in `9919254`. The full
+  sequential gate suite reran clean on `9919254` (all exit 0), and the third
+  CodeRabbit agent review reported zero findings.
+- [ ] Push the draft PR, clear hosted CI and reach merge equilibrium.
 
 ## Surprises & discoveries
 
@@ -236,8 +244,9 @@ suites use `scenarios!` with `TokioHarness`, the UI contracts execute the
 suspending mutable-world wrapper, patch regression evidence is recorded, and
 all sequential gates (`check-fmt`, the three lint lanes plus interrogate,
 `typecheck`, `check-locked`, `test`, `test-rstest-bdd-ui`, `markdownlint`,
-`nixie`) pass on head `95879a2`. Hosted CI, CodeRabbit review, draft PR
-publication and merge remain.
+`nixie`, `test-workflow-contracts`) pass on head `9919254` after CodeRabbit
+review raised and the branch cleared its findings (final review: zero
+findings). Hosted CI, draft PR publication and merge remain.
 
 ## Surprises & discoveries (continued)
 
@@ -526,3 +535,8 @@ review, PR publication and merge remain pending.
 and the `RSTEST_TIMEOUT` worker-thread canary teardown fix. EP-M1–EP-M4 and the
 local-gate portion of EP-M5 are complete; CodeRabbit review, hosted CI, draft
 PR publication and merge remain.
+
+2026-12-30: Recorded the post-review repair cycle and the clean gate rerun on
+head `9919254`; CodeRabbit review now reports zero findings. Remaining EP-M5
+work is pushing the branch, opening the draft PR, clearing hosted CI and
+merging at equilibrium.

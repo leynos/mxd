@@ -1,10 +1,10 @@
 # rstest-bdd v0.6.0/v0.6.1 migration evidence
 
 Status: v0.6.1 migration implementation complete; full sequential gates passed
-on head `95879a2` (hosted CI, CodeRabbit, PR and merge pending). Local notes
-are separate from the immutable upstream copies. This document records the
-current v0.6.1 import and adoption evidence, and preserves the historical
-v0.6.0 migration record below.
+on head `9919254` after CodeRabbit review (hosted CI, PR and merge pending).
+Local notes are separate from the immutable upstream copies. This document
+records the current v0.6.1 import and adoption evidence, and preserves the
+historical v0.6.0 migration record below.
 
 ## Authoritative imports
 
@@ -280,6 +280,39 @@ skipped verification test is the existing Docker/TLC model check. `make test`
 includes `test-rstest-bdd-ui`, which was also run separately. Hosted CI
 (`vk watch --required`), CodeRabbit review, draft PR publication and merge
 remain pending.
+
+### Post-review repair gate record
+
+CodeRabbit agent review on commit `95879a2` raised five minor findings: the
+issue URL in the ExecPlan prose, forbidden paired `allow`/`expect` fixture
+suppressions in three test files, and the canary reporting assertion that would
+pass on an empty iterator. The repairs removed the suppressions by giving each
+fixture a comment-and-expression body (avoiding both `unused_braces` and
+Clippy's `let_and_return`), converted the issue URL to a footnote, and
+documented that the 0.6.1 scenario guard records only a completed pass, so a
+failed scenario emits no record. A second review raised one comment-wording
+finding on the same assertion, fixed in commit `9919254`.
+
+The complete sequential gate suite was rerun on `9919254`, each with its exit
+status captured under `/tmp`:
+
+| Gate                           | Result | Evidence                                                      |
+| ------------------------------ | ------ | ------------------------------------------------------------- |
+| `make check-fmt`               | exit 0 | `final6-fmt-issue904-...out` (2 s)                            |
+| `make lint-postgres`           | exit 0 | `final6-lint-pg-issue904-...out` (45 s)                       |
+| `make lint-sqlite`             | exit 0 | `final6-lint-sqlite-issue904-...out` (22 s)                   |
+| `make lint-wireframe-only`     | exit 0 | `final6-lint-wf-issue904-...out` (20 s)                       |
+| `make typecheck`               | exit 0 | `final6-typecheck-issue904-...out` (4 s)                      |
+| `make check-locked`            | exit 0 | `final6-locked-issue904-...out` (0 s)                         |
+| `make test`                    | exit 0 | `final6-test-issue904-...out` (199 s; lanes as listed above)  |
+| `make test-rstest-bdd-ui`      | exit 0 | `final6-ui-issue904-...out` (46 s; 16 tests, 0 skipped)       |
+| `make markdownlint`            | exit 0 | `final6-mdlint-issue904-...out` (8 s; spelling gate included) |
+| `make nixie`                   | exit 0 | `final6-nixie-issue904-...out` (3 s)                          |
+| `make interrogate`             | exit 0 | `final6-interrogate-issue904-...out` (1 s)                    |
+| `make test-workflow-contracts` | exit 0 | `final6-workflow-issue904-...out` (8 s)                       |
+
+The third CodeRabbit agent review on `9919254` reported zero findings. Hosted
+CI, draft PR publication and merge remain pending.
 
 ### Scenario inventory comparison and ignored controls
 
