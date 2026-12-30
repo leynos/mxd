@@ -253,11 +253,11 @@ decisions remain unchanged.
       `/tmp/test-members-issue767.out`, `/tmp/test-doc-issue767.out`,
       `/tmp/test-loom-runner-issue767.out`.
 - [ ] D13 tolerance breach: actual diff against the earlier base `4f6be42` is
-      65 non-ExecPlan files and 3,834 net code lines (budgets 43 files and
-      2,000 code lines; configuration 58 and documentation 416 remain within
-      150 and 600). After rebasing onto current `origin/main` (`766f1a7`),
-      recount against that base before seeking reviewer acceptance. No
-      threshold was silently changed.
+      65 non-ExecPlan files and 3,833 net code lines against current
+      `origin/main` (`766f1a7`; budgets 43 files and 2,000 code lines;
+      configuration 58 and documentation 416 remain within 150 and 600).
+      Reviewing/acceptance is required before final merge; no threshold was
+      silently changed.
 - [~] (2026-12-30) Post-delivery CI/review repair: fixed Kani's
       `queries overflow the depth limit` with `#![recursion_limit = "256"]`;
       removed `FieldId::Name` from the XOR text-field set so SynHX display
