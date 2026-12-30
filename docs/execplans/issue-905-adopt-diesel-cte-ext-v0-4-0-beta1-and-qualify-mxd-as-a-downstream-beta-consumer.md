@@ -146,14 +146,16 @@ report and hosted CI evidence exist; and a draft PR is reviewed and merged.
   pre-existing skip each; all build-test legs, validator-sqlite, docs-tooling,
   build-test-result, Kani and other workflows passed); the documentation-only
   follow-up `16db745` also passed its own run `52692146418` (812 and 782 tests,
-  `provider=external`, all required checks and CodeScene green), CodeScene's
-  hosted review passed all six gates, local
-  `cs delta ca5719a..be32100 --error-on-warnings` was clean, and CodeRabbit
-  confirmed both pre-merge warnings resolved. The corrected documentation
-  commit records the report property wording, the baseline replay negative
-  control, the static SQLite linkage outcome and the EP-M5/over-budget
-  disposition. Still open: CodeRabbit assessment follow-up on the corrected
-  head, readiness, formal approval, #361/#863 and #709 reconciliation and merge.
+  `provider=external`, all required checks and CodeScene green), and no code
+  changed after `be32100`, so later documentation-only commits carry their own
+  hosted checks without altering the qualified code. CodeScene's hosted review
+  passed all six gates, local `cs delta ca5719a..be32100 --error-on-warnings`
+  was clean, and CodeRabbit confirmed both pre-merge warnings resolved. The
+  corrected documentation commit records the report property wording, the
+  baseline replay negative control, the static SQLite linkage outcome and the
+  EP-M5/over-budget disposition. Still open: CodeRabbit assessment follow-up on
+  the corrected head, readiness, formal approval, #361/#863 and #709
+  reconciliation and merge.
 
 ## Surprises & discoveries
 
@@ -706,6 +708,13 @@ commit/push these corrections, renew CodeRabbit assessments for the new head,
 mark the PR ready after green hosted CI and CodeScene, obtain formal approval
 and merge, then reconcile #361/#863 and #709 and record the stable-v0.4.0
 follow-up.
+
+Revision 13, 2026-12-30: updated EP-M5 Progress and the adoption report to cite
+hosted run `52692146418` on documentation-only follow-up `16db745`, and
+clarified that later documentation-only commits carry their own hosted checks
+without changing the qualified code. No code changed. Remaining work is
+unchanged: CodeRabbit assessment follow-up on the corrected head, readiness,
+formal approval, reconciliation of #361/#863 and #709, and merge.
 
 [^1]: <https://github.com/leynos/mxd/issues/905>
 
