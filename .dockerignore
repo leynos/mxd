@@ -11,6 +11,9 @@ tests/
 test/
 */tests/
 */test/
+# Cargo loads every workspace member when building the AFL corpus.
+!tests/rstest-bdd-ui/Cargo.toml
+!tests/rstest-bdd-ui/tests/ui.rs
 
 # Ignore build artefacts
 target/

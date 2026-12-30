@@ -107,6 +107,10 @@ def test_a_pull_request_runs_the_lane_for_a_bounded_interval() -> None:
     paths = set(triggers["pull_request"]["paths"])
     assert {
         "fuzz/**",
+        ".dockerignore",
+        "Cargo.toml",
+        "tests/rstest-bdd-ui/Cargo.toml",
+        "tests/rstest-bdd-ui/tests/ui.rs",
         "scripts/triage_crashes.sh",
         ".github/workflows/fuzz.yml",
     } <= paths
