@@ -11,7 +11,9 @@ CI and the documentation repairs from reviews `6564284221`, `6564853400`,
 `52837367454` at `0607c0d` (base `766f1a7`) passed all jobs, including 822
 SQLite and 794 PostgreSQL tests (the four skips per lane match main run
 `52820610904` at `766f1a7`), including the two new
-`cte_statement_cache_postgres` tests, with `cache-provider: github`, and
+`cte_statement_cache_postgres` tests (`generate-coverage` steps
+`provider=external`, matching the external-provider workflow contract; the
+`setup-rust` notice reported `provider=github` for its own cache), and
 CodeScene approved `0607c0d`. The preceding rebased-head runs `52835334937` at
 `13e7efc`, `52831503576` at `939fe81` and `52825665953` at `d119bcd` (base
 `766f1a7`) passed with the same 822/794 counts. Earlier runs `52818868284` at
@@ -25,9 +27,10 @@ branch was rebased onto `main` at `4f6be42` after PR #909 landed the
 `6565700226`, documentation findings addressed in `0028337` and `a73c899`),
 `939fe81` (review `6566032209`, one minor inline finding repaired in `13e7efc`)
 and `0607c0d` (review `6566442994`, 14/14 pre-merge checks passed, two minor
-inline findings `5103039441` and `5103039452` repaired in this Revision 29
-head); remaining gates are the CodeRabbit confirmation of those two repairs,
-the renewed assessments of this head, approval and merge)
+inline findings `5103039441` and `5103039452` repaired in `ef69638` and
+confirmed in replies `5103084801` and `5103086152`); remaining gates are the
+CodeRabbit review of this Revision 30 head, the renewed assessments of it,
+approval and merge)
 
 Branch:
 
@@ -267,8 +270,12 @@ merged.
   now carry their own 812/784 counts) and `5103039452` (the Status named
   `13e7efc` for the outstanding review while the Revision 28 record named the
   Revision 28 head; the Status now records the completed review of `0607c0d`
-  and the repairs in this Revision 29 head). Still open: confirm the two
-  repairs, renew the assessments on the Revision 29 head, request final
+  and the repairs in `ef69638`). The ExecPlan Revision 29 and original-issue
+  assessments on `ef69638` (comments `8234741542` and `8234800915`) found no
+  confirmed production correctness defect or remaining implementation omission
+  and asked to clarify the coverage cache providers and correct the report's
+  latest-run claim; this Revision 30 head does both. Still open: observe the
+  CodeRabbit review of this head, renew the assessments on it, request final
   approval, merge, and reconcile issues 361, 863 and 709.
 
 ## Surprises & discoveries
@@ -532,7 +539,8 @@ SQLite and 794 PostgreSQL tests passed, 4 skips per lane matching main run
 passed), 52835334937[^9] at `13e7efc` (same 822/794 counts and skips,
 `provider=external`, all jobs, CodeScene passed; local
 `cs delta 766f1a7 13e7efc --error-on-warnings` clean) and 52837367454[^10] at
-`0607c0d` (same 822/794 counts and skips, `cache-provider: github`, all jobs,
+`0607c0d` (same 822/794 counts and skips, `generate-coverage` steps
+`provider=external` with `setup-rust` reporting `provider=github`, all jobs,
 CodeScene passed; local `cs delta 766f1a7 0607c0d --error-on-warnings` clean),
 which is the latest qualifying run. The cross-backend CTE scenarios and
 legacy-upgrade checks preserve the baseline rows, ordering, errors and rollback
@@ -1071,10 +1079,26 @@ counts. `5103039452`: the Status named `13e7efc` as the head awaiting review
 while the Revision 28 record named the Revision 28 head; the Status now records
 the completed review of `0607c0d` (review `6566442994`, with the two repairs in
 this Revision 29 head) and hosted run `52837367454` at `0607c0d` (822/794
-counts, `cache-provider: github`, CodeScene approved, local `cs delta` clean).
-Remaining work: confirm the two repairs, renew the ExecPlan (Revision 29) and
-original-issue assessments, request final approval, merge, and reconcile issues
-361, 863 and 709.
+counts, `generate-coverage` steps `provider=external` with `setup-rust`
+reporting `provider=github` for its own cache, CodeScene approved, local
+`cs delta` clean). Remaining work: confirm the two repairs, renew the ExecPlan
+(Revision 29) and original-issue assessments, request final approval, merge,
+and reconcile issues 361, 863 and 709.
+
+Revision 30, 2026-12-30: the ExecPlan Revision 29 and original-issue
+assessments on `ef69638` (comments `8234741542` and `8234800915`) found no
+confirmed production correctness defect or remaining implementation omission
+and asked for two qualification-record corrections. First, the Status, Outcomes
+and Revision 29 described run `52837367454` with `cache-provider: github`; the
+log shows `setup-rust` used `provider=github` for its own cache while both
+`generate-coverage` steps used `provider=external`, and the record now
+distinguishes them without changing the workflow. Second, the adoption report
+still called the `13e7efc` run the latest qualifying run; it now cites run
+`52837367454` at `0607c0d` as the latest qualifying run and keeps `52835334937`
+at `13e7efc`, `52831503576` at `939fe81` and `52825665953` at `d119bcd` as
+preceding rebased-head runs. Remaining work: observe the CodeRabbit review of
+this head, renew the ExecPlan (Revision 30) and original-issue assessments,
+request final approval, merge, and reconcile issues 361, 863 and 709.
 
 [^1]: <https://github.com/leynos/mxd/issues/905>
 
