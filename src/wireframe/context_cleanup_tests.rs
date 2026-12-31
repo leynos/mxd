@@ -1,9 +1,11 @@
 //! Property tests for at-most-once connection cleanup and teardown tracing.
 //!
-//! These tests exercise `ConnectionState` teardown after generated pre-cleanup
-//! histories: normal cleanup, drop and panic-unwinding paths release session,
-//! compatibility and presence registrations exactly once, deliver one
-//! disconnect notification to a live peer, and emit one teardown info event.
+//! These tests generate cleanup, drop and fail steps and execute them in
+//! order against the live `ConnectionState`. Cleanup is idempotent and
+//! non-terminal; drop and panic-unwinding are terminal. After each step the
+//! test asserts whether session, compatibility and presence registrations stay
+//! live or are released, exactly one teardown info event is emitted on a
+//! terminal path, and the live recipient gets one disconnect notification.
 //! They complement the example-based cases and fail-closed tracing checks in
 //! `src/wireframe/context_tests.rs` and the real-socket lifecycle suites.
 
@@ -45,17 +47,22 @@ fn lifecycle_steps_strategy() -> impl Strategy<Value = Vec<LifecycleStep>> {
     )
 }
 
-fn terminate_with(state: ConnectionState, through_cleanup: bool, panicking: bool) {
+fn drop_state(state: ConnectionState) { drop(state); }
+
+fn panic_unwind_state(state: ConnectionState) {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        let mut value = state;
-        if through_cleanup {
-            value.cleanup();
-            value.cleanup();
-        }
-        assert!(!panicking, "simulated handler panic");
-        drop(value);
+        drop_state(state);
+        panic!("simulated handler panic");
     }));
-    assert_eq!(result.is_err(), panicking, "panic simulation result");
+    assert!(result.is_err(), "panic-unwind path must unwind");
+}
+
+fn run_drop_step(state: ConnectionState, unwind_panic: bool) {
+    if unwind_panic {
+        panic_unwind_state(state);
+    } else {
+        drop_state(state);
+    }
 }
 
 struct RegistrationIds {
@@ -111,33 +118,52 @@ fn assert_recipient_live(factory: &ConnectionStateFactory, ids: &RegistrationIds
     );
 }
 
-fn assert_steps_live(
-    factory: &ConnectionStateFactory,
-    steps: &[LifecycleStep],
-    ids: &RegistrationIds,
-) {
-    for step in steps {
-        if matches!(step, LifecycleStep::Fail) {
-            assert_registrations(factory, ids, true);
-            assert_recipient_live(factory, ids);
+struct StepContext<'a> {
+    factory: &'a ConnectionStateFactory,
+    steps: &'a [LifecycleStep],
+    ids: &'a RegistrationIds,
+    panic_unwind_on_drop: bool,
+}
+
+fn execute_steps(state: ConnectionState, context: &StepContext<'_>) {
+    let mut state = Some(state);
+    let mut released = false;
+    for step in context.steps {
+        match step {
+            LifecycleStep::Cleanup => {
+                if let Some(current) = state.as_mut() {
+                    current.cleanup();
+                }
+                released = true;
+                assert_registrations(context.factory, context.ids, false);
+                assert_recipient_live(context.factory, context.ids);
+            }
+            LifecycleStep::Fail => {
+                assert_registrations(context.factory, context.ids, !released);
+                assert_recipient_live(context.factory, context.ids);
+            }
+            LifecycleStep::Drop => {
+                let value = state.take().unwrap_or_else(ConnectionState::invalid);
+                run_drop_step(value, context.panic_unwind_on_drop);
+                assert_registrations(context.factory, context.ids, false);
+                assert_recipient_live(context.factory, context.ids);
+                return;
+            }
         }
     }
+    drop(state);
+    assert_registrations(context.factory, context.ids, false);
+    assert_recipient_live(context.factory, context.ids);
 }
 
 struct TeardownTrace<'a> {
     events: &'a [crate::wireframe::test_helpers::tracing::RecordedEvent],
     id: u64,
-    through_cleanup: bool,
+    expected_outcome: &'static str,
 }
 
 impl TeardownTrace<'_> {
-    const fn expected_outcome(&self) -> &'static str {
-        if self.through_cleanup {
-            "cleaned"
-        } else {
-            "dropped"
-        }
-    }
+    const fn expected_outcome(&self) -> &'static str { self.expected_outcome }
 
     fn teardown_event(&self) -> &crate::wireframe::test_helpers::tracing::RecordedEvent {
         let teardowns: Vec<_> = self
@@ -173,8 +199,17 @@ fn assert_teardown_traced(trace: &TeardownTrace<'_>) {
 
 struct CleanupCase {
     id: u64,
-    through_cleanup: bool,
-    panicking: bool,
+    panic_unwind_on_drop: bool,
+}
+
+fn cleanup_outcome(steps: &[LifecycleStep]) -> &'static str {
+    match steps
+        .iter()
+        .find(|step| !matches!(step, LifecycleStep::Fail))
+    {
+        Some(LifecycleStep::Cleanup) => "cleaned",
+        _ => "dropped",
+    }
 }
 
 fn exercise_cleanup_accounting(steps: &[LifecycleStep], case: &CleanupCase) {
@@ -199,10 +234,13 @@ fn exercise_cleanup_accounting(steps: &[LifecycleStep], case: &CleanupCase) {
             "handle registers"
         );
         let ids = RegistrationIds::from_build(key, alice_id, bob_id);
-        assert_steps_live(&factory, steps, &ids);
-        terminate_with(state, case.through_cleanup, case.panicking);
-        assert_registrations(&factory, &ids, false);
-        assert_recipient_live(&factory, &ids);
+        let context = StepContext {
+            factory: &factory,
+            steps,
+            ids: &ids,
+            panic_unwind_on_drop: case.panic_unwind_on_drop,
+        };
+        execute_steps(state, &context);
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -214,7 +252,7 @@ fn exercise_cleanup_accounting(steps: &[LifecycleStep], case: &CleanupCase) {
     let trace = TeardownTrace {
         events: &subscriber.take_events(),
         id: case.id,
-        through_cleanup: case.through_cleanup,
+        expected_outcome: cleanup_outcome(steps),
     };
     assert_teardown_traced(&trace);
 }
@@ -225,13 +263,11 @@ proptest! {
     fn cleanup_after_any_sequence_emits_one_teardown_per_build(
         steps in lifecycle_steps_strategy(),
         id in 10_u64..10_000,
-        through_cleanup in any::<bool>(),
-        panicking in any::<bool>(),
+        panic_unwind_on_drop in any::<bool>(),
     ) {
         let case = CleanupCase {
             id,
-            through_cleanup,
-            panicking,
+            panic_unwind_on_drop,
         };
         exercise_cleanup_accounting(&steps, &case);
     }

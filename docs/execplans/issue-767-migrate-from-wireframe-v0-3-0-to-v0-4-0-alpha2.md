@@ -1215,3 +1215,9 @@ sequential gates, publication, renewed assessments and merge remain.
   focused tests and lint gates were rerun, followed by the full 24-gate run on
   `c684107` (`-12.out` logs). Final counts are 74 files, 5,260 net code lines
   (churn 9,232), 708 documentation lines and 58 configuration lines.
+- (2026-12-31) Proof-assessment repair: the cleanup order property
+  (`src/wireframe/context_cleanup_tests.rs`) now executes each generated
+  `Cleanup`, `Fail` and `Drop` step against `ConnectionState` in sequence,
+  releases registrations at the first terminal drop and asserts the post-step
+  state and teardown outcome; the generated steps now drive the test instead of
+  only checking liveness.
