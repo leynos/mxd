@@ -5,9 +5,10 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: ACTIVE — CodeRabbit/proof and CodeScene advisory repairs applied, #843
-handoff posted, all 24 local gates passing on final candidate `c684107`;
-publication, renewed assessments and PR 911 review/merge pending
+Status: ACTIVE — CodeRabbit/proof and CodeScene advisory repairs applied through
+`7051779`, #843 handoff and #324/#806 evidence posted, all 24 local gates
+passing on the gate-13 rerun; publication of the gate-13 evidence, renewed
+assessments, D15 reviewer acceptance and PR 911 review/merge pending
 
 Branch: `issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2`
 
@@ -323,6 +324,25 @@ remain unchanged.
       `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-12.out`.
       The earlier `-10.out` run on `dc4324f` had the same 23 non-Kani passes
       and is retained as the pre-CodeScene-repair evidence.
+- [x] (2026-12-31) Gate-13 rerun on the cleanup-property-repaired tree
+      (`7051779`): all 24 gates pass. check-fmt, markdownlint (89 files, 0
+      issues), nixie, interrogate (580/580), lint-sqlite, lint-postgres,
+      lint-wireframe-only, test-sqlite (686 passed, 3 skipped),
+      test-wireframe-only (659 passed, 3 skipped), test-postgres (605 mxd + 58
+      test-util passed, 3 skipped), test-rstest-bdd-ui (16 passed),
+      test-verification (69 passed, 1 skipped), test-fuzz-harness (8 passed),
+      test-concurrency (5 + 3 doctests), test-members (28 passed), test-doc
+      (14 passed, 10 ignored across crates), check-loom, test-loom (4 models),
+      test-loom-runner (18 passed), test-spelling-gate (14 passed),
+      test-workflow-contracts (436 passed), audit (the tracked manifests report
+      11 allowed warnings and no vulnerability failure; in this working tree the
+      find also probes the ignored local `.kani-snapshots` Kani cache and
+      reports an unrelated nested-store vulnerability failure there, which the
+      Makefile does not turn into a failure), check-locked and kani (11 harnesses
+      verified, 0 failures). Logs:
+      `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-13.out`.
+      The earlier `-12.out` run on `c684107` remains the pre-cleanup-repair
+      evidence.
 
 ## Surprises & discoveries
 
@@ -1215,8 +1235,10 @@ sequential gates, publication, renewed assessments and merge remain.
   then grouped cleanup-test inputs into typed structures so the advisory
   duplication and primitive-obsession gates pass. Behaviour is unchanged;
   focused tests and lint gates were rerun, followed by the full 24-gate run on
-  `c684107` (`-12.out` logs). Final counts are 74 files, 5,260 net code lines
-  (churn 9,232), 708 documentation lines and 58 configuration lines.
+  `c684107` (`-12.out` logs). The gate-13 rerun on the cleanup-repaired tree
+  passed all 24 gates; final counts against `766f1a7` are 74 files, 5,342 net
+  code lines (churn 9,318), 708 documentation lines (churn 2,200), 58
+  configuration lines (churn 288) and 74 non-ExecPlan files.
 - (2026-12-31) Proof-assessment repair: the cleanup order property
   (`src/wireframe/context_cleanup_tests.rs`) now executes each generated
   `Cleanup`, `Fail` and `Drop` step against `ConnectionState` in sequence,
@@ -1227,3 +1249,7 @@ sequential gates, publication, renewed assessments and merge remain.
   check that the recipient receives one 302 only after release. Final D13/D15
   counts are 74 files, 5,342 net code lines (churn 9,318), 708 documentation
   lines and 58 configuration lines, measured against `766f1a7`.
+- (2026-12-31) Gate-13 evidence: the full 24-gate rerun on `7051779` passed
+  (`-13.out` logs), superseding the `-12.out` evidence taken before the
+  cleanup-property repair. D15 remains a recorded tolerance breach awaiting
+  reviewer acceptance.
