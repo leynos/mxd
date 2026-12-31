@@ -269,3 +269,15 @@ mod budget_tests;
 #[cfg(test)]
 #[path = "budgets_support.rs"]
 mod budget_support;
+
+#[cfg(test)]
+#[path = "budget_properties.rs"]
+mod budget_properties;
+
+#[cfg(test)]
+#[path = "budget_sequence_model.rs"]
+mod budget_sequence_model;
+
+#[cfg(test)]
+#[path = "budget_arithmetic_properties.rs"]
+mod budget_arithmetic_properties;

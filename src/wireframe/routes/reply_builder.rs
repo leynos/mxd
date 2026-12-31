@@ -120,7 +120,7 @@ impl ReplyBuilder {
     log_method!(log_error_with_error, error, with_error);
     log_method!(log_error_without_error, error, without_error);
 
-    fn header_ids(&self) -> (Option<u16>, Option<u32>) {
+    pub(crate) fn header_ids(&self) -> (Option<u16>, Option<u32>) {
         self.header
             .as_ref()
             .map_or((None, None), |hdr| (Some(hdr.ty), Some(hdr.id)))

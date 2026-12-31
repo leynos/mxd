@@ -1,4 +1,10 @@
-//! Shared test-support builders for the Hotline memory-budget tests.
+//! Shared fixture builders for the Hotline memory-budget tests.
+//!
+//! The unit tests in `src/server/wireframe/budgets.rs` use these helpers to
+//! construct assembled first and continuation frames with the configured
+//! 20-byte logical header, body fragments, and 64-byte entry charge; the
+//! integration suite in `tests/wireframe_memory_budgets.rs` exercises the same
+//! limits over sockets through `src/server/wireframe/builder.rs`.
 
 use std::time::Instant;
 

@@ -172,10 +172,43 @@ the harness; for readiness-failure or custom drain tests, bind manually with
   builder seam and its acceptance (this branch provides `builder.rs` and
   `test_support::build_server`); issue #769 owns harness/wrapper removal; issue
   #843 owns roadmap 1.7.2 testkit coverage (left unchecked with this branch's
-  alpha2 evidence as input); issue #904 is the separate rstest-bdd 0.6.1
-  migration (PR #908), so this branch stays on 0.6.0; issues #777/#781 own
-  Hotline conformance decisions; #324 and #806 remain open for their own
-  acceptance criteria. This migration removes the old handshake registry
-  entirely and records 301/302/XOR/design evidence without closing #324 or
-  #806, and updates PR #401's harness design blocker 5 when migration
-  verification lands.
+  alpha2 evidence as input only; #843 must revalidate testkit and budget
+  assumptions against the final locked alpha2 release); issue #904 is the
+  separate rstest-bdd 0.6.1 migration (PR #908), merged into `main`, so this
+  branch includes the 0.6.1 requirement through its base rather than making an
+  incidental version upgrade; issues #777/#781 own Hotline conformance
+  decisions; #324 and #806 remain open for their own acceptance criteria. This
+  migration removes the old handshake registry entirely and records
+  301/302/XOR/design evidence without closing #324 or #806. PR #401's harness
+  design and blocker 5 status were updated in commits `a07a807`, `3cdb0c1`, and
+  `8d40c49` on the PR #401 branch to the candidate-verified status; the blocker
+  closes when that owning document is merged.
+- Observability boundaries: alpha2 emits logs through `log` and `tracing` and
+  metrics through the `metrics` facade when the default `metrics` feature is
+  enabled (mxd's default dependency features enable it). Message-assembly
+  rejections are reported by `DeserFailureTracker` with `warn!` messages
+  including `message assembly first frame rejected`,
+  `message assembly first frame malformed`,
+  `message assembly continuation frame rejected`, and
+  `message assembly continuation frame length mismatch` (plus streaming
+  equivalents); these cover budget, declared-total, size and
+  concurrent-assembly refusals and increment
+  `wireframe_errors_total{kind="deserialization"}`; codec-recovery failures
+  separately increment
+  `wireframe_codec_errors_total{error_type,recovery_policy}`. Expired buffered
+  and streaming partials increment
+  `wireframe_message_assemblies_expired_total{kind="buffered"|"streaming"}` and
+  log at `debug!` (`purged expired message assemblies` on the frame path;
+  streaming expiry logs its deferred and newly evicted counts). Backpressure
+  logs `memory budget hard cap exceeded` at `warn!` and soft-pressure pauses at
+  `debug!`. Preamble decode failures log with `operation="preamble_decode"` and
+  a fixed `rejection_category`, incrementing
+  `wireframe_decode_rejections_total{path="preamble",reason=...}`; semantic
+  success-callback rejections increment
+  `wireframe_preamble_rejections_total{reason=...}`. The alpha2 connection
+  actor logs `connection opened`, `connection closed`, and aborted-connection
+  events; teardown finalization logs at `debug!` or `error!` on panic. mxd's
+  adapter has no metrics recorder dependency of its own, so these counters are
+  no-ops unless the operator installs a `metrics` recorder; the adapter adds
+  structured lifecycle and fail-closed warning events rather than duplicating
+  alpha2 counters.

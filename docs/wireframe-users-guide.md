@@ -2827,9 +2827,39 @@ telemetry.[^6][^7][^31][^20]
 Alongside those, alpha2 records `wireframe_application_preparations_total` and
 `wireframe_prepared_connection_uses_total` (one preparation shared by every
 connection), `wireframe_server_accept_loops_exited_total`, and
-`wireframe_message_assemblies_expired_total` for evicted partial assemblies.
-These counters make it visible that preparation happens once per server run
-rather than once per connection.
+`wireframe_message_assemblies_expired_total` for evicted partial assemblies,
+labelled `kind="buffered"` or `kind="streaming"`. These counters make it
+visible that preparation happens once per server run rather than once per
+connection.
+
+### Race, resource, and connection diagnostics
+
+The default `wireframe` feature set includes `metrics`; with it enabled, alpha2
+records `wireframe_errors_total{kind="deserialization"}` for malformed or
+rejected frames and message-assembly failures, and
+`wireframe_codec_errors_total{error_type,recovery_policy}` for codec failures.
+Message-assembly rejections log through `log`/`tracing` at warning level with
+the fixed contexts `message assembly first frame rejected`,
+`message assembly first frame malformed`,
+`message assembly continuation frame rejected`, and
+`message assembly continuation frame length mismatch`, with
+`streaming message assembly first frame rejected` and streaming continuation
+equivalents for streaming routes. These rejection paths include budget,
+declared-total, size and concurrent-assembly refusals; `correlation_id` and the
+upstream error value are included for diagnosis. Expiry is counted by
+`wireframe_message_assemblies_expired_total` with the fixed `kind` labels and
+logged at debug (`purged expired message assemblies: ...` for buffered
+partials, and deferred/newly evicted counts for streaming partials).
+Memory-pressure handling warns on a hard cap and logs a debug pause under soft
+pressure. Preamble decode failures emit `operation="preamble_decode"` with
+`rejection_category`, and count in `wireframe_preamble_rejections_total`
+(semantic callback rejections) and
+`wireframe_decode_rejections_total{path="preamble",reason=...}` (bounded decode
+rejections). Connection actors log openings, closes, and aborted connections;
+teardown finalization logs debug completion and error on panic. When no
+recorder or subscriber is installed, these metrics and logs are no-ops or are
+discarded; install a `tracing` subscriber (with its `log` bridge) and a
+`metrics` recorder early in startup to observe them.
 
 ## Additional utilities
 

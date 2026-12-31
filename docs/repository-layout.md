@@ -79,6 +79,7 @@ Documentation is organized by purpose and audience.
   - `adrs/adr-0001-separate-login-authentication-and-reply-augmentation.md`
   - `adrs/adr-0002-compatibility-guardrails-and-augmentation.md`
   - `adrs/adr-0003-split-login-authentication-and-reply-augmentation.md`
+  - `adrs/adr-0005-outbound-push-and-broadcast-policy.md`
 
 ### Feature-specific documentation
 

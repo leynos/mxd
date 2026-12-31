@@ -266,12 +266,12 @@ fn setup_full_db(db: DatabaseUrl) -> Result<(), AnyError> {
     Ok(())
 }
 
-struct SpyService {
+pub(super) struct SpyService {
     calls: Arc<AtomicUsize>,
 }
 
 impl SpyService {
-    fn new(calls: Arc<AtomicUsize>) -> Self { Self { calls } }
+    pub(super) fn new(calls: Arc<AtomicUsize>) -> Self { Self { calls } }
 }
 
 #[async_trait]

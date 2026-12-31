@@ -244,11 +244,16 @@ connection is marked as XOR-enabled and the payload is rewritten with decoded
 bytes. Outbound replies and queued pushes are re-encoded in
 `HotlineProtocol::before_send` whenever the flag is enabled, after
 serialization and codec wrapping and exactly once per frame, ensuring responses
-match the client expectation. Only text-bearing fields (login, password,
-data/message, news path/title/poster, news data flavor/body, and file names)
-are transformed; numeric and binary payloads are left untouched. Display names
-(`FieldId::Name`) are excluded because SynHX sends them in plaintext; encoded
-credentials are decoded without transforming the accompanying display name.
+match the client expectation. Under v0.4.0-alpha2, protocol hooks run on server
+connections: `on_connection_setup` runs during connection setup, and
+`before_send` transforms ordinary replies, directed pushes, broadcasts and
+disconnect fan-out once per frame, so the server-initiated transactions that
+were unreachable under v0.3.0 now reach real clients. Only text-bearing fields
+(login, password, data/message, news path/title/poster, news data flavor/body,
+and file names) are transformed; numeric and binary payloads are left
+untouched. Display names (`FieldId::Name`) are excluded because SynHX sends
+them in plaintext; encoded credentials are decoded without transforming the
+accompanying display name.
 
 The handshake sub-version does not yet provide a reliable XOR signal, so
 detection is heuristic and locked in per connection after the first successful
@@ -301,6 +306,18 @@ that is still marked partial or planned.
   those server-allocated `ConnectionId` entries instead of owning a second
   registry. Connection setup builds the connection-owned outbound state and its
   at-most-once cleanup guard, keeping outbound delivery at the adapter boundary.
+
+### Wireframe outbound push and broadcast policy
+
+Directed pushes await the selected priority lane, while broadcasts and
+disconnect fan-out use Wireframe's non-blocking `try_push` with
+`PushPolicy::ReturnErrorIfFull`. A broadcast attempts every live receiver,
+continues after a refusal, and returns the first error so one stalled peer
+cannot block healthy peers. `QueueFull`, `QueueClosed`, `RateLimited`, and
+`FrameTooLarge` remain distinct at the domain boundary, and a push into a lane
+held by pending setup fails immediately rather than waiting for a drain that
+cannot occur until setup returns. The decision and its rationale are recorded in
+[ADR-0005](adrs/adr-0005-outbound-push-and-broadcast-policy.md).
 
 Overall, this hexagonal architecture provides clear **extension points**: new
 protocol commands can be added by creating new domain handlers and registering

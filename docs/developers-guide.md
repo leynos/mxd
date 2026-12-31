@@ -1182,9 +1182,46 @@ The production adapter uses these Wireframe 0.4.0 alpha2 interfaces:
 
 `wireframe_testing` 0.4.0 alpha2 drives the production builder through
 `spawn_wireframe_server_on` and `RunningWireframeServer` in focused lifecycle
-tests on the SQLite and PostgreSQL feature sets (including runtime-drop cleanup
-in `tests/wireframe_production_lifecycle_abort.rs`); subprocess `TestServer`
-checks keep the end-to-end Hotline wire contracts.
+tests on the SQLite and PostgreSQL feature sets; subprocess `TestServer` checks
+keep the end-to-end Hotline wire contracts.
+
+### Outbound error variants and test-support tooling
+
+The outbound messaging adapter maps Wireframe's `PushError` values to the public
+`OutboundError` in `src/server/outbound.rs`. `OutboundError::RateLimited`
+represents a rate-limiter refusal, while
+`OutboundError::FrameTooLarge { size, max }` represents a frame rejected by the
+receiver codec's frame limit. mxd is unpublished (`publish = false`, version
+0.1.0), so all in-repository exhaustive matches were updated in the same
+change; any external exhaustive match must handle these variants. The outbound
+push and broadcast policy is recorded in
+[ADR-0005](adrs/adr-0005-outbound-push-and-broadcast-policy.md).
+
+Focused lifecycle coverage is split into three real-socket suites, each
+declared in `Cargo.toml` with `required-features = ["test-support"]`:
+
+- `wireframe_production_lifecycle`: the unmodified production builder and
+  observed-hook setup with two overlapping clients, preamble rejection,
+  stalled/aborted preambles, receiver-specific XOR replies, and clean teardown.
+- `wireframe_production_lifecycle_life`: failed success callbacks, full setup
+  queues, invalid fail-closed setup, setup preemption, idle-bounded shutdown,
+  handler-panic teardown, preparation failure without readiness, and
+  malformed-frame teardown.
+- `wireframe_production_lifecycle_abort`: runtime-drop cleanup of owned
+  registrations without asynchronous teardown.
+
+`tests/lifecycle_common/` is shared through explicit `#[path]` declarations:
+`mod.rs` supplies the database fixture, preamble/transaction helpers, socket
+read/write helpers, and `Fixture`; `life.rs` holds only the `_life` target's
+handshake gating, setup-queue outcome, and teardown-hook helpers;
+`production.rs` holds production-target constants, XOR login construction,
+field lookup, and the `ProductionServer` wrapper; `production_login.rs`
+contains login and presence helpers; `production_scenario.rs` contains the
+two-client scenario context and reply/presence assertions; and `started.rs`
+supplies bounded polling, the `Started` wrapper, and registry-observation
+waits. The memory-budget suite `wireframe_memory_budgets` also uses
+`required-features = ["test-support"]` and shares its limit oracle with
+`src/server/wireframe/budgets.rs`.
 
 ## Database module
 

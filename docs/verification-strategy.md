@@ -89,25 +89,59 @@ Use Kani when:
 Harnesses live adjacent to the code they verify and compile only under
 `#[cfg(kani)]`.
 
-Eleven harnesses cover transaction framing invariants in
+Five framing harnesses cover transaction framing invariants in
 `src/transaction/reader/kani.rs`, `src/wireframe/codec/kani.rs`, and
-`src/header_util/kani.rs`: header validation against the independent protocol
-predicate, contiguous fragment offsets for payloads up to 64 KiB through two
-physical fragments, continuation field comparisons, and transaction ID echoing.
-The header and fragment harnesses compare against independent protocol literals
-(1 MiB, 32 KiB) rather than deriving their expectations from the production
-constants.
+`src/header_util/kani.rs`: first-header and continuation validation against
+independent protocol predicates in the reader, header validation against the 1
+MiB and 32 KiB protocol literals and contiguous fragment offsets for payloads
+up to 64 KiB through two physical fragments in the codec, and transaction ID
+echoing in the reply header. The reader's configured limit is 64 bytes with
+one-over assumptions; fragment coverage stops at 64 KiB through at most two 32
+KiB fragments; the reply-header harness excludes payload-length overflow. The
+header and fragment harnesses compare against independent protocol literals (1
+MiB, 32 KiB) rather than deriving their expectations from the production
+constants. The codec harness exercises `validate_header` and
+`for_each_fragment_range`, not `HotlineFrameCodec::wrap_payload` or the frame
+encoder; frame tests cover those encoding paths separately. Independent
+predicates are test assertions, not recorded mutation tests.
 
-Compatibility invariants in `src/wireframe/compat/kani.rs` and
+Six compatibility and policy harnesses in `src/wireframe/compat/kani.rs` and
 `src/wireframe/compat_policy/kani.rs` assert the exact `0xff` complement and
 round-trip for bounded byte slices, Data-field transformation and round-trip,
 exclusion of Name and numeric fields, and sub-version/version gating against
-independent threshold literals (2, 151, 190). The four-byte payload witness is
-bounded; symbolic slice lengths are covered up to eight bytes for the byte
-transform, while payload vectors use fixed witnesses to stay within Kani's
-memory envelope. These proofs do not cover Tokio concurrency, connection
+independent threshold literals (2, 151, 190). The four-byte field witnesses are
+bounded; symbolic slice lengths are covered from zero through eight bytes for
+the byte transform, while payload vectors use fixed witnesses to stay within
+Kani's memory envelope. These proofs do not cover Tokio concurrency, connection
 lifecycle interleavings, or unbounded payloads; real-socket lifecycle tests and
-RAII inspection carry those obligations.
+RAII inspection carry those obligations. The budget arithmetic and assembly
+state-machine properties below are separate from Kani; the budget mutation
+controls do not establish Kani fault sensitivity, and no Kani mutation run is
+claimed.
+
+### Property tests (`proptest`)
+
+For sampled, deterministic exploration of small pure state machines and
+arithmetic boundaries, mxd uses `proptest` alongside the named and `rstest`
+tests. These tests are bounded samples rather than exhaustive proofs:
+
+- `src/server/wireframe/budget_properties.rs` and its step runner/model in
+  `src/server/wireframe/budget_sequence_model.rs` generate first-frame,
+  continuation and expiry sequences for the configured message-assembly caps
+  and compare admission and `total_charged_bytes()` with an independent
+  live-partial charge model (`header + body + 64`) across duplicate,
+  out-of-sequence, declared-total, concurrent-cap and terminal-release paths.
+- `src/server/wireframe/budget_arithmetic_properties.rs` checks aggregate
+  admission against `header + body + 64` and pins the production budgets and
+  assembly configuration to the protocol literals at boundary values.
+- `src/wireframe/context_cleanup_tests.rs` generates pre-cleanup histories and
+  normal, drop and panic-unwinding paths, checking that session, compatibility
+  and presence registrations are released at most once, one disconnect
+  notification is delivered, and one teardown log event is emitted.
+
+The properties use bounded sizes and case counts, so they complement rather
+than replace the Kani harnesses, real-socket lifecycle suites and mutation
+controls described above.
 
 ### Loom
 
@@ -153,7 +187,13 @@ Outside the model, by design:
 
 - the routes' shared session, a `tokio::sync::Mutex`. Loom cannot schedule
   Tokio's own primitives from a downstream crate. The session's gating
-  semantics are covered by the Stateright session model instead; and
+  semantics are covered by the Stateright session model instead;
+- connection-owned lifecycle state (`ConnectionState` and the weak
+  `ConnectionCompatBridge` keyed by Wireframe `ConnectionId`). The old task-ID
+  `ContextRegistry` and its Loom model were removed with the handshake
+  registry; there is no shared kernel equivalent to model here, so real-socket
+  lifecycle tests, RAII cleanup tests, and the cleanup property test cover this
+  state without a Loom replacement; and
 - networking, the database, and wall-clock time.
 
 Assurance is bounded. Loom explores every interleaving within its preemption

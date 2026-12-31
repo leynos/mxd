@@ -81,12 +81,15 @@ impl ConnectionStateFactory {
     #[must_use]
     pub fn build(&self, view: &ConnectionView<'static>) -> ConnectionState {
         let Some(preamble) = view.preamble::<HotlinePreamble>() else {
+            warn_fail_closed(view.connection_id(), "missing_preamble");
             return ConnectionState::invalid();
         };
         let Some(peer) = view.peer_addr() else {
+            warn_fail_closed(view.connection_id(), "missing_peer_addr");
             return ConnectionState::invalid();
         };
         let Some(connection_id) = view.connection_id() else {
+            warn_fail_closed(None, "missing_connection_id");
             return ConnectionState::invalid();
         };
         let outbound_id = OutboundConnectionId::new(connection_id.as_u64());
@@ -118,6 +121,11 @@ impl ConnectionStateFactory {
             outbound,
             compat_bridge: Arc::clone(&self.compat_bridge),
         };
+        tracing::info!(
+            connection_id = connection_id.as_u64(),
+            outcome = "ready",
+            "hotline connection established"
+        );
         ConnectionState {
             session: Mutex::new(Session::default()),
             context: Some(context),
@@ -207,7 +215,9 @@ impl ConnectionState {
     /// Remove all registrations and fan out disconnect notifications once.
     pub fn cleanup(&mut self) {
         if let Some(registration) = self.registration.take() {
+            let connection_id = registration.connection_id;
             registration.cleanup();
+            info_teardown(connection_id, "cleaned");
         }
     }
 
@@ -221,7 +231,9 @@ impl ConnectionState {
 impl Drop for ConnectionState {
     fn drop(&mut self) {
         if let Some(registration) = self.registration.take() {
+            let connection_id = registration.connection_id;
             registration.begin_cleanup();
+            info_teardown(connection_id, "dropped");
         }
     }
 }
@@ -233,167 +245,37 @@ struct ConnectionRegistration {
 }
 
 impl ConnectionRegistration {
-    fn begin_cleanup(self) {
+    fn begin_cleanup(&self) {
         self.compat_bridge.remove(self.connection_id);
         self.outbound.remove_and_notify();
     }
 
-    fn cleanup(self) {
+    fn cleanup(&self) {
         self.compat_bridge.remove(self.connection_id);
         self.outbound.cleanup();
     }
 }
 
-#[cfg(test)]
-mod tests {
-    //! Tests for connection setup state and fail-closed handling.
-
-    use std::net::SocketAddr;
-
-    use rstest::rstest;
-    use wireframe::{push::PushQueues, session::ConnectionId};
-
-    use super::*;
-    use crate::{
-        presence::PresenceSnapshot,
-        protocol::{PROTOCOL_ID, VERSION},
-        wireframe::test_helpers::{dummy_pool, preamble_bytes},
-    };
-
-    fn factory() -> ConnectionStateFactory {
-        ConnectionStateFactory::new(
-            dummy_pool(),
-            Arc::new(argon2::Argon2::default()),
-            Arc::new(PresenceRegistry::default()),
-            ConnectionRegistries::new(Arc::default(), Arc::default()),
-        )
-    }
-    fn preamble_view() -> HotlinePreamble {
-        HotlinePreamble::try_from(preamble_bytes(*PROTOCOL_ID, *b"CHAT", VERSION, 7))
-            .expect("valid preamble")
-    }
-    fn full_view(id: u64, peer: &str) -> ConnectionView<'static> {
-        let peer: SocketAddr = peer.parse().expect("valid addr");
-        let view = ConnectionView::detached()
-            .with_connection_id(ConnectionId::new(id))
-            .with_peer_addr(Some(peer));
-        view.with_preamble(preamble_view())
-    }
-
-    #[rstest]
-    fn valid_setup_state_registers_compat_and_starts_unauthenticated() {
-        let factory = factory();
-        let peer: SocketAddr = "127.0.0.1:9000".parse().expect("valid addr");
-        let state = factory.build(&full_view(4, "127.0.0.1:9000"));
-        assert!(state.is_valid(), "valid inputs must produce valid state");
-        let context = state.context().expect("valid context");
-        assert_eq!(context.peer, peer, "state must retain the real peer");
-        assert_eq!(state.handshake().sub_version, 7, "metadata must match");
-        assert!(
-            factory.compat_bridge.lookup(ConnectionId::new(4)).is_some(),
-            "valid setup must register the compatibility bridge entry"
+fn warn_fail_closed(connection_id: Option<ConnectionId>, reason: &'static str) {
+    if let Some(id) = connection_id {
+        tracing::warn!(
+            connection_id = id.as_u64(),
+            reason,
+            "connection setup failed closed"
         );
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("runtime");
-        runtime.block_on(async {
-            let session = state.session().lock().await;
-            assert!(
-                session.user_id.is_none(),
-                "connection starts unauthenticated"
-            );
-        });
-    }
-    #[rstest]
-    #[case(Some(5), Some("127.0.0.1:9001"), false)]
-    #[case(Some(7), None, true)]
-    #[case(None, Some("127.0.0.1:9003"), true)]
-    fn missing_setup_inputs_fail_closed_without_registration(
-        #[case] id: Option<u64>,
-        #[case] peer: Option<&str>,
-        #[case] with_preamble: bool,
-    ) {
-        let factory = factory();
-        let mut view = ConnectionView::detached();
-        if let Some(value) = id {
-            view = view.with_connection_id(ConnectionId::new(value));
-        }
-        if let Some(addr) = peer {
-            view = view.with_peer_addr(Some(addr.parse().expect("peer")));
-        }
-        if with_preamble {
-            view = view.with_preamble(preamble_view());
-        }
-        let state = factory.build(&view);
-        assert!(!state.is_valid(), "missing input must fail closed");
-        assert!(state.context().is_none(), "invalid state has no context");
-        assert!(state.outbound().is_none(), "invalid state has no outbound");
-        if let Some(value) = id {
-            assert!(
-                factory
-                    .compat_bridge
-                    .lookup(ConnectionId::new(value))
-                    .is_none(),
-                "invalid setup must not register a bridge entry"
-            );
-        }
-    }
-    #[rstest]
-    fn cleanup_and_drop_release_registrations_at_most_once() {
-        let factory = factory();
-        for (id, peer, use_cleanup) in [
-            (9_u64, "127.0.0.1:9004", true),
-            (6_u64, "127.0.0.1:9002", false),
-        ] {
-            let mut state = factory.build(&full_view(id, peer));
-            let outbound_id = state.outbound_id();
-            let (_queues, handle) = PushQueues::<HotlineFrame>::builder()
-                .high_capacity(1)
-                .low_capacity(1)
-                .build()
-                .expect("push queues");
-            assert!(
-                state
-                    .outbound()
-                    .expect("valid state has outbound")
-                    .register_handle(&handle),
-                "valid state must accept the published handle"
-            );
-            factory
-                .presence
-                .upsert(PresenceSnapshot {
-                    connection_id: outbound_id,
-                    user_id: 7,
-                    display_name: "alice".to_owned(),
-                    icon_id: 0,
-                    status_flags: 0,
-                })
-                .expect("presence snapshot");
-            let key = ConnectionId::new(id);
-            assert!(
-                factory.compat_bridge.lookup(key).is_some(),
-                "valid setup must register the compatibility bridge entry"
-            );
-            if use_cleanup {
-                state.cleanup();
-                state.cleanup();
-                drop(state);
-            } else {
-                drop(state);
-            }
-            assert!(
-                factory.compat_bridge.lookup(key).is_none(),
-                "cleanup or drop must release the bridge registration"
-            );
-            assert!(
-                factory.sessions.get(&key).is_none(),
-                "cleanup or drop must release the session handle"
-            );
-            assert!(
-                factory.presence.snapshot_for_user_id(7).is_none(),
-                "cleanup or drop must release presence state"
-            );
-        }
+    } else {
+        tracing::warn!(reason, "connection setup failed closed");
     }
 }
+
+fn info_teardown(connection_id: ConnectionId, outcome: &'static str) {
+    tracing::info!(
+        connection_id = connection_id.as_u64(),
+        outcome,
+        "hotline connection teardown"
+    );
+}
+
+#[cfg(test)]
+#[path = "context_tests.rs"]
+mod tests;

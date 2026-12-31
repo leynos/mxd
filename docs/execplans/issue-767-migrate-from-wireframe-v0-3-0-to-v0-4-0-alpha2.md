@@ -5,8 +5,9 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: ACTIVE — repairs complete; final gate rerun, publication, and PR 911
-review/merge pending
+Status: ACTIVE — CodeRabbit/proof assessment repairs applied, #843 handoff
+posted and local gates rerunning on the final candidate; publication, renewed
+assessments and PR 911 review/merge pending
 
 Branch: `issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2`
 
@@ -203,10 +204,11 @@ decisions remain unchanged.
       stalled continuation and declared-length handling.
 - [x] (2026-12-30) Focused production-builder lifecycle tests
       (`wireframe_testing` harness) and memory-budget tests pass with
-      `sqlite test-support`: 15 integration tests (5 production lifecycle
-      including the unmodified production-builder two-client case, 7 lifecycle
-      failure/cleanup, 3 other lifecycle, 4 memory-budget subprocess cases),
-      plus focused context/outbound unit tests. The unmodified production
+      `sqlite test-support`: 17 integration tests (5 `_lifecycle` cases
+      including the unmodified production-builder two-client case, 7 `_life`
+      failure/cleanup cases, 1 `_abort` runtime-drop case, 4
+      `wireframe_memory_budgets` subprocess cases), plus focused
+      context/outbound unit tests. The unmodified production
       builder case
       (`unmodified_production_builder_serves_two_clients_and_cleans_up`)
       verifies setup/teardown, presence 301/302, plaintext and XOR file-list
@@ -225,38 +227,34 @@ decisions remain unchanged.
       RAII state removes session, bridge and presence registrations. Focused
       run passes under `sqlite test-support` and PostgreSQL; see the abort log
       paths in Artefacts and notes.
-- [~] (2026-12-30) Full repository gates: `make check-fmt`, `make markdownlint`
-      (spelling), `make nixie`, `make interrogate`, `make lint-sqlite`,
+- [~] (2026-12-30) Full repository gates: `make check-fmt`, `make markdownlint`,
+      `make nixie`, `make interrogate`, `make lint-sqlite`,
       `make lint-postgres`, `make lint-wireframe-only`, `make test-sqlite`
-      (666 passed), `make test-wireframe-only` (639 passed), `make
-      test-concurrency`, `make check-loom` and `make test-loom` (4 models)
-      pass. `make test-postgres` (585 mxd nextest tests plus 58 test-util
-      tests), `make test-rstest-bdd-ui` (15 passed), `make test-verification`
-      (69 passed, 1 skipped), `make test-fuzz-harness` (8 passed),
-      `make test-members` (28 passed), `make test-doc`, `make test-loom-runner`
-      (18 passed), `make spelling` and `make markdownlint` pass. Final reruns
-      after the last test/doc edits also pass: `make check-fmt`,
-      `make test-sqlite` (666 passed), `make test-wireframe-only` (639 passed),
-      `make test-postgres` (585 + 58 passed) and `make lint-sqlite`.
-      Logs: `/tmp/check-fmt-issue767...out`, `/tmp/markdownlint-issue767.out`,
-      `/tmp/nixie-issue-767...out`, `/tmp/interrogate-issue767.out`,
-      `/tmp/lint-sqlite-issue-767...out`, `/tmp/lint-postgres-issue-767...out`,
-      `/tmp/lint-wireframe-only-issue-767...out`,
-      `/tmp/test-sqlite-issue-767...out`,
-      `/tmp/test-wireframe-only-issue-767...out`,
-      `/tmp/test-concurrency-issue767.out`, `/tmp/check-loom-issue767.out`,
-      `/tmp/test-loom-issue767.out`,
-      `/tmp/test-postgres-issue-767...out`,
-      `/tmp/test-rstest-bdd-ui-issue767.out`,
-      `/tmp/test-verification-issue767.out`,
-      `/tmp/test-fuzz-harness-issue767.out`,
-      `/tmp/test-members-issue767.out`, `/tmp/test-doc-issue767.out`,
-      `/tmp/test-loom-runner-issue767.out`.
-- [ ] D13 tolerance breach: actual diff against current `origin/main`
-      (`766f1a7`) is 65 non-ExecPlan files and 3,833 net code lines (budgets
-      43 files and 2,000 code lines; configuration 58 and documentation 416
-      remain within 150 and 600). Reviewing/acceptance is required before final
-      merge; no threshold was silently changed.
+      (677 passed, 3 skipped), `make test-wireframe-only` (650 passed,
+      3 skipped), `make test-concurrency`, `make check-loom` and
+      `make test-loom` (4 models) pass. `make test-postgres` (596 mxd
+      nextest tests plus 58 test-util tests, 3 skipped), `make
+      test-rstest-bdd-ui` (16 passed), `make test-verification` (69 passed,
+      1 skipped), `make test-fuzz-harness` (8 passed), `make test-members`
+      (28 passed), `make test-doc` (14 passed, 10 ignored),
+      `make test-loom-runner` (18 passed), `make test-spelling-gate` (14
+      cases), `make test-workflow-contracts` (436 passed), `make audit` (11
+      allowed warnings), `make check-locked` and Kani (11 harnesses verified,
+      0 failures, 179s) pass on the pre-repair tree `61a167e`, byte-identical
+      to published `5c417a04`. Logs:
+      `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-2.out`.
+      Post-repair gates must be rerun on the final tree; focused repair logs
+      are listed in Artefacts and notes.
+- [ ] D13 tolerance breach: after the final test refactors, the diff against
+      current `origin/main` (`766f1a7`) is 74 non-ExecPlan files, 5,100 net
+      code lines (churn 9,072; budget 2,000), 708 net documentation lines
+      (churn 2,200; budget 600) and 58 net configuration lines (churn 290;
+      within 150). Files exceed the 43-file budget, code exceeds 2,000 by
+      3,100 lines, and documentation exceeds 600 by 108 lines; the code growth
+      includes the new observability/property test files, and the documentation
+      growth includes ADR-0005 and the observability sections. Reviewer
+      acceptance is required before final merge; no threshold was silently
+      changed.
 - [~] (2026-12-30) Post-delivery CI/review repair: fixed Kani's
       `queries overflow the depth limit` with `#![recursion_limit = "256"]`;
       removed `FieldId::Name` from the XOR text-field set so SynHX display
@@ -280,9 +278,48 @@ decisions remain unchanged.
       tolerance, and corrected roadmap 1.7.2 ownership. Local Kani now verifies
       11 hardened harnesses (`/tmp/kani-mxd-hardened-final.out`).
 - [x] (2026-12-30) Updated PR 401 owning harness design blocker 5 and sections
-      9/12.5/13 plus its PR description; pushed commit `a07a807` to
-      `agent/rstest-bdd-wireframe-harness-design` and verified the remote head
-      matches. PR 401 review/merge remains outside this branch's closure.
+      9/12.5/13 plus its PR description; pushed commits `a07a807`, `3cdb0c1`
+      and `8d40c49` to `agent/rstest-bdd-wireframe-harness-design` and verified
+      the remote head matches. PR 401 review/merge remains outside this
+      branch's closure.
+- [x] (2026-12-30) CodeRabbit/proof assessment repairs: expanded the four
+      module-level docs; documented `OutboundError::RateLimited` and
+      `FrameTooLarge` in the developers guide; added ADR-0005 and the design
+      outbound policy section; documented alpha2 observability boundaries in
+      the users and migration guides; added structured setup/teardown/fail-closed
+      and unmapped-decode logs; added budget sequence and aggregate arithmetic
+      `proptest` suites plus an at-most-once cleanup property test; corrected
+      the verification-strategy framing/compatibility harness inventory and
+      recorded the removed Loom model's rationale. Focused tests pass
+      (`/tmp/test-767-context-8.out`, `/tmp/test-767-budget-properties.out`,
+      `/tmp/test-767-budget-tests.out`, `/tmp/test-767-budget-arith.out`,
+      `/tmp/test-767-handshake.out`, `/tmp/test-767-routes-fail.out`,
+      `/tmp/check-767-focus-6.out`).
+- [x] (2026-12-30) #843 handoff: posted the alpha2 testkit/budget evidence and
+      revalidation request to issue #843
+      (<https://github.com/leynos/mxd/issues/843#issuecomment-8236793704>).
+      Issue #843's own acceptance remains open and is owned by #843. Issues #324
+      and #806 remain separately assessed and open; no closure is claimed here.
+- [~] (2026-12-31) Final candidate gate rerun after splitting the budget
+      sequence model into `budget_properties.rs` and
+      `budget_sequence_model.rs`, simplifying the sequence predicates to satisfy
+      Whitaker, and updating the verification-strategy property module path.
+      All 23 non-Kani gates pass on the final tree: check-fmt, markdownlint
+      (89 files, 0 issues), nixie, interrogate (580/580), lint-sqlite,
+      lint-postgres, lint-wireframe-only, test-sqlite (686 passed, 3 skipped),
+      test-wireframe-only (659 passed, 3 skipped), test-postgres (605 mxd + 58
+      test-util passed, 3 skipped), test-rstest-bdd-ui (16 passed),
+      test-verification (69 passed, 1 skipped), test-fuzz-harness (8 passed),
+      test-concurrency (5 + 3 doctests), test-members (28 passed), test-doc
+      (14 passed, 10 ignored across crates), check-loom, test-loom (4 models),
+      test-loom-runner (18 passed), test-spelling-gate (14 passed),
+      test-workflow-contracts (436 passed), audit (11 allowed warnings) and
+      check-locked. Logs:
+      `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-10.out`.
+      Kani rerun is pending: the first attempt exposed a pre-existing local
+      `.kani-snapshots` cache whose setgid directory mode failed the pinned
+      installer's inventory check; it was recreated without setgid and the
+      snapshot installed cleanly, with `make kani` now running.
 
 ## Surprises & discoveries
 
@@ -479,18 +516,23 @@ decisions remain unchanged.
   provenance-bearing migration guide and real-socket verification against the
   production builder; existing focused fixtures are already at the 400-line
   per-file ceiling. Date/Author: 2026-12-30 / assistant.
-- D15. Decision: D13 tolerances are breached by the completed migration.
-  Actual non-ExecPlan change against current `origin/main` (`766f1a7`, after PR
-  #908): 65 files, code 3,833 net lines (churn 7,555), configuration 58 net
-  lines (churn 290), documentation 416 net lines (churn 1,906); ExecPlan
-  excluded. The earlier `4f6be42` recount differed by one code line before the
-  rebase. Options: (a) retain the full focused lifecycle/unit evidence and
-  accept the breach, (b) drop some focused lifecycle/unit coverage to shrink
-  files and code, (c) split the migration into stacked commits. Trade-off: the
-  extra files and code are the real-socket lifecycle/budget fixtures (including
-  runtime-drop abort cleanup) and rewritten connection/outbound unit coverage
-  required by the issue; the documentation growth is the alpha2 users-guide
-  refresh, migration guide, design and developer guides required by the issue;
+- D15. Decision: D13 tolerances are breached by the completed migration and
+  its post-assessment repairs. Actual non-ExecPlan change against current
+  `origin/main` (`766f1a7`, after PR #908), including the untracked repair
+  files in the working tree: 74 files, code 5,100 net lines (churn 9,072),
+  configuration 58 net lines (churn 290), documentation 708 net lines (churn
+  2,200); ExecPlan and `docs/execplans/` are excluded. The pre-repair committed
+  tree (`61a167e`/`5c417a04`) was 65 files, code 3,833 net lines (churn 7,555),
+  configuration 58 (churn 290), documentation 416 (churn 1,906); the repair
+  adds five Rust test modules, two new documentation/ADR files, and expanded
+  verification/observability text. Options: (a) retain the full focused
+  lifecycle/unit evidence and accept the breach, (b) drop some focused
+  lifecycle/unit coverage to shrink files and code, (c) split the migration
+  into stacked commits. Trade-off: the extra files and code are the real-socket
+  lifecycle/budget fixtures (including runtime-drop abort cleanup), rewritten
+  connection/outbound unit coverage, and the property/fail-closed tracing tests
+  required by the issue and review; the documentation growth is the alpha2
+  users-guide refresh, migration guide, ADR-0005, design and developer guides;
   splitting would not lower the final diff and would weaken acceptance
   evidence. The breach is recorded for reviewer acceptance before merge and no
   budget was raised silently. Date/Author: 2026-12-30 / assistant.
@@ -569,6 +611,59 @@ decisions remain unchanged.
   The checked-in development toolchain remains `nightly-2026-12-01`; the
   `+1.95` run used the stable toolchain already installed on the host and did
   not bypass compile admission. Date/Author: 2026-12-30 / assistant.
+- D22. Decision: document alpha2 observability boundaries and add only adapter
+  structured logs, with no metrics exporter or recorder dependency in mxd.
+  Verified from the published alpha2 source: the default `wireframe` feature
+  set enables `metrics`; assembly rejections log `warn!` through
+  `DeserFailureTracker` with fixed contexts
+  (`message assembly first frame rejected`,
+  `message assembly first frame malformed`,
+  `message assembly continuation frame rejected`,
+  `message assembly continuation frame length mismatch`, plus streaming
+  equivalents); these cover budget, declared-total, size and
+  concurrent-assembly refusals and increment
+  `wireframe_errors_total{kind="deserialization"}`; codec errors increment
+  `wireframe_codec_errors_total{error_type,recovery_policy}`; expiry increments
+  `wireframe_message_assemblies_expired_total{kind="buffered"|"streaming"}` and
+  logs debug `purged expired message assemblies`; backpressure warns at the
+  hard cap and logs a debug pause under soft pressure; preamble rejection logs
+  `operation="preamble_decode"` with a fixed `rejection_category` and
+  increments the two preamble/decode rejection counters. Connection actors log
+  `connection opened` at info, `connection closed`/`connection aborted ...` at
+  info, and finalizer teardown at debug/error with fixed outcome labels. mxd
+  has no `metrics` recorder or `tracing-subscriber` dependency, so those
+  counters are no-ops unless an operator installs recorders; the adapter adds
+  info setup (`connection_id`, `outcome="ready"`), info teardown
+  (`connection_id`, `outcome="cleaned"|"dropped"`), warn fail-closed setup
+  (`reason` fixed, `connection_id` when present), debug fail-closed routing
+  (`operation="route_request"`, `ty`, `id`, `error_category`, `connection_id`
+  when present) and warn unmapped handshake decode (`error_category`) events.
+  This provides diagnosis without duplicating upstream counters or adding an
+  unauthorized dependency. Concurrency-cap refusal follows the same
+  first-frame/continuation rejection path (including streaming routes), so the
+  document's assembly diagnostics and the adapter's logs cover it; no separate
+  mxd metric is added. The users guide and migration guide record these signals
+  and the no-recorder/no-op caveat. Date/Author: 2026-12-30 / assistant.
+- D23. Decision: verification for the repair adds sampled `proptest` models
+  for assembly charge sequences and aggregate arithmetic, and a sampled
+  cleanup-order property for at-most-once release. The assembly property models
+  first frames, continuations (including duplicates, sequence errors, declared
+  totals, expiry, completion and size/budget boundaries) and asserts
+  `total_charged_bytes()` equals the live-partial charge sum and terminal
+  releases; the aggregate property asserts admission exactly when
+  `header + body + 64` fits the aggregate budget and pins the production
+  derivation. These are bounded sampled checks, not exhaustive proofs; the
+  cleanup property generates pre-cleanup histories and asserts normal, drop and
+  panic-unwinding paths release session, bridge and presence registrations at
+  most once, deliver one disconnect notification and emit one teardown log. The
+  removed Loom `ContextRegistry` model has no equivalent kernel under alpha2's
+  connection-owned `ConnectionState`: there is no shared mutex or task-ID
+  lookup to schedule, so real-socket lifecycle tests, RAII inspection and the
+  cleanup property carry the obligation, with the limitation recorded in
+  `docs/verification-strategy.md`. Independent predicates in the budget/Kani
+  tests are assertions, not recorded mutation tests; the three budget mutation
+  controls remain separate evidence, and no Kani mutation run is claimed.
+  Date/Author: 2026-12-30 / assistant.
 
 ## Outcomes & retrospective
 
@@ -632,7 +727,8 @@ Requirements and gaps:
   PostgreSQL; existing subprocess/BDD suites remain valid.
 - REQ-DOC: refresh users guide, add v0.3.0 -> v0.4.0-alpha2 migration guide with
   provenance/local adaptation, update index/design/roadmap and harness blocker
-  evidence, link #324/#806.
+  evidence, link #324/#806, and record the outbound push/broadcast policy
+  (ADR-0005) and alpha2 observability boundaries.
 
 Trace: REQ-DEP -> EP-M1 -> locked `cargo metadata`/verify; REQ-A/B/D -> EP-M2
 -> lifecycle integration tests; REQ-C -> EP-M3 -> real-socket tests; REQ-E ->
@@ -710,10 +806,28 @@ active partial.
   abandoned/released charge, duplicate first frame and body-length mismatch
   retention) plus direct `MessageAssemblyState` accounting checks; compare
   against an independent arithmetic oracle for cap and 64-byte entry charge.
-  Negative controls mutate `explicit_memory_budgets`,
+  Added `proptest` sequences
+  (`budget_charge_sequences_match_live_partial_model` in
+  `src/server/wireframe/budget_properties.rs` with its step model in
+  `budget_sequence_model.rs`) for generated first/continuation/expiry steps
+  against an independent live-partial model, and aggregate arithmetic properties
+  (`aggregate_admission_matches_header_body_entry_arithmetic` and
+  `production_budget_boundary_arithmetic_matches_protocol_oracle` in
+  `budget_arithmetic_properties.rs`). These are sampled bounded checks, with
+  sizes `0..=MAX_MESSAGE+1` including the exact boundary, not exhaustive
+  proofs. Negative controls mutate `explicit_memory_budgets`,
   `HOTLINE_LOGICAL_MESSAGE_BYTES` and `explicit_message_assembly_config` (max
   message size) and must fail the focused budget tests; the mutation runs and
-  their logs are recorded in Decision log D16 and Artefacts and notes.
+  their logs are recorded in Decision log D16 and Artefacts and notes. No Kani
+  mutation run is claimed.
+- INV-CLEAN: the cleanup property test
+  (`cleanup_after_any_sequence_emits_one_teardown_per_build`) generates
+  pre-cleanup step histories and normal/drop/panic-unwinding paths, asserting
+  bridge, session and presence release exactly once, one disconnect
+  notification and one teardown info event. The removed `ContextRegistry` Loom
+  model has no shared-kernel equivalent under `ConnectionState`, so real socket
+  lifecycle suites, RAII inspection and the property test carry the obligation;
+  that limitation is recorded in `docs/verification-strategy.md`.
 - INV-READY: existing SQLite audit/bind ordering test plus preparation/startup
   failure test with a pre-bound listener/readiness receiver; shutdown test
   asserting bounded drain and terminal error classification. Negative control:
@@ -723,13 +837,19 @@ active partial.
   and documentation lanes), `make test-rstest-bdd-ui`, `make markdownlint`,
   `make spelling` and `make nixie` when diagrams change. Record actual logs and
   pass/fail evidence in this plan. Existing Kani harnesses provide bounded
-  assurance for framing, XOR and compatibility-policy predicates (independent
-  protocol literals/complements, contiguous fragment offsets, bounded
-  payload/u32 lengths); they do not prove Tokio concurrency or the full
-  lifecycle, and the hosted Loom check compiles and lints the models rather
-  than exploring interleavings. The lifecycle relies on real-socket, unit and
-  abort tests plus RAII inspection; no complete formal lifecycle proof is
-  claimed.
+  assurance for framing, XOR and compatibility-policy predicates (five framing
+  harnesses in `src/transaction/reader/kani.rs`, `src/wireframe/codec/kani.rs`
+  and `src/header_util/kani.rs`; six compatibility/policy harnesses in
+  `src/wireframe/compat/kani.rs` and `src/wireframe/compat_policy/kani.rs`).
+  They compare independent protocol literals/complements and bounded slice
+  witnesses, cover the reader's 64-byte limit and one-over case, 64 KiB
+  fragments through two physical fragments, 4-byte field witnesses and symbolic
+  slices 0..=8 bytes, but exclude the reply-header payload overflow and codec
+  wrap/encode; independent predicates are assertions, not recorded mutation
+  tests. They do not prove Tokio concurrency or the full lifecycle, and the
+  hosted Loom check compiles and lints the models rather than exploring
+  interleavings. The lifecycle relies on real-socket, unit and abort tests plus
+  RAII inspection; no complete formal lifecycle proof is claimed.
 
 ### Suggested BDD features
 
@@ -933,6 +1053,29 @@ Focused lifecycle and budget logs:
 /tmp/focused-lifecycle-production-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out
 ```
 
+Post-assessment focused repair logs:
+
+```plaintext
+/tmp/check-767-focus-6.out
+/tmp/test-767-context-8.out
+/tmp/test-767-budget-properties.out
+/tmp/test-767-budget-tests.out
+/tmp/test-767-budget-arith.out
+/tmp/test-767-handshake.out
+/tmp/test-767-routes-fail.out
+```
+
+Full-gate logs from the final pre-repair candidate (`61a167e` tree, identical to
+`5c417a04`) use the template
+`/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-2.out` for
+`check-fmt`, `markdownlint`, `nixie`, `interrogate`, `lint-sqlite`,
+`lint-postgres`, `lint-wireframe-only`, `test-sqlite`, `test-wireframe-only`,
+`test-postgres`, `test-rstest-bdd-ui`, `test-verification`, `test-fuzz-harness`,
+`test-concurrency`, `test-members`, `test-doc`, `check-loom`, `test-loom`,
+`test-loom-runner`, `check-locked`, `test-workflow-contracts`,
+`test-spelling-gate`, `audit` and `kani`. Post-repair full gates must be rerun
+under a fresh suffix before publication.
+
 Budget mutation control logs:
 
 ```plaintext
@@ -1041,3 +1184,22 @@ and mutation controls, unmodified production-builder two-client coverage,
 hardened Kani assertions and documented bounds, coordination dispositions, and
 the Outcomes & retrospective section, and updated PR 401 blocker 5. Final
 sequential gates, publication, renewed assessments and merge remain.
+
+- 2026-12-30: Applied the CodeRabbit and proof-assessment repairs: expanded
+  module docs, developer/design/ADR/users/migration documentation, structured
+  setup/teardown/fail-closed/unmapped-decode logs, budget sequence and
+  aggregate arithmetic `proptest` suites, the at-most-once cleanup property,
+  corrected the verification-strategy framing/compatibility harness inventory
+  and Loom limitation, updated D15 counts to 73 files / 4,986 code lines / 669
+  documentation lines, and recorded D22 (observability) and D23 (sampled
+  properties and Loom gap). Focused repair checks pass; full gates,
+  publication, renewed assessments, #843 handoff, #324/#806 assessment and PR
+  911 merge remain.
+- 2026-12-30: Final candidate cleanup: split the budget sequence model into
+  `src/server/wireframe/budget_properties.rs` and
+  `src/server/wireframe/budget_sequence_model.rs` to keep every file below 400
+  lines, simplified the sequence update predicates for Whitaker, updated the
+  verification-strategy path, added the #843 handoff comment and refreshed the
+  design guide's server-hook wording. D13/D15/Progress counts are 74 files,
+  5,100 code lines, 708 documentation lines and 58 configuration lines; full
+  gates, publication, renewed assessments and merge remain.

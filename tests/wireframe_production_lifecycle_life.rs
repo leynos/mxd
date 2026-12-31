@@ -1,4 +1,12 @@
-//! Focused production Wireframe lifecycle tests over real sockets.
+//! Failure, teardown, and shutdown lifecycle tests for the production graph.
+//!
+//! This sibling of `wireframe_production_lifecycle` uses the lifecycle-specific
+//! helpers in `tests/lifecycle_common/life.rs` and shared fixtures in the
+//! `lifecycle_common` module to exercise failed success callbacks, full setup
+//! queues, invalid fail-closed setup, setup preemption, idle-bounded shutdown,
+//! handler panics, preparation failure without readiness, and malformed-frame
+//! teardown. Runtime-drop cleanup without asynchronous teardown belongs to the
+//! sibling `wireframe_production_lifecycle_abort` target.
 
 use std::{
     io::{self, Read, Write},

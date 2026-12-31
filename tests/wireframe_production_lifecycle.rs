@@ -1,4 +1,12 @@
-//! Focused production Wireframe lifecycle tests over real sockets.
+//! Real-socket lifecycle tests for the production Wireframe application.
+//!
+//! This target exercises the unmodified production builder and observed-hook
+//! setup through the shared fixtures in `tests/lifecycle_common`. It covers two
+//! overlapping clients sharing one prepared graph, invalid and unsupported
+//! preamble rejection, stalled and aborted preambles, receiver-specific XOR
+//! replies, and clean teardown; the sibling `_life` target covers failure,
+//! shutdown, and teardown scenarios, while `_abort` covers runtime-drop cleanup
+//! without asynchronous teardown.
 
 use std::{
     io::{Read, Write},

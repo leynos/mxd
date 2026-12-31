@@ -1,4 +1,10 @@
-//! Cleanup fan-out tests for wireframe outbound connections.
+//! At-most-once cleanup fan-out tests for Wireframe outbound connections.
+//!
+//! These tests exercise `src/wireframe/outbound.rs` and the RAII cleanup path
+//! in `ConnectionState`/`ConnectionRegistration`, which removes the session,
+//! compatibility bridge, and presence registrations before delivering a single
+//! disconnect notification. They complement the direct queue and push-error
+//! cases in `src/wireframe/outbound_tests.rs`.
 
 use std::sync::Arc;
 

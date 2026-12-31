@@ -147,6 +147,8 @@ Architectural Decision Records (ADRs) capture significant design decisions.
   — ADR 0003: Split login authentication and reply augmentation (proposed).
 - [`adrs/adr-0004-amend-adr-0002-status-summary.md`](adrs/adr-0004-amend-adr-0002-status-summary.md)
   — ADR 0004: Amendment to the ADR 0002 status summary (accepted).
+- [`adrs/adr-0005-outbound-push-and-broadcast-policy.md`](adrs/adr-0005-outbound-push-and-broadcast-policy.md)
+  — ADR 0005: Outbound push and broadcast policy (accepted).
 
 ## Reference
 

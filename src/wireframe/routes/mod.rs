@@ -51,6 +51,22 @@ use reply_builder::ReplyBuilder;
 /// Error code for internal server failures.
 const ERR_INTERNAL: u32 = 3;
 
+fn log_fail_closed(
+    (ty, id): (Option<u16>, Option<u32>),
+    connection_id: Option<wireframe::session::ConnectionId>,
+    error_category: &'static str,
+) {
+    let connection_numeric_id = connection_id.map(|connection| connection.as_u64());
+    tracing::debug!(
+        operation = "route_request",
+        connection_id = connection_numeric_id,
+        ty,
+        id,
+        error_category,
+        "transaction routing failed closed"
+    );
+}
+
 #[cfg(test)]
 pub(crate) mod dispatch_spy {
     //! Captures dispatch details for transaction routing tests.
@@ -188,17 +204,38 @@ impl TransactionHandler {
     async fn route_request(&self, req: &ServiceRequest<'_>) -> Result<Vec<u8>, Vec<u8>> {
         let connection = req.connection();
         let peer = connection.peer_addr();
+        let connection_id = connection.connection_id();
         let Some(state) = connection.state::<ConnectionState>() else {
-            return Err(Self::fail_closed(peer, req.frame()));
+            return Err(Self::fail_closed(
+                peer,
+                connection_id,
+                req.frame(),
+                "missing_connection_state",
+            ));
         };
         if !state.is_valid() {
-            return Err(Self::fail_closed(peer, req.frame()));
+            return Err(Self::fail_closed(
+                peer,
+                connection_id,
+                req.frame(),
+                "invalid_connection_state",
+            ));
         }
         let Some(context) = state.context() else {
-            return Err(Self::fail_closed(peer, req.frame()));
+            return Err(Self::fail_closed(
+                peer,
+                connection_id,
+                req.frame(),
+                "missing_connection_context",
+            ));
         };
         let Some(messaging) = state.messaging() else {
-            return Err(Self::fail_closed(peer, req.frame()));
+            return Err(Self::fail_closed(
+                peer,
+                connection_id,
+                req.frame(),
+                "missing_outbound_messaging",
+            ));
         };
         let mut session_guard = state.session().lock().await;
         let reply_bytes = self
@@ -220,12 +257,18 @@ impl TransactionHandler {
         Ok(reply_bytes)
     }
 
-    fn fail_closed(peer: Option<SocketAddr>, frame: &[u8]) -> Vec<u8> {
-        peer.map_or_else(
+    fn fail_closed(
+        peer: Option<SocketAddr>,
+        connection_id: Option<wireframe::session::ConnectionId>,
+        frame: &[u8],
+        error_category: &'static str,
+    ) -> Vec<u8> {
+        let builder = peer.map_or_else(
             || ReplyBuilder::from_frame_unattributed(frame),
             |addr| ReplyBuilder::from_frame(addr, frame),
-        )
-        .parse_error("missing or invalid connection setup state", ERR_INTERNAL)
+        );
+        log_fail_closed(builder.header_ids(), connection_id, error_category);
+        builder.parse_error("missing or invalid connection setup state", ERR_INTERNAL)
     }
 }
 
