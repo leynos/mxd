@@ -7,8 +7,9 @@ be kept up to date as work proceeds.
 
 Status: ACTIVE — CodeRabbit/proof and CodeScene advisory repairs applied through
 `7051779`, #843 handoff and #324/#806 evidence posted, all 24 local gates
-passing on the gate-13 rerun; publication of the gate-13 evidence, renewed
-assessments, D15 reviewer acceptance and PR 911 review/merge pending
+passing on the gate-13 rerun (`-13.out` logs), hosted CI green on `e6df762`,
+and D15 reviewer acceptance recorded (comment 8263705958); PR 911 ready/merge
+pending
 
 Branch: `issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2`
 
@@ -248,16 +249,17 @@ remain unchanged.
       `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-2.out`.
       Post-repair gates must be rerun on the final tree; focused repair logs
       are listed in Artefacts and notes.
-- [ ] D13 tolerance breach: after the final test refactors, the diff against
+- [x] D13 tolerance breach: after the final test refactors, the diff against
       current `origin/main` (`766f1a7`) is 74 non-ExecPlan files, 5,342 net
       code lines (churn 9,318; budget 2,000), 708 net documentation lines
-      (churn 2,200; budget 600) and 58 net configuration lines (churn 290;
+      (churn 2,200; budget 600) and 58 net configuration lines (churn 288;
       within 150). Files exceed the 43-file budget, code exceeds 2,000 by
       3,342 lines, and documentation exceeds 600 by 108 lines; the code growth
       includes the new observability/property test files, and the documentation
-      growth includes ADR-0005 and the observability sections. Reviewer
-      acceptance is required before final merge; no threshold was silently
-      changed.
+      growth includes ADR-0005 and the observability sections. The reviewer
+      accepted the recorded D15 breach on `e6df762` (plan blob
+      `bd0c1586e36b79758c934e20546c41edc886893b`, assessment comment
+      8263705958, not a GitHub approval); no threshold was silently changed.
 - [~] (2026-12-30) Post-delivery CI/review repair: fixed Kani's
       `queries overflow the depth limit` with `#![recursion_limit = "256"]`;
       removed `FieldId::Name` from the XOR text-field set so SynHX display
@@ -543,10 +545,10 @@ remain unchanged.
   its post-assessment repairs. Actual non-ExecPlan change against current
   `origin/main` (`766f1a7`, after PR #908), including the untracked repair
   files in the working tree: 74 files, code 5,342 net lines (churn 9,318),
-  configuration 58 net lines (churn 290), documentation 708 net lines (churn
+  configuration 58 net lines (churn 288), documentation 708 net lines (churn
   2,200); ExecPlan and `docs/execplans/` are excluded. The pre-repair committed
-  tree (`61a167e`/`5c417a04`) was 65 files, code 3,833 net lines (churn 7,555),
-  configuration 58 (churn 290), documentation 416 (churn 1,906); the repair
+  tree (`61a167e`/`5c417a04`) was 65 files, code 3,833 net lines (churn 7,557),
+  configuration 58 (churn 288), documentation 416 (churn 1,906); the repair
   adds five Rust test modules, two new documentation/ADR files, and expanded
   verification/observability text. Options: (a) retain the full focused
   lifecycle/unit evidence and accept the breach, (b) drop some focused
@@ -557,8 +559,10 @@ remain unchanged.
   required by the issue and review; the documentation growth is the alpha2
   users-guide refresh, migration guide, ADR-0005, design and developer guides;
   splitting would not lower the final diff and would weaken acceptance
-  evidence. The breach is recorded for reviewer acceptance before merge and no
-  budget was raised silently. Date/Author: 2026-12-30 / assistant.
+  evidence. The reviewer accepted this recorded breach on `e6df762` (plan blob
+  `bd0c1586e36b79758c934e20546c41edc886893b`, assessment comment 8263705958,
+  not a GitHub approval) and no budget was raised silently. Date/Author:
+  2026-12-30 / assistant.
 - D14. Decision: disconnect fan-out and broadcasts use the non-blocking
   `PushHandle::try_push` with `PushPolicy::ReturnErrorIfFull` so a full peer
   lane cannot hold teardown or another peer's notification indefinitely;
@@ -708,9 +712,10 @@ builder rather than only observed hooks; test fixture ACLs must grant both
 login users when exercising XOR text replies; independent protocol literals and
 negative mutation controls expose shared-constant drift; and Kani memory limits
 require small bounded witnesses rather than broad symbolic vectors. The D15
-file/code breach remains a reviewer disposition, roadmap 1.7.2 remains owned by
-issue #843, and issues #324, #768, #806, #843 and #904 retain their separate
-acceptance and delivery paths.
+file/code breach was accepted by the reviewer on `e6df762` (assessment comment
+8263705958, not a GitHub approval); roadmap 1.7.2 remains owned by issue #843,
+and issues #324, #768, #806, #843 and #904 retain their separate acceptance and
+delivery paths.
 
 ## Conformance basis
 
@@ -1253,3 +1258,9 @@ sequential gates, publication, renewed assessments and merge remain.
   (`-13.out` logs), superseding the `-12.out` evidence taken before the
   cleanup-property repair. D15 remains a recorded tolerance breach awaiting
   reviewer acceptance.
+- (2026-12-31) Final assessment and D15 disposition: the reviewer accepted the
+  recorded D15 tolerance breach on `e6df762` (plan blob
+  `bd0c1586e36b79758c934e20546c41edc886893b`, assessment comment 8263705958,
+  not a GitHub approval). Corrected the configuration churn to 288 (and the
+  pre-repair code churn to 7,557) and marked the D13 tolerance-breach progress
+  item accepted; PR 911 merge remains the only delivery step.
