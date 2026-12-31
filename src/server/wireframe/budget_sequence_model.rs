@@ -50,6 +50,33 @@ fn purge_expired(model: &mut BTreeMap<u8, PartialModel>, now_ms: u64) {
     model.retain(|_, partial| now_ms.saturating_sub(partial.started_ms) < EXPIRY_MILLIS);
 }
 
+fn first_declared_total_valid(candidate: &FirstCandidate<'_>) -> bool {
+    let Some(declared) = candidate.total else {
+        return true;
+    };
+    let body_len = candidate.body.len();
+    if declared < body_len {
+        return false;
+    }
+    !candidate.last || declared == body_len
+}
+
+fn first_size_admissible(candidate: &FirstCandidate<'_>) -> bool {
+    let counted_body = candidate.total.unwrap_or(0).max(candidate.body.len());
+    candidate.metadata + counted_body <= MAX_MESSAGE
+}
+
+fn first_can_start_partial(
+    model: &BTreeMap<u8, PartialModel>,
+    candidate: &FirstCandidate<'_>,
+) -> bool {
+    if model.len() >= MAX_CONCURRENT {
+        return false;
+    }
+    let current: usize = model.values().map(PartialModel::charge).sum();
+    current + candidate.metadata + candidate.body.len() + ENTRY <= AGGREGATE
+}
+
 fn first_outcome(
     model: &mut BTreeMap<u8, PartialModel>,
     now_ms: u64,
@@ -59,32 +86,20 @@ fn first_outcome(
     if model.contains_key(&candidate.key) {
         return false;
     }
-    let body_len = candidate.body.len();
-    if candidate
-        .total
-        .is_some_and(|declared| declared < body_len || (candidate.last && declared != body_len))
-    {
-        return false;
-    }
-    let counted_body = candidate.total.unwrap_or(0).max(body_len);
-    if candidate.metadata + counted_body > MAX_MESSAGE {
+    if !first_declared_total_valid(candidate) || !first_size_admissible(candidate) {
         return false;
     }
     if candidate.last {
         return true;
     }
-    if model.len() >= MAX_CONCURRENT {
-        return false;
-    }
-    let current: usize = model.values().map(PartialModel::charge).sum();
-    if current + candidate.metadata + body_len + ENTRY > AGGREGATE {
+    if !first_can_start_partial(model, candidate) {
         return false;
     }
     model.insert(
         candidate.key,
         PartialModel {
             metadata: candidate.metadata,
-            body: body_len,
+            body: candidate.body.len(),
             total: candidate.total,
             sequence: None,
             started_ms: now_ms,
@@ -93,6 +108,7 @@ fn first_outcome(
     true
 }
 
+#[derive(Clone, Copy)]
 enum SequenceUpdate {
     Set(Option<u32>),
     Reject,
@@ -144,6 +160,48 @@ fn continuation_exceeds_budget(
     violations.into_iter().any(|violated| violated)
 }
 
+fn apply_sequence_update(
+    model: &mut BTreeMap<u8, PartialModel>,
+    key: u8,
+    update: SequenceUpdate,
+) -> bool {
+    match update {
+        SequenceUpdate::Set(sequence) => match model.get_mut(&key) {
+            Some(entry) => {
+                entry.sequence = sequence;
+                true
+            }
+            None => false,
+        },
+        SequenceUpdate::Reject => false,
+        SequenceUpdate::RejectAndRemove => {
+            model.remove(&key);
+            false
+        }
+    }
+}
+
+fn finish_continuation(
+    model: &mut BTreeMap<u8, PartialModel>,
+    key: u8,
+    body_len: usize,
+    last: bool,
+) -> bool {
+    let Some(partial) = model.get_mut(&key) else {
+        return false;
+    };
+    partial.body += body_len;
+    if !last {
+        return true;
+    }
+    let Some(completed) = model.remove(&key) else {
+        return false;
+    };
+    completed
+        .total
+        .is_none_or(|declared| declared == completed.body)
+}
+
 fn continuation_outcome(
     model: &mut BTreeMap<u8, PartialModel>,
     now_ms: u64,
@@ -159,34 +217,14 @@ fn continuation_outcome(
     };
     let update = sequence_update(live.sequence, candidate.sequence, candidate.last);
     let budget_exceeded = continuation_exceeds_budget(model, candidate.key, live, body_len);
-    match update {
-        SequenceUpdate::Reject => return false,
-        SequenceUpdate::RejectAndRemove => {
-            model.remove(&candidate.key);
-            return false;
-        }
-        SequenceUpdate::Set(sequence) => match model.get_mut(&candidate.key) {
-            Some(entry) => entry.sequence = sequence,
-            None => return false,
-        },
+    if !apply_sequence_update(model, candidate.key, update) {
+        return false;
     }
     if budget_exceeded {
         model.remove(&candidate.key);
         return false;
     }
-    let Some(updated) = model.get_mut(&candidate.key) else {
-        return false;
-    };
-    updated.body += body_len;
-    if !candidate.last {
-        return true;
-    }
-    let Some(completed) = model.remove(&candidate.key) else {
-        return false;
-    };
-    completed
-        .total
-        .is_none_or(|declared| declared == completed.body)
+    finish_continuation(model, candidate.key, body_len, candidate.last)
 }
 
 fn assert_model_matches(

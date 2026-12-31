@@ -1204,3 +1204,10 @@ sequential gates, publication, renewed assessments and merge remain.
   design guide's server-hook wording. D13/D15/Progress counts are 74 files,
   5,099 code lines, 708 documentation lines and 58 configuration lines; full
   gates, publication, renewed assessments and merge remain.
+- (2026-12-31) CodeScene advisory repair: extracted predicates and update
+  helpers from `first_outcome`/`continuation_outcome` in
+  `src/server/wireframe/budget_sequence_model.rs`, deduplicated the event
+  selectors in `src/wireframe/context_tests.rs`, split the cleanup accounting in
+  `src/wireframe/context_cleanup_tests.rs`, and split the fail-closed
+  diagnostic assertions in `src/wireframe/routes/tests/fail_closed_logging.rs`.
+  Behaviour is unchanged; focused tests and lint gates were rerun.

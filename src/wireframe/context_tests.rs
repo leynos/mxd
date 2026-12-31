@@ -79,25 +79,33 @@ pub(super) fn capture_events<T>(action: impl FnOnce() -> T) -> (T, Vec<RecordedE
     (result, subscriber.take_events())
 }
 
-pub(super) fn only_event(events: &[RecordedEvent], level: Level) -> &RecordedEvent {
-    let matching: Vec<_> = events
-        .iter()
-        .filter(|event| event.level() == level)
-        .collect();
-    assert_eq!(matching.len(), 1, "expected exactly one {level} event");
+fn only_event_matching<'a>(
+    events: &'a [RecordedEvent],
+    predicate: impl Fn(&RecordedEvent) -> bool,
+    description: &str,
+) -> &'a RecordedEvent {
+    let matching: Vec<_> = events.iter().filter(|event| predicate(event)).collect();
+    assert_eq!(matching.len(), 1, "expected exactly one {description}");
     matching[0]
+}
+
+pub(super) fn only_event(events: &[RecordedEvent], level: Level) -> &RecordedEvent {
+    only_event_matching(
+        events,
+        |event| event.level() == level,
+        &format!("{level} event"),
+    )
 }
 
 pub(super) fn event_with_message<'a>(
     events: &'a [RecordedEvent],
     message: &str,
 ) -> &'a RecordedEvent {
-    let matching: Vec<_> = events
-        .iter()
-        .filter(|event| event.message() == Some(message))
-        .collect();
-    assert_eq!(matching.len(), 1, "expected exactly one {message:?} event");
-    matching[0]
+    only_event_matching(
+        events,
+        |event| event.message() == Some(message),
+        &format!("{message:?} event"),
+    )
 }
 
 pub(super) fn register_presence(
@@ -235,24 +243,18 @@ fn missing_setup_inputs_fail_closed_without_registration(
     }
 }
 
-#[rstest]
-#[case(9, "127.0.0.1:9004", true, "cleaned")]
-#[case(6, "127.0.0.1:9002", false, "dropped")]
-fn cleanup_and_drop_release_registrations_at_most_once(
-    #[case] id: u64,
-    #[case] addr: &str,
-    #[case] use_cleanup: bool,
-    #[case] expected_outcome: &str,
-) {
-    let factory = factory();
-    let (mut state, build_events) = capture_events(|| factory.build(&full_view(id, addr)));
+fn registered_connection(
+    factory: &ConnectionStateFactory,
+    id: u64,
+    addr: &str,
+) -> (ConnectionState, i32) {
+    let (state, build_events) = capture_events(|| factory.build(&full_view(id, addr)));
     assert!(
         build_events
             .iter()
             .any(|event| event.message() == Some("hotline connection established")),
         "setup must log establishment"
     );
-    let outbound_id = state.outbound_id();
     let (_queues, handle) = PushQueues::<HotlineFrame>::builder()
         .high_capacity(1)
         .low_capacity(1)
@@ -265,22 +267,30 @@ fn cleanup_and_drop_release_registrations_at_most_once(
             .register_handle(&handle),
         "valid state must accept the published handle"
     );
-    let alice_id = register_presence(&factory, outbound_id, "alice");
-    let key = ConnectionId::new(id);
+    let alice_id = register_presence(factory, state.outbound_id(), "alice");
     assert!(
-        factory.compat_bridge.lookup(key).is_some(),
+        factory
+            .compat_bridge
+            .lookup(ConnectionId::new(id))
+            .is_some(),
         "valid setup must register the compatibility bridge entry"
     );
-    let ((), teardown_events) = capture_events(|| {
-        if use_cleanup {
-            state.cleanup();
-            state.cleanup();
-            drop(state);
-        } else {
-            drop(state);
-        }
-    });
-    let teardown = only_event(&teardown_events, Level::INFO);
+    (state, alice_id)
+}
+
+struct TeardownExpectation<'a> {
+    id: u64,
+    alice_id: i32,
+    outcome: &'a str,
+}
+
+fn assert_teardown_released(
+    factory: &ConnectionStateFactory,
+    expectation: &TeardownExpectation<'_>,
+    teardown_events: &[RecordedEvent],
+) {
+    let key = ConnectionId::new(expectation.id);
+    let teardown = only_event(teardown_events, Level::INFO);
     assert_eq!(
         teardown.message(),
         Some("hotline connection teardown"),
@@ -288,12 +298,12 @@ fn cleanup_and_drop_release_registrations_at_most_once(
     );
     assert_eq!(
         teardown.field("connection_id"),
-        Some(id.to_string().as_str()),
+        Some(expectation.id.to_string().as_str()),
         "teardown connection id"
     );
     assert_eq!(
         teardown.field("outcome"),
-        Some(expected_outcome),
+        Some(expectation.outcome),
         "teardown outcome must record how cleanup happened"
     );
     assert!(
@@ -305,9 +315,40 @@ fn cleanup_and_drop_release_registrations_at_most_once(
         "cleanup or drop must release the session handle"
     );
     assert!(
-        factory.presence.snapshot_for_user_id(alice_id).is_none(),
+        factory
+            .presence
+            .snapshot_for_user_id(expectation.alice_id)
+            .is_none(),
         "cleanup or drop must release presence state"
     );
+}
+
+#[rstest]
+#[case(9, "127.0.0.1:9004", true, "cleaned")]
+#[case(6, "127.0.0.1:9002", false, "dropped")]
+fn cleanup_and_drop_release_registrations_at_most_once(
+    #[case] id: u64,
+    #[case] addr: &str,
+    #[case] use_cleanup: bool,
+    #[case] expected_outcome: &str,
+) {
+    let factory = factory();
+    let (mut state, alice_id) = registered_connection(&factory, id, addr);
+    let ((), teardown_events) = capture_events(|| {
+        if use_cleanup {
+            state.cleanup();
+            state.cleanup();
+            drop(state);
+        } else {
+            drop(state);
+        }
+    });
+    let expectation = TeardownExpectation {
+        id,
+        alice_id,
+        outcome: expected_outcome,
+    };
+    assert_teardown_released(&factory, &expectation, &teardown_events);
 }
 
 #[cfg(test)]

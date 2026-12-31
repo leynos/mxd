@@ -101,6 +101,61 @@ fn assert_registrations_released(
     }
 }
 
+struct RegistrationIds {
+    key: ConnectionId,
+    alice_id: i32,
+    bob_id: i32,
+}
+
+fn assert_steps_live(
+    factory: &ConnectionStateFactory,
+    steps: &[LifecycleStep],
+    ids: &RegistrationIds,
+) {
+    for step in steps {
+        if matches!(step, LifecycleStep::Fail) {
+            assert_registrations_live(factory, ids.key, ids.alice_id);
+            assert_recipient_live(factory, ids.bob_id);
+        }
+    }
+}
+
+fn expected_teardown_outcome(through_cleanup: bool) -> &'static str {
+    if through_cleanup {
+        "cleaned"
+    } else {
+        "dropped"
+    }
+}
+
+fn assert_teardown_traced(
+    events: &[crate::wireframe::test_helpers::tracing::RecordedEvent],
+    id: u64,
+    through_cleanup: bool,
+) {
+    let teardowns: Vec<_> = events
+        .iter()
+        .filter(|event| event.message() == Some("hotline connection teardown"))
+        .collect();
+    assert_eq!(teardowns.len(), 1, "one teardown log");
+    assert_eq!(teardowns[0].level(), Level::INFO, "teardown level");
+    assert_eq!(
+        teardowns[0].field("connection_id"),
+        Some(id.to_string().as_str()),
+        "teardown id"
+    );
+    assert_eq!(
+        teardowns[0].field("outcome"),
+        Some(expected_teardown_outcome(through_cleanup)),
+        "teardown outcome"
+    );
+    let setups = events
+        .iter()
+        .filter(|event| event.message() == Some("hotline connection established"))
+        .count();
+    assert_eq!(setups, 1, "only the built connection logs setup");
+}
+
 fn exercise_cleanup_accounting(
     steps: &[LifecycleStep],
     id: u64,
@@ -127,12 +182,12 @@ fn exercise_cleanup_accounting(
                 .register_handle(&handle),
             "handle registers"
         );
-        for step in steps {
-            if matches!(step, LifecycleStep::Fail) {
-                assert_registrations_live(&factory, key, alice_id);
-                assert_recipient_live(&factory, bob_id);
-            }
-        }
+        let ids = RegistrationIds {
+            key,
+            alice_id,
+            bob_id,
+        };
+        assert_steps_live(&factory, steps, &ids);
         terminate_with(state, through_cleanup, panicking);
         assert_registrations_released(&factory, key, alice_id);
         assert_recipient_live(&factory, bob_id);
@@ -144,32 +199,7 @@ fn exercise_cleanup_accounting(
         assert_eq!(types, vec![302], "exactly one disconnect notification");
         assert_recipient_live(&factory, bob_id);
     });
-    let events = subscriber.take_events();
-    let teardowns: Vec<_> = events
-        .iter()
-        .filter(|event| event.message() == Some("hotline connection teardown"))
-        .collect();
-    assert_eq!(teardowns.len(), 1, "one teardown log");
-    assert_eq!(teardowns[0].level(), Level::INFO, "teardown level");
-    assert_eq!(
-        teardowns[0].field("connection_id"),
-        Some(id.to_string().as_str()),
-        "teardown id"
-    );
-    assert_eq!(
-        teardowns[0].field("outcome"),
-        Some(if through_cleanup {
-            "cleaned"
-        } else {
-            "dropped"
-        }),
-        "teardown outcome"
-    );
-    let setups = events
-        .iter()
-        .filter(|event| event.message() == Some("hotline connection established"))
-        .count();
-    assert_eq!(setups, 1, "only the built connection logs setup");
+    assert_teardown_traced(&subscriber.take_events(), id, through_cleanup);
 }
 
 proptest! {
