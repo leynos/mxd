@@ -95,8 +95,10 @@ configuration, prose/guides as documentation; this ExecPlan is excluded from
 all budgets. After rebasing onto `origin/main` at
 `4f6be426a86288cd10797c550ff95d5edf258ea6` (which includes PR #909's
 `tiny_http` lockfile bump and `cache-provider: external` setting), current diff
-statistics are measured against that base; the original budgets and escalation
-decisions remain unchanged.
+statistics were measured against that base; after the later rebase onto
+`origin/main` at `766f1a7` (which includes PR #908), current diff statistics
+are measured against `766f1a7`; the original budgets and escalation decisions
+remain unchanged.
 
 - Files: originally 40 non-ExecPlan files; adjusted to 43 for the task-mandated
   migration guide (`docs/wireframe-v0-3-0-to-v0-4-0-alpha2-migration-guide.md`)
@@ -246,11 +248,11 @@ decisions remain unchanged.
       Post-repair gates must be rerun on the final tree; focused repair logs
       are listed in Artefacts and notes.
 - [ ] D13 tolerance breach: after the final test refactors, the diff against
-      current `origin/main` (`766f1a7`) is 74 non-ExecPlan files, 5,343 net
-      code lines (churn 9,315; budget 2,000), 708 net documentation lines
+      current `origin/main` (`766f1a7`) is 74 non-ExecPlan files, 5,342 net
+      code lines (churn 9,318; budget 2,000), 708 net documentation lines
       (churn 2,200; budget 600) and 58 net configuration lines (churn 290;
       within 150). Files exceed the 43-file budget, code exceeds 2,000 by
-      3,343 lines, and documentation exceeds 600 by 108 lines; the code growth
+      3,342 lines, and documentation exceeds 600 by 108 lines; the code growth
       includes the new observability/property test files, and the documentation
       growth includes ADR-0005 and the observability sections. Reviewer
       acceptance is required before final merge; no threshold was silently
@@ -520,7 +522,7 @@ decisions remain unchanged.
 - D15. Decision: D13 tolerances are breached by the completed migration and
   its post-assessment repairs. Actual non-ExecPlan change against current
   `origin/main` (`766f1a7`, after PR #908), including the untracked repair
-  files in the working tree: 74 files, code 5,343 net lines (churn 9,315),
+  files in the working tree: 74 files, code 5,342 net lines (churn 9,318),
   configuration 58 net lines (churn 290), documentation 708 net lines (churn
   2,200); ExecPlan and `docs/execplans/` are excluded. The pre-repair committed
   tree (`61a167e`/`5c417a04`) was 65 files, code 3,833 net lines (churn 7,555),
@@ -1202,7 +1204,7 @@ sequential gates, publication, renewed assessments and merge remain.
   lines, simplified the sequence update predicates for Whitaker, updated the
   verification-strategy path, added the #843 handoff comment and refreshed the
   design guide's server-hook wording. D13/D15/Progress counts are 74 files,
-  5,343 code lines, 708 documentation lines and 58 configuration lines; full
+  5,342 code lines, 708 documentation lines and 58 configuration lines; full
   gates, publication, renewed assessments and merge remain.
 - (2026-12-31) CodeScene advisory repair: extracted predicates and update
   helpers from `first_outcome`/`continuation_outcome` in
@@ -1223,5 +1225,5 @@ sequential gates, publication, renewed assessments and merge remain.
   only checking liveness. The panic-unwinding branch keeps the state alive
   through the synthetic panic so unwinding drops it, and per-step assertions
   check that the recipient receives one 302 only after release. Final D13/D15
-  counts are 74 files, 5,343 net code lines (churn 9,315), 708 documentation
-  lines and 58 configuration lines.
+  counts are 74 files, 5,342 net code lines (churn 9,318), 708 documentation
+  lines and 58 configuration lines, measured against `766f1a7`.
