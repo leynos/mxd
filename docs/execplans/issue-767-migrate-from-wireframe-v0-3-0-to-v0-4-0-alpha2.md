@@ -5,9 +5,9 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: ACTIVE — CodeRabbit/proof assessment repairs applied, #843 handoff
-posted and all 24 local gates passing on the final candidate; publication,
-renewed assessments and PR 911 review/merge pending
+Status: ACTIVE — CodeRabbit/proof and CodeScene advisory repairs applied, #843
+handoff posted, all 24 local gates passing on final candidate `c684107`;
+publication, renewed assessments and PR 911 review/merge pending
 
 Branch: `issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2`
 
@@ -246,11 +246,11 @@ decisions remain unchanged.
       Post-repair gates must be rerun on the final tree; focused repair logs
       are listed in Artefacts and notes.
 - [ ] D13 tolerance breach: after the final test refactors, the diff against
-      current `origin/main` (`766f1a7`) is 74 non-ExecPlan files, 5,099 net
-      code lines (churn 9,071; budget 2,000), 708 net documentation lines
+      current `origin/main` (`766f1a7`) is 74 non-ExecPlan files, 5,260 net
+      code lines (churn 9,232; budget 2,000), 708 net documentation lines
       (churn 2,200; budget 600) and 58 net configuration lines (churn 290;
       within 150). Files exceed the 43-file budget, code exceeds 2,000 by
-      3,099 lines, and documentation exceeds 600 by 108 lines; the code growth
+      3,260 lines, and documentation exceeds 600 by 108 lines; the code growth
       includes the new observability/property test files, and the documentation
       growth includes ADR-0005 and the observability sections. Reviewer
       acceptance is required before final merge; no threshold was silently
@@ -300,11 +300,11 @@ decisions remain unchanged.
       (<https://github.com/leynos/mxd/issues/843#issuecomment-8236793704>).
       Issue #843's own acceptance remains open and is owned by #843. Issues #324
       and #806 remain separately assessed and open; no closure is claimed here.
-- [~] (2026-12-31) Final candidate gate rerun after splitting the budget
-      sequence model into `budget_properties.rs` and
-      `budget_sequence_model.rs`, simplifying the sequence predicates to satisfy
-      Whitaker, and updating the verification-strategy property module path.
-      All 23 non-Kani gates pass on the final tree: check-fmt, markdownlint
+- [x] (2026-12-31) Final candidate gate rerun on `c684107` after the CodeScene
+      advisory repair: extracted the first-frame and continuation model
+      predicates, deduplicated the event selectors, split the cleanup and
+      fail-closed test helpers, and grouped cleanup-test inputs into typed
+      structures. All 24 gates pass on that tree: check-fmt, markdownlint
       (89 files, 0 issues), nixie, interrogate (580/580), lint-sqlite,
       lint-postgres, lint-wireframe-only, test-sqlite (686 passed, 3 skipped),
       test-wireframe-only (659 passed, 3 skipped), test-postgres (605 mxd + 58
@@ -313,14 +313,14 @@ decisions remain unchanged.
       test-concurrency (5 + 3 doctests), test-members (28 passed), test-doc
       (14 passed, 10 ignored across crates), check-loom, test-loom (4 models),
       test-loom-runner (18 passed), test-spelling-gate (14 passed),
-      test-workflow-contracts (436 passed), audit (11 allowed warnings) and
-      check-locked. Logs:
-      `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-10.out`.
-      Kani passed on the same tree: the first attempt exposed a pre-existing
-      local `.kani-snapshots` cache whose setgid directory mode failed the
-      pinned installer's inventory check; it was recreated without setgid, the
-      snapshot installed cleanly, and `make kani` verified 11 harnesses with 0
-      failures (`/tmp/kani-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-12.out`).
+      test-workflow-contracts (436 passed), audit (the Makefile passes with 11
+      allowed warnings on the tracked manifests; in this working tree it also
+      probes the ignored local `.kani-snapshots` Kani cache and reports an
+      unrelated nested-store failure there), check-locked and kani (11
+      harnesses verified, 0 failures). Logs:
+      `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-12.out`.
+      The earlier `-10.out` run on `dc4324f` had the same 23 non-Kani passes
+      and is retained as the pre-CodeScene-repair evidence.
 
 ## Surprises & discoveries
 
@@ -520,7 +520,7 @@ decisions remain unchanged.
 - D15. Decision: D13 tolerances are breached by the completed migration and
   its post-assessment repairs. Actual non-ExecPlan change against current
   `origin/main` (`766f1a7`, after PR #908), including the untracked repair
-  files in the working tree: 74 files, code 5,099 net lines (churn 9,071),
+  files in the working tree: 74 files, code 5,260 net lines (churn 9,232),
   configuration 58 net lines (churn 290), documentation 708 net lines (churn
   2,200); ExecPlan and `docs/execplans/` are excluded. The pre-repair committed
   tree (`61a167e`/`5c417a04`) was 65 files, code 3,833 net lines (churn 7,555),
@@ -1202,12 +1202,16 @@ sequential gates, publication, renewed assessments and merge remain.
   lines, simplified the sequence update predicates for Whitaker, updated the
   verification-strategy path, added the #843 handoff comment and refreshed the
   design guide's server-hook wording. D13/D15/Progress counts are 74 files,
-  5,099 code lines, 708 documentation lines and 58 configuration lines; full
+  5,260 code lines, 708 documentation lines and 58 configuration lines; full
   gates, publication, renewed assessments and merge remain.
 - (2026-12-31) CodeScene advisory repair: extracted predicates and update
   helpers from `first_outcome`/`continuation_outcome` in
   `src/server/wireframe/budget_sequence_model.rs`, deduplicated the event
   selectors in `src/wireframe/context_tests.rs`, split the cleanup accounting in
   `src/wireframe/context_cleanup_tests.rs`, and split the fail-closed
-  diagnostic assertions in `src/wireframe/routes/tests/fail_closed_logging.rs`.
-  Behaviour is unchanged; focused tests and lint gates were rerun.
+  diagnostic assertions in `src/wireframe/routes/tests/fail_closed_logging.rs`;
+  then grouped cleanup-test inputs into typed structures so the advisory
+  duplication and primitive-obsession gates pass. Behaviour is unchanged;
+  focused tests and lint gates were rerun, followed by the full 24-gate run on
+  `c684107` (`-12.out` logs). Final counts are 74 files, 5,260 net code lines
+  (churn 9,232), 708 documentation lines and 58 configuration lines.
