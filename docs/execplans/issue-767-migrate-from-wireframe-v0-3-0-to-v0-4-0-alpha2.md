@@ -6,8 +6,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 be kept up to date as work proceeds.
 
 Status: ACTIVE — CodeRabbit/proof assessment repairs applied, #843 handoff
-posted and local gates rerunning on the final candidate; publication, renewed
-assessments and PR 911 review/merge pending
+posted and all 24 local gates passing on the final candidate; publication,
+renewed assessments and PR 911 review/merge pending
 
 Branch: `issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2`
 
@@ -246,11 +246,11 @@ decisions remain unchanged.
       Post-repair gates must be rerun on the final tree; focused repair logs
       are listed in Artefacts and notes.
 - [ ] D13 tolerance breach: after the final test refactors, the diff against
-      current `origin/main` (`766f1a7`) is 74 non-ExecPlan files, 5,100 net
-      code lines (churn 9,072; budget 2,000), 708 net documentation lines
+      current `origin/main` (`766f1a7`) is 74 non-ExecPlan files, 5,099 net
+      code lines (churn 9,071; budget 2,000), 708 net documentation lines
       (churn 2,200; budget 600) and 58 net configuration lines (churn 290;
       within 150). Files exceed the 43-file budget, code exceeds 2,000 by
-      3,100 lines, and documentation exceeds 600 by 108 lines; the code growth
+      3,099 lines, and documentation exceeds 600 by 108 lines; the code growth
       includes the new observability/property test files, and the documentation
       growth includes ADR-0005 and the observability sections. Reviewer
       acceptance is required before final merge; no threshold was silently
@@ -316,10 +316,11 @@ decisions remain unchanged.
       test-workflow-contracts (436 passed), audit (11 allowed warnings) and
       check-locked. Logs:
       `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-10.out`.
-      Kani rerun is pending: the first attempt exposed a pre-existing local
-      `.kani-snapshots` cache whose setgid directory mode failed the pinned
-      installer's inventory check; it was recreated without setgid and the
-      snapshot installed cleanly, with `make kani` now running.
+      Kani passed on the same tree: the first attempt exposed a pre-existing
+      local `.kani-snapshots` cache whose setgid directory mode failed the
+      pinned installer's inventory check; it was recreated without setgid, the
+      snapshot installed cleanly, and `make kani` verified 11 harnesses with 0
+      failures (`/tmp/kani-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-12.out`).
 
 ## Surprises & discoveries
 
@@ -519,7 +520,7 @@ decisions remain unchanged.
 - D15. Decision: D13 tolerances are breached by the completed migration and
   its post-assessment repairs. Actual non-ExecPlan change against current
   `origin/main` (`766f1a7`, after PR #908), including the untracked repair
-  files in the working tree: 74 files, code 5,100 net lines (churn 9,072),
+  files in the working tree: 74 files, code 5,099 net lines (churn 9,071),
   configuration 58 net lines (churn 290), documentation 708 net lines (churn
   2,200); ExecPlan and `docs/execplans/` are excluded. The pre-repair committed
   tree (`61a167e`/`5c417a04`) was 65 files, code 3,833 net lines (churn 7,555),
@@ -1201,5 +1202,5 @@ sequential gates, publication, renewed assessments and merge remain.
   lines, simplified the sequence update predicates for Whitaker, updated the
   verification-strategy path, added the #843 handoff comment and refreshed the
   design guide's server-hook wording. D13/D15/Progress counts are 74 files,
-  5,100 code lines, 708 documentation lines and 58 configuration lines; full
+  5,099 code lines, 708 documentation lines and 58 configuration lines; full
   gates, publication, renewed assessments and merge remain.
