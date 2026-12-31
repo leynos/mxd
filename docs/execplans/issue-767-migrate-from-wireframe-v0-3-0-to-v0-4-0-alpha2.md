@@ -1220,4 +1220,6 @@ sequential gates, publication, renewed assessments and merge remain.
   `Cleanup`, `Fail` and `Drop` step against `ConnectionState` in sequence,
   releases registrations at the first terminal drop and asserts the post-step
   state and teardown outcome; the generated steps now drive the test instead of
-  only checking liveness.
+  only checking liveness. The panic-unwinding branch keeps the state alive
+  through the synthetic panic so unwinding drops it, and per-step assertions
+  check that the recipient receives one 302 only after release.
