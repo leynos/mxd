@@ -99,8 +99,11 @@ all budgets. After rebasing onto `origin/main` at
 `tiny_http` lockfile bump and `cache-provider: external` setting), current diff
 statistics were measured against that base; after the later rebase onto
 `origin/main` at `766f1a7` (which includes PR #908), current diff statistics
-are measured against `766f1a7`; the original budgets and escalation decisions
-remain unchanged.
+were measured against `766f1a7`; after the final rebase onto `origin/main` at
+`43b9a15` (which includes PR #907's `diesel-cte-ext` 0.4.0-beta1 adoption and
+PR #913), current diff statistics are measured against `43b9a15` (the same 74
+files, 5,342 code lines and 708 documentation lines, with configuration churn
+304); the original budgets and escalation decisions remain unchanged.
 
 - Files: originally 40 non-ExecPlan files; adjusted to 43 for the task-mandated
   migration guide (`docs/wireframe-v0-3-0-to-v0-4-0-alpha2-migration-guide.md`)
@@ -250,16 +253,18 @@ remain unchanged.
       Post-repair gates must be rerun on the final tree; focused repair logs
       are listed in Artefacts and notes.
 - [x] D13 tolerance breach: after the final test refactors, the diff against
-      current `origin/main` (`766f1a7`) is 74 non-ExecPlan files, 5,342 net
+      current `origin/main` (`43b9a15`) is 74 non-ExecPlan files, 5,342 net
       code lines (churn 9,318; budget 2,000), 708 net documentation lines
-      (churn 2,200; budget 600) and 58 net configuration lines (churn 288;
+      (churn 2,200; budget 600) and 58 net configuration lines (churn 304;
       within 150). Files exceed the 43-file budget, code exceeds 2,000 by
       3,342 lines, and documentation exceeds 600 by 108 lines; the code growth
       includes the new observability/property test files, and the documentation
       growth includes ADR-0005 and the observability sections. The reviewer
       accepted the recorded D15 breach on `e6df762` (plan blob
       `bd0c1586e36b79758c934e20546c41edc886893b`, assessment comment
-      8263705958, not a GitHub approval); no threshold was silently changed.
+      8263705958, not a GitHub approval); the rebase onto `43b9a15` preserved
+      the code and documentation totals and raised configuration churn to 304;
+      no threshold was silently changed.
 - [~] (2026-12-30) Post-delivery CI/review repair: fixed Kani's
       `queries overflow the depth limit` with `#![recursion_limit = "256"]`;
       removed `FieldId::Name` from the XOR text-field set so SynHX display
@@ -543,15 +548,15 @@ remain unchanged.
   per-file ceiling. Date/Author: 2026-12-30 / assistant.
 - D15. Decision: D13 tolerances are breached by the completed migration and
   its post-assessment repairs. Actual non-ExecPlan change against current
-  `origin/main` (`766f1a7`, after PR #908), including the untracked repair
-  files in the working tree: 74 files, code 5,342 net lines (churn 9,318),
-  configuration 58 net lines (churn 288), documentation 708 net lines (churn
-  2,200); ExecPlan and `docs/execplans/` are excluded. The pre-repair committed
-  tree (`61a167e`/`5c417a04`) was 65 files, code 3,833 net lines (churn 7,557),
-  configuration 58 (churn 288), documentation 416 (churn 1,906); the repair
-  adds five Rust test modules, two new documentation/ADR files, and expanded
-  verification/observability text. Options: (a) retain the full focused
-  lifecycle/unit evidence and accept the breach, (b) drop some focused
+  `origin/main` (`43b9a15`, after PR #907 and PR #913), including the untracked
+  repair files in the working tree: 74 files, code 5,342 net lines (churn
+  9,318), configuration 58 net lines (churn 304), documentation 708 net lines
+  (churn 2,200); ExecPlan and `docs/execplans/` are excluded. The pre-repair
+  committed tree (`61a167e`/`5c417a04`) was 65 files, code 3,833 net lines
+  (churn 7,557), configuration 58 (churn 288), documentation 416 (churn 1,906);
+  the repair adds five Rust test modules, two new documentation/ADR files, and
+  expanded verification/observability text. Options: (a) retain the full
+  focused lifecycle/unit evidence and accept the breach, (b) drop some focused
   lifecycle/unit coverage to shrink files and code, (c) split the migration
   into stacked commits. Trade-off: the extra files and code are the real-socket
   lifecycle/budget fixtures (including runtime-drop abort cleanup), rewritten
@@ -561,8 +566,9 @@ remain unchanged.
   splitting would not lower the final diff and would weaken acceptance
   evidence. The reviewer accepted this recorded breach on `e6df762` (plan blob
   `bd0c1586e36b79758c934e20546c41edc886893b`, assessment comment 8263705958,
-  not a GitHub approval) and no budget was raised silently. Date/Author:
-  2026-12-30 / assistant.
+  not a GitHub approval) and no budget was raised silently; the final rebase
+  onto `43b9a15` kept the code and documentation totals and raised
+  configuration churn to 304. Date/Author: 2026-12-30 / assistant.
 - D14. Decision: disconnect fan-out and broadcasts use the non-blocking
   `PushHandle::try_push` with `PushPolicy::ReturnErrorIfFull` so a full peer
   lane cannot hold teardown or another peer's notification indefinitely;
@@ -1264,3 +1270,11 @@ sequential gates, publication, renewed assessments and merge remain.
   not a GitHub approval). Corrected the configuration churn to 288 (and the
   pre-repair code churn to 7,557) and marked the D13 tolerance-breach progress
   item accepted; PR 911 merge remains the only delivery step.
+- (2026-12-31) Rebased onto `origin/main` at `43b9a15` (PR #907 `diesel-cte-ext`
+  0.4.0-beta1 adoption and PR #913) to clear the `Cargo.lock` conflict. The
+  lockfile conflict was resolved from the new main side and `wireframe` updated
+  offline to the locked alpha2 pair; `cargo metadata --locked` and the focused
+  `wireframe::context::tests` suite (7 passed) pass on the rebased tree. Counts
+  against `43b9a15` are 74 files, 5,342 code lines (churn 9,318), 708
+  documentation lines (churn 2,200) and 58 configuration lines (churn 304); the
+  full gate rerun on the rebased tree is required before merge.
