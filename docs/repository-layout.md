@@ -148,6 +148,8 @@ Documentation is organized by purpose and audience.
 
 - `pgtestkit-v0-9-0-adoption.md` — Evidence-led assessment of the pgtestkit
   0.9.0 adoption.
+- `diesel-cte-ext-v0-4-0-beta1-adoption.md` — Downstream qualification report
+  for the diesel-cte-ext v0.4.0-beta1 beta adoption.
 
 ### Execution plans (`docs/execplans/`)
 

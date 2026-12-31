@@ -9,11 +9,33 @@ codebase, plus the PostgreSQL helper needed for integration coverage.
 - Rust toolchain pinned by `rust-toolchain.toml`.
 - The application and shared CLI definitions require Rust 1.94.0 or newer;
   CI checks the supported feature lanes on that stable compiler.
+- `diesel-cte-ext` 0.4.0-beta1 declares a Rust 1.88 minimum. The pinned nightly
+  and the 1.94.0 application floor both satisfy it. See
+  [`diesel-cte-ext` contract](#diesel-cte-ext-dependency-and-feature-contract).
 - `cargo` and `make` available on your `PATH`.
 - `cargo-audit` available for `make audit`; CI installs it with
   `cargo binstall --no-confirm cargo-audit`.
 - Optional: `pgtestkit` and its matching `pg_worker` helper for
   PostgreSQL-backed tests (`cargo binstall pgtestkit@0.9.1`).
+
+### `diesel-cte-ext` dependency and feature contract
+
+The root `Cargo.toml` pins `diesel-cte-ext = "=0.4.0-beta1"`. Keep the exact
+requirement until upstream publishes stable v0.4.0 and MXD requalifies it; a
+caret requirement (`0.4`) is rejected because it would admit stable `0.4` and
+later releases. The `[workspace.dependencies]` entry sets
+`default-features = false` and `features = ["async"]`. The root `sqlite` and
+`postgres` features each forward `diesel-cte-ext/{backend}` and
+`diesel-cte-ext/async`; the backend features stay independent, and beta1
+requires `async` explicitly because its backend features no longer activate
+`diesel-async`.
+
+Move the Diesel family together across the root, `test-util` and `validator`
+manifests: `diesel` 2.4, `diesel-async` 0.10 and `diesel_migrations` 2.4.
+Changing any of these items requires a requalification run of the CTE path and
+statement-cache tests on SQLite and PostgreSQL; combined changes from issues
+767 or 904 need the same run. See
+[CTE extension design](cte-extension-design.md) for the design rationale.
 
 ### SQLite prerequisites
 
@@ -22,9 +44,14 @@ Building the default `sqlite` feature therefore needs the system development
 files, such as `libsqlite3-dev` on Debian-derived systems or `sqlite-devel` on
 RPM-derived ones.
 
-The linked library must be 3.35.0 or later, because the `sqlite` Cargo feature
-enables Diesel's `returning_clauses_for_sqlite_3_35`. It must also provide the
-`JSON1` extension's `json_each` function and support recursive common table
+The `libsqlite3-sys` 0.40.0 crate linked through Diesel 2.4 is built with
+Diesel's `bundled_bindings` feature, so its pregenerated bindings are the
+SQLite 3.54.1 set; its build script still probes `pkg-config` for a system
+library of at least 3.45.3. MXD's own SQLite feature additionally enables
+Diesel's `returning_clauses_for_sqlite_3_35`; the runtime startup audit still
+enforces its 3.35.0 floor for MXD's queries, but the bound library should be
+3.45.3 or later to match the build probe. It must also provide the `JSON1`
+extension's `json_each` function and support recursive common table
 expressions.[^1]
 
 To inspect the library that `pkg-config` would supply, run:
@@ -36,10 +63,13 @@ pkg-config --modversion sqlite3
 Treat that as a check of the `pkg-config` candidate only. It is not a
 definitive check of the linked library. `libsqlite3-sys` selects the library
 from other sources when they are configured, so a build that sets
-`SQLITE3_LIB_DIR` can link a different one, and a build that sets
-`SQLITE3_STATIC=1` links SQLite statically instead of dynamically. The
-`sqlite3` command-line tool is a separate build again, so its version says
-nothing about the library the binary links.
+`SQLITE3_LIB_DIR` can link a different one, and `SQLITE3_STATIC=1` requests a
+static link instead of a dynamic one. On `libsqlite3-sys` 0.40.0 the crate's
+`pkg-config` probe passes `--static` and can still emit a non-static
+`rustc-link-lib=sqlite3` when it finds no static archive outside the system
+library roots (see below), so verify the resulting linkage rather than assuming
+it. The `sqlite3` command-line tool is a separate build again, so its version
+says nothing about the library the binary links.
 
 The definitive check is the startup audit, which runs the version, `json_each`
 and recursive-CTE probes against whichever library the running binary is
@@ -52,6 +82,40 @@ actually linked to, on the legacy server, the Wireframe server, and the
     can therefore pass the version check while still lacking `json_each`, which
     is why the audit probes for the function rather than trusting the version
     alone.
+
+`libsqlite3-sys` 0.40.0 is selected with the default
+`min_sqlite_version_3_45_3` feature and Diesel's `bundled_bindings` feature, not
+`bundled` or `bundled-sqlcipher`. Source builds therefore link the system
+library rather than embedding SQLite, while using the crate's pregenerated
+3.54.1 bindings. If the build cannot probe a suitable system library it falls
+back to linking the system `sqlite3` library directly; check the `pkg-config`,
+`SQLITE3_LIB_DIR` or `SQLITE3_STATIC` selection as described above. On the
+development host used for the #905 qualification, `pkg-config` reported system
+SQLite 3.46.1 and the build emitted `cargo:rustc-link-lib=sqlite3`, linking the
+shared library; no static `libsqlite3.a` was installed in the default library
+path. A cached system SQLite 3.46.1 static archive supplied through
+`SQLITE3_LIB_DIR` linked statically only with `SQLITE3_NO_PKG_CONFIG=1`: on the
+development host the `pkg-config` probe, despite receiving `--static` from
+`SQLITE3_STATIC=1`, emitted a non-static `rustc-link-lib=sqlite3` because it
+found no static archive outside the system library roots, while disabling the
+probe takes `libsqlite3-sys`'s fallback path and emits
+`rustc-link-lib=static=sqlite3` from `SQLITE3_LIB_DIR`. That pkg-config
+behaviour is tracked upstream as
+[rusqlite issue `#510`](https://github.com/rusqlite/rusqlite/issues/510) and
+[rusqlite pull request `#2057`](https://github.com/rusqlite/rusqlite/pull/2057)
+(see the adoption report's minimal reproduction) rather than a `diesel-cte-ext`
+defect; verify the linkage of any static build with `ldd`, `readelf` or the
+build script's `rustc-link-lib` output before relying on it. The start-up audit
+checks SQLite capabilities and does not report the library path or linkage mode.
+
+RUSTSEC-2026-0459 affects `libsqlite3-sys` before 0.39.0. Its vulnerable path
+is the SQLite copy bundled by that crate; a build linking a system SQLite is
+exposed only to that system library's version. Diesel 2.4 permits
+`libsqlite3-sys` 0.40.0, which is patched, and MXD enables no bundled SQLite
+feature. The `.cargo/audit.toml` exception for the advisory was therefore
+removed after #905's qualification. Hosts linking a system SQLite older than
+3.54.0 still need their distro's security update for CVE-2026-119375; the
+startup audit checks capabilities, not that advisory.
 
 ### Build-tool resolution
 
@@ -104,7 +168,9 @@ manifest directories that have an adjacent `Cargo.lock`. Workspace member
 manifests without their own lockfile are covered by the root workspace lockfile
 and are reported as skipped rather than failing the audit before the root check
 runs. This keeps the root workspace, auxiliary crates, and standalone lockfiles
-under the same advisory check used by CI.
+under the same advisory check used by CI. The repository carries no advisory
+exceptions: the #709 exception for RUSTSEC-2026-0459 was removed once
+`libsqlite3-sys` 0.40.0 (patched, un-bundled) was selected in `Cargo.lock`.
 
 ### Makefile PATH handling via `TOOL_PATH_PREFIX`
 
@@ -1004,6 +1070,34 @@ RUSTFLAGS="-D warnings" \
   --features "postgres test-support legacy-networking" \
   db::schema_alignment_tests::postgres_tests
 ```
+
+### CTE path test harness (`src/db/tests/cte_path_tests/`)
+
+The cross-backend CTE path scenarios share one set of scenario bodies and
+adapters so SQLite and embedded PostgreSQL execute the same assertions:
+
+- `mod.rs`: declares the shared scenario surface and holds the PostgreSQL
+  adapters. The shared bodies it re-exports run on both SQLite and embedded
+  PostgreSQL migrated connections.
+- `bodies.rs`, `file_paths.rs` and `news_paths.rs`: hold the shared scenario
+  bodies for repeated path queries, file-node resolution and news/article paths.
+- `path_property.rs`: generated-path property test that compares
+  `resolve_file_node_path` and `list_names_at_path` against an in-memory model
+  of the seeded file and news trees.
+- `article_transaction.rs`: holds the article path transaction scenarios,
+  including the backend trigger that forces a post-insert link failure.
+- `sqlite_entry.rs` and `upgrade.rs`: hold the SQLite entry point and the
+  legacy-upgrade assertions.
+
+A new CTE path scenario must add its body to the shared module and register a
+call from each backend adapter so both backends exercise the same code. The
+generated path property runs through the same SQLite and PostgreSQL adapters.
+
+`tests/cte_statement_cache.rs` and `tests/cte_statement_cache_postgres.rs`
+cover the upstream `WithCte` prepared-statement identity correction with a
+minimal consumer on SQLite and embedded PostgreSQL respectively. It is not a
+production path: MXD's daemon queries use only recursive `WithRecursive`, and
+the tests are explicitly marked as upstream-only coverage.
 
 ### News model metadata semantics
 

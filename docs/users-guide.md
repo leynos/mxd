@@ -10,7 +10,28 @@ administrative subcommands. The command-line interface (CLI) definitions live in
 The SQLite library that the binary links must be 3.35.0 or later and must
 provide the `JSON1` extension's `json_each` function and support for recursive
 common table expressions. The server uses `json_each` to split slash-delimited
-paths and recursive CTEs to walk the file-node hierarchy.
+paths and recursive CTEs to walk the file-node hierarchy. Source builds using
+`libsqlite3-sys` 0.40.0 (with the `bundled_bindings` feature enabled by Diesel)
+use pregenerated SQLite 3.54.1 bindings and probe for a system library at
+3.45.3 or later, although the start-up audit retains the 3.35.0 capability
+floor for MXD's queries. When the system SQLite is below 3.45.3, or
+`pkg-config` cannot find it, the probe does not fail the build:
+`libsqlite3-sys` falls back to linking the system `sqlite3` library directly
+(or the library named by `SQLITE3_LIB_DIR`/`SQLITE3_STATIC`), and the start-up
+audit still enforces the 3.35.0 capability floor. To force a static link from a
+supplied `SQLITE3_LIB_DIR` archive on `libsqlite3-sys` 0.40.0, also set
+`SQLITE3_NO_PKG_CONFIG=1`: the crate's `pkg-config` probe does receive
+`SQLITE3_STATIC=1` (`pkg-config` 0.3.32 passes `--static`), but on the
+development host it still emitted a non-static `rustc-link-lib=sqlite3` because
+`pkg-config` only emits `static=sqlite3` when it finds a `libsqlite3.a` outside
+the system library roots. Disabling the probe takes the crate's fallback path
+and emits `rustc-link-lib=static=sqlite3` from `SQLITE3_LIB_DIR`.
+
+A system SQLite older than 3.54.0 may still be exposed to CVE-2026-119375
+(RUSTSEC-2026-0459) when opening a database file and sibling `-wal` written by
+a less trusted party. The dependency advisory no longer applies to MXD's
+un-bundled `libsqlite3-sys` 0.40.0 build, but the linked system library's own
+security updates remain the operator's responsibility.
 
 The default SQLite build links the system shared library rather than bundling
 its own, so a machine that runs such a build needs a shared library that meets
@@ -42,7 +63,15 @@ is what decides.
 If the binary was built to link `SQLite` statically with `SQLITE3_STATIC=1`,
 the library is fixed at build time and upgrading the host changes nothing.
 Rebuild against a newer `SQLite`, or set `SQLITE3_LIB_DIR` to a directory
-holding one, and rebuild.
+holding one, and rebuild. On `libsqlite3-sys` 0.40.0 the crate's `pkg-config`
+probe can still emit a non-static `rustc-link-lib=sqlite3` even with
+`SQLITE3_STATIC=1` set (as observed on the development host; see the runtime
+requirements above), so confirm the resulting linkage with `ldd`, `readelf` or
+the build script's `rustc-link-lib` output before relying on a static link; the
+start-up audit checks SQLite capabilities rather than reporting the library
+path or linkage mode. When supplying a static archive through
+`SQLITE3_LIB_DIR`, also set `SQLITE3_NO_PKG_CONFIG=1` so the fallback links it
+statically.
 
 To confirm the fix, rerun the command that previously failed and require it to
 reach the point where the audit has demonstrably finished. Do not read the

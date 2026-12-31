@@ -1,4 +1,8 @@
 //! Shared `SQLite` schema-alignment fixtures and catalogue readers.
+//!
+//! The fixtures build isolated in-memory databases for the sibling SQLite
+//! schema-alignment modules, sharing catalogue readers with the parent
+//! harness.
 
 #![cfg(feature = "sqlite")]
 
@@ -98,7 +102,7 @@ pub(super) async fn threaded_articles_db() -> TestResult<DbConnection> {
     Ok(conn)
 }
 
-pub(super) async fn setup_sqlite_legacy_schema(conn: &mut DbConnection) -> TestResult<()> {
+pub(crate) async fn setup_sqlite_legacy_schema(conn: &mut DbConnection) -> TestResult<()> {
     setup_legacy_schema(
         conn,
         &[

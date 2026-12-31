@@ -33,6 +33,7 @@ use super::{
     assert_upgrade_backfills_readonly,
     seed_upgrade_backfills,
 };
+use crate::db::{list_article_titles, list_names_at_path};
 
 #[test]
 fn postgres_fresh_migration_creates_aligned_schema() -> TestResult<()> {
@@ -54,8 +55,23 @@ fn postgres_upgrade_backfills_legacy_news_rows() -> TestResult<()> {
 
         seed_upgrade_backfills(&mut conn).await?;
         assert_upgrade_backfills_readonly(&mut conn).await?;
-        assert_postgres_aligned_schema(&mut conn).await
+        assert_postgres_aligned_schema(&mut conn).await?;
+        assert_postgres_upgrade_cte_paths(&mut conn).await
     })
+}
+
+async fn assert_postgres_upgrade_cte_paths(conn: &mut DbConnection) -> TestResult<()> {
+    let names = list_names_at_path(conn, Some("Bundle")).await?;
+    anyhow::ensure!(
+        names == vec!["Empty", "General"],
+        "upgraded legacy categories should resolve through the CTE path, got {names:?}"
+    );
+    let titles = list_article_titles(conn, "/Bundle/General").await?;
+    anyhow::ensure!(
+        titles == vec!["First"],
+        "upgraded legacy article should resolve through the path CTE, got {titles:?}"
+    );
+    Ok(())
 }
 
 #[test]
