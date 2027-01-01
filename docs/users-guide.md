@@ -87,6 +87,16 @@ proof that every probe ran and passed.
 For `create-user`, require the command to exit successfully and print
 `User <name> created`.
 
+## Startup diagnostics
+
+Both server binaries and `create-user` write timestamped text events to
+standard error. The default `warn` threshold includes the SQLite capability
+warning. Set `MXD_LOG_LEVEL` to `error` or `off` to suppress it. The other
+levels are `warn`, `info`, `debug` and `trace`. The filter applies only to
+reviewed targets. An invalid level or a second subscriber installation stops
+startup. The command still reports the underlying audit error and exits
+unsuccessfully when warnings are filtered.
+
 ## Launching the legacy server
 
 - Build the sqlite variant with `make sqlite` or the postgres variant with
