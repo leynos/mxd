@@ -2191,3 +2191,19 @@ ______________________________________________________________________
   fields.
 - Hotline Server Configuration Manual – for context on admin actions and user
   experience (account icons and privileges).
+
+## Physical frame admission
+
+The transaction layer checks the first header against the configured logical
+limit and the 32 KiB physical limit. A continuation inherits the admitted total
+through header identity and must make progress within the remaining budget.
+Empty transactions are valid. A streaming caller can explicitly raise the total
+above 1 MiB. The physical limit does not apply to a normalized header after
+assembly.
+
+Buffered and streaming readers reject a malformed header before reading the
+body, so structural errors take precedence over a short body or a body timeout.
+Abandon the stream on refusal. The body remains unread and cannot be treated as
+another header. The Tokio decoders discard pending assembly and leave the
+refused frame in the input buffer. Only reuse a reset decoder on fresh input.
+Transport adapters retain their own diagnostics and deadlines.

@@ -12,6 +12,7 @@ use crate::transaction::{FrameHeader, HEADER_LEN};
 /// plus payload chunk once a full frame is available.
 pub(crate) fn take_hotline_frame(
     src: &mut BytesMut,
+    previous: Option<(&FrameHeader, usize)>,
 ) -> Result<Option<(FrameHeader, Vec<u8>)>, io::Error> {
     if src.len() < HEADER_LEN {
         return Ok(None);
@@ -25,8 +26,14 @@ pub(crate) fn take_hotline_frame(
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid header length"))?;
     let header = FrameHeader::from_bytes(header_bytes);
 
-    super::validate_header(&header)
-        .map_err(|msg| io::Error::new(io::ErrorKind::InvalidData, msg))?;
+    match previous {
+        Some((first, remaining)) => {
+            crate::transaction::admission::continuation(first, &header, remaining)
+                .map_err(super::refusal_message)
+        }
+        None => super::validate_header(&header),
+    }
+    .map_err(|msg| io::Error::new(io::ErrorKind::InvalidData, msg))?;
 
     let data_size = usize::try_from(header.data_size)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "frame data size too large"))?;

@@ -7,10 +7,10 @@ use std::time::Duration;
 
 use tokio::io::AsyncRead;
 
-use super::{headers_match, validate_first_header};
 use crate::transaction::{
     FrameHeader,
     MAX_PAYLOAD_SIZE,
+    admission,
     errors::TransactionError,
     frame::{default_timeout, read_frame},
 };
@@ -21,7 +21,6 @@ pub(super) struct StreamingTransactionInit {
     pub first_chunk: Vec<u8>,
     pub remaining: u32,
     pub timeout: Duration,
-    pub max_total: usize,
 }
 
 /// Validate and read the first frame of a streaming transaction.
@@ -30,11 +29,10 @@ pub(super) async fn validate_first_frame<R: AsyncRead + Unpin>(
     timeout: Duration,
     max_limit: usize,
 ) -> Result<(FrameHeader, Vec<u8>, u32), TransactionError> {
-    let (first_hdr, first_chunk) = read_frame(reader, timeout, max_limit).await?;
-
-    // Delegate to shared header validation to keep invariants in one place.
-    validate_first_header(&first_hdr, max_limit)?;
-
+    let (first_hdr, first_chunk) = read_frame(reader, timeout, |header| {
+        admission::first(header, max_limit)
+    })
+    .await?;
     let remaining = first_hdr.total_size - first_hdr.data_size;
     Ok((first_hdr, first_chunk, remaining))
 }
@@ -51,23 +49,7 @@ pub(super) fn build_streaming_transaction<R: AsyncRead + Unpin>(
         remaining: init.remaining,
         offset: 0,
         pending_first: Some(init.first_chunk),
-        max_total: init.max_total,
     }
-}
-
-/// Validate a continuation frame against the first frame header.
-pub(super) const fn validate_continuation_frame(
-    first: &FrameHeader,
-    next: &FrameHeader,
-    remaining: u32,
-) -> Result<(), TransactionError> {
-    if !headers_match(first, next) {
-        return Err(TransactionError::HeaderMismatch);
-    }
-    if next.data_size == 0 || next.data_size > remaining {
-        return Err(TransactionError::SizeMismatch);
-    }
-    Ok(())
 }
 
 /// A single payload fragment from a multi-frame transaction.
@@ -99,7 +81,6 @@ pub struct StreamingTransaction<'a, R> {
     remaining: u32,
     offset: u32,
     pending_first: Option<Vec<u8>>,
-    max_total: usize,
 }
 
 impl<R> StreamingTransaction<'_, R>
@@ -133,9 +114,10 @@ where
             return Ok(None);
         }
 
-        let (next_hdr, chunk) = read_frame(self.reader, self.timeout, self.max_total).await?;
-        validate_continuation_frame(&self.first_header, &next_hdr, self.remaining)?;
-
+        let (next_hdr, chunk) = read_frame(self.reader, self.timeout, |next| {
+            admission::continuation(&self.first_header, next, self.remaining as usize)
+        })
+        .await?;
         let offset = self.offset;
         self.remaining -= next_hdr.data_size;
         self.offset += next_hdr.data_size;
@@ -214,7 +196,6 @@ where
                 first_chunk,
                 remaining,
                 timeout: self.timeout,
-                max_total: self.max_total,
             },
         ))
     }

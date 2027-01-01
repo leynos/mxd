@@ -62,12 +62,19 @@ impl Decoder for HotlineFrameDecoder {
     type Error = io::Error;
 
     fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
-        let Some((header, payload)) = super::take_hotline_frame(src)? else {
+        let previous = self
+            .series
+            .state
+            .as_ref()
+            .map(|state| (&state.first_header, state.remaining));
+        let Some((header, payload)) =
+            super::take_hotline_frame(src, previous).inspect_err(|_| self.series.clear())?
+        else {
             return Ok(None);
         };
 
         let envelope_payload = if self.series.has_active_series() {
-            self.series.continue_series(&header, &payload)?
+            self.series.continue_series(&payload)?
         } else {
             self.series.start(&header, &payload)?
         };
@@ -171,32 +178,11 @@ impl InboundSeriesTracker {
     }
 
     /// Validate and advance an active series by one continuation fragment.
-    fn continue_series(
-        &mut self,
-        header: &crate::transaction::FrameHeader,
-        payload: &[u8],
-    ) -> Result<Vec<u8>, io::Error> {
-        self.ensure_active_series()?;
+    fn continue_series(&mut self, payload: &[u8]) -> Result<Vec<u8>, io::Error> {
         self.fail_if_timed_out()?;
-        self.validate_fragment_consistency(header)?;
         let data_size = payload.len();
         let active_series = self.active_state()?;
         let remaining = active_series.remaining;
-        if data_size == 0 && remaining > 0 {
-            self.clear();
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "continuation fragment made no progress",
-            ));
-        }
-        if data_size > remaining {
-            self.clear();
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "fragment exceeds remaining payload size",
-            ));
-        }
-
         let is_last = data_size == remaining;
         let message_key = active_series.message_key;
         let sequence = active_series.next_sequence;
@@ -218,9 +204,6 @@ impl InboundSeriesTracker {
         continuation_frame_payload(message_key, sequence, IsLast(is_last), payload)
     }
 
-    /// Return an error if no fragment series is currently active.
-    fn ensure_active_series(&self) -> Result<(), io::Error> { self.active_state().map(drop) }
-
     /// Clear state and return an error if the series deadline has elapsed.
     fn fail_if_timed_out(&mut self) -> Result<(), io::Error> {
         let has_timed_out = self
@@ -236,17 +219,6 @@ impl InboundSeriesTracker {
         } else {
             Ok(())
         }
-    }
-
-    /// Delegate header-consistency checks while preserving active state on failure.
-    fn validate_fragment_consistency(
-        &self,
-        header: &crate::transaction::FrameHeader,
-    ) -> Result<(), io::Error> {
-        let active_series = self.active_state()?;
-        // Malformed continuation headers do not consume active-series state.
-        super::validate_fragment_consistency(&active_series.first_header, header)
-            .map_err(|msg| io::Error::new(io::ErrorKind::InvalidData, msg))
     }
 
     /// Return a shared reference to the active series state, or an error.

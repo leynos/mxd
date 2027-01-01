@@ -82,44 +82,6 @@ impl HotlineCodec {
             .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err.to_string()))
     }
 
-    fn append_fragment(
-        state: &mut ReassemblyState,
-        header: &FrameHeader,
-        payload: &[u8],
-    ) -> Result<bool, io::Error> {
-        super::validate_fragment_consistency(&state.first_header, header)
-            .map_err(|msg| io::Error::new(io::ErrorKind::InvalidData, msg))?;
-
-        if header.data_size == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "continuation fragment has zero data size",
-            ));
-        }
-
-        let total_size = usize::try_from(state.first_header.total_size).map_err(|_| {
-            io::Error::new(io::ErrorKind::InvalidData, "frame total size too large")
-        })?;
-        let data_size = usize::try_from(header.data_size)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "frame data size too large"))?;
-        let remaining = total_size.checked_sub(state.payload.len()).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                "reassembly payload exceeds declared total size",
-            )
-        })?;
-        if data_size > remaining {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "fragment exceeds remaining payload size",
-            ));
-        }
-
-        state.payload.extend_from_slice(payload);
-
-        Ok(state.payload.len() == total_size)
-    }
-
     fn missing_reassembly_state() -> io::Error {
         io::Error::new(io::ErrorKind::InvalidData, "missing reassembly state")
     }
@@ -130,13 +92,19 @@ impl Decoder for HotlineCodec {
     type Item = HotlineTransaction;
 
     fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
-        let Some((header, payload)) = super::take_hotline_frame(src)? else {
+        let previous = self.reassembly.as_ref().map(|state| {
+            let remaining = state.first_header.total_size as usize - state.payload.len();
+            (&state.first_header, remaining)
+        });
+        let Some((header, payload)) =
+            super::take_hotline_frame(src, previous).inspect_err(|_| self.reassembly = None)?
+        else {
             return Ok(None);
         };
 
         if let Some(state) = self.reassembly.as_mut() {
-            let is_complete = Self::append_fragment(state, &header, &payload)?;
-            if !is_complete {
+            state.payload.extend_from_slice(&payload);
+            if state.payload.len() != state.first_header.total_size as usize {
                 return Ok(None);
             }
             let completed_state = self
