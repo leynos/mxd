@@ -103,9 +103,9 @@ statistics were measured against that base; after the later rebase onto
 were measured against `766f1a7`; after the final rebase onto `origin/main` at
 `43b9a15` (which includes PR #907's `diesel-cte-ext` 0.4.0-beta1 adoption and
 PR #913), current diff statistics are measured against `43b9a15` (79 files,
-5,964 net code lines, 804 documentation lines and 60 configuration lines after
-the observability repair and CodeScene test refactor); the original budgets and
-escalation decisions remain unchanged.
+5,972 net code lines, 859 documentation lines and 60 configuration lines after
+the observability repair, CodeScene test refactor and review-documentation
+repairs); the original budgets and escalation decisions remain unchanged.
 
 - Files: originally 40 non-ExecPlan files; adjusted to 43 for the task-mandated
   migration guide (`docs/wireframe-v0-3-0-to-v0-4-0-alpha2-migration-guide.md`)
@@ -255,13 +255,13 @@ escalation decisions remain unchanged.
       template with a `-2` suffix. Post-repair gates must be rerun on the
       final tree; focused repair logs
       are listed in Artefacts and notes.
-- [x] D13 tolerance breach: after the observability repair and CodeScene test
-      refactor, the diff against current `origin/main` (`43b9a15`) is 79
-      non-ExecPlan files, 5,964 net code lines (churn 9,948; budget 2,000), 804
-      net documentation lines (churn 2,338; budget 600) and 60 net
-      configuration lines (churn 306; within 150). Files exceed the 43-file
-      budget, code exceeds 2,000 by 3,964 lines, and documentation exceeds 600
-      by 204 lines; the code growth
+- [x] D13 tolerance breach: after the observability repair, CodeScene test
+      refactor and review-documentation repairs, the diff against current
+      `origin/main` (`43b9a15`) is 79 non-ExecPlan files, 5,972 net code lines
+      (churn 9,954; budget 2,000), 859 net documentation lines (churn 2,405;
+      budget 600) and 60 net configuration lines (churn 308; within 150). Files
+      exceed the 43-file budget, code exceeds 2,000 by 3,972 lines, and
+      documentation exceeds 600 by 259 lines; the code growth
       includes the new observability/property test files and metrics test
       helper, and the documentation growth includes ADR-0005 and the
       observability sections. The reviewer
@@ -426,7 +426,9 @@ escalation decisions remain unchanged.
       (11 harnesses verified, 0 failures). Logs use the Artefacts and notes
       `<gate>` template with a `-16` suffix. Counts against `43b9a15` are now
       79 files, 5,964 code lines (churn 9,948), 804 documentation lines and 60
-      configuration lines.
+      configuration lines; later developer-guide and review repairs raise the
+      totals to 79 files, 5,972 code lines (churn 9,954), 859 documentation
+      lines (churn 2,405) and 60 configuration lines (churn 308).
 
 - [x] (2027-01-01) CodeRabbit review repair on `6c19727`: addressed all six
       inline findings (D26). Corrected the fragment-expiry wording in
@@ -1512,3 +1514,10 @@ sequential gates, publication, renewed assessments and merge remain.
   `make check-fmt`, `make markdownlint` (0 issues in 91 files) and
   `cargo check --offline --locked --features "sqlite test-support" --lib` pass;
   the full gate-17 rerun and push follow.
+
+- (2027-01-01) Refresh current statistics after review-documentation repairs:
+  against `43b9a15` the non-ExecPlan diff is 79 files with 5,972 net code lines
+  (churn 9,954), 859 net documentation lines (churn 2,405) and 60 net
+  configuration lines (churn 308). The Tolerances, D13 breach and gate-16
+  progress passages now carry these totals; the full gate-17 rerun on the final
+  tree follows.
