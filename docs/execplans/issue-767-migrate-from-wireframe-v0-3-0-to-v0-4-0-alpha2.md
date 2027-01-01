@@ -7,16 +7,13 @@ be kept up to date as work proceeds.
 
 Status: ACTIVE — CodeRabbit observability repair, CodeScene test refactor,
 ExecPlan wrapping repair, Developer Documentation repair and the formal-review
-encoder/oracle repair (D27) are committed; all 24 local gates passed on the
-gate-17 rerun of the code tree at `f42e896` (`-17.out` logs), and the D27
-repair changes `src/wireframe/codec/frame_tests.rs`, `src/transaction/mod.rs`
-and `src/wireframe/codec/kani.rs` plus the two documentation edits, so the full
-gate suite and hosted CI are rerun on the repair commit; D15 expanded-breach
+encoder/oracle repair (D27) are committed at `9c77ed6`; all 24 local gates
+passed on the gate-18 rerun of `9c77ed6` (`-18.out` logs); D15 expanded-breach
 and D24 deviation acceptances recorded (comment 8285502303, not a GitHub
 approval); renewed ExecPlan, original-issue and proof assessments clear within
 their stated inspection limits; CodeRabbit formal review `6584842394`
-(CHANGES_REQUESTED) is answered by D27, with reconciliation and re-review
-pending; PR 911 ready/merge pending
+(CHANGES_REQUESTED) is answered by D27, with reconciliation, hosted CI on the
+repair head and re-review pending; PR 911 ready/merge pending
 
 Branch: `issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2`
 
@@ -548,6 +545,23 @@ escalation decisions remain unchanged.
     feature set clean; documentation edits to `docs/developers-guide.md` and
     `docs/verification-strategy.md` lint clean. Full gates and hosted CI are
     rerun on the repair commit before the reconciliation reply.
+  - Full gate-18 rerun on the repair tree `9c77ed6` (clean working tree): all
+    24 gates pass. check-fmt, markdownlint (91 files, 0 issues), nixie,
+    interrogate (100.0%), lint-sqlite, lint-postgres, lint-wireframe-only,
+    test-sqlite (710 passed/3 skipped), test-wireframe-only (683 passed/3
+    skipped), test-postgres (625 mxd + 58 test-util passed/3 skipped),
+    test-rstest-bdd-ui (16 passed), test-verification (69 passed/1 skipped),
+    test-fuzz-harness (8 passed), test-concurrency (5 + 3 doctests),
+    test-members (28 passed), test-doc (14 passed/10 ignored), check-loom,
+    test-loom (4 models), test-loom-runner (18 passed), test-spelling-gate (14
+    passed), test-workflow-contracts (436 passed), audit (root manifest: 11
+    allowed warnings and no vulnerability failure; the ignored local
+    `.kani-snapshots` probe again reports its unrelated nested-store failure,
+    which the Makefile does not turn into a failure), check-locked and kani (11
+    harnesses verified, 0 failures). Logs use the Artefacts and notes `<gate>`
+    template with an `-18` suffix. The first invocation was interrupted by the
+    background-task limit after the first 14 gates; the resumed invocation
+    skipped the passed gates and finished through kani.
 
 ## Surprises & discoveries
 
@@ -1470,6 +1484,8 @@ Formal-review repair (D27) focused logs:
 /tmp/oracle-mutation-payload-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out
 ```
 
+Gate-18 rerun logs follow the `<gate>` template above with an `-18` suffix.
+
 ## Interfaces and dependencies
 
 Authorized dependencies: `wireframe = "0.4.0-alpha2"` in `mxd/Cargo.toml`,
@@ -1757,3 +1773,19 @@ sequential gates, publication, renewed assessments and merge remain.
   documentation lines with churn 2,435, 60 configuration lines with churn 306).
   Full gates and hosted CI are rerun on the repair commit before the
   reconciliation reply.
+
+- (2027-01-01) Record the full gate-18 rerun on the repair tree `9c77ed6`: all
+  24 local gates passed, including 710 SQLite tests, 683 wireframe-only tests,
+  625 mxd plus 58 test-util PostgreSQL tests, 16 rstest-bdd UI tests, 69
+  verification tests, 8 fuzz-harness tests, 5 concurrency tests plus 3
+  doctests, 28 member tests, 14 doctests, 4 Loom models, 18 Loom-runner tests,
+  14 spelling-gate tests, 436 workflow-contract tests, 11 Kani harnesses with 0
+  failures, 100.0% interrogate coverage and 0 markdownlint issues in 91 files.
+  The audit gate audited the root manifest (11 allowed warnings, no
+  vulnerability failure) and again probed the ignored local `.kani-snapshots`
+  cache, reporting the unrelated nested-store failure that the Makefile's
+  trailing summary keeps at exit 0. The first gate-18 invocation was stopped by
+  the background-task time limit after the first 14 gates; the resumed
+  invocation skipped the passed gates and completed through `kani`. Status and
+  Progress now carry the result; push, hosted CI on the repair head, the
+  reconciliation reply, renewed candidate-bound assessments and merge remain.
