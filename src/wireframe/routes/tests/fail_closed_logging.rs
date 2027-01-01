@@ -1,9 +1,9 @@
 //! Tests for fail-closed routing diagnostics.
 //!
 //! These cases verify that missing or invalid connection setup state emits a
-//! structured debug event with the fixed error category, operation, transaction
-//! identity and connection identifier, while preserving the existing error
-//! reply and never logging raw frame payloads.
+//! structured warning event and bounded counter sample with the fixed error
+//! category, operation, transaction identity and connection identifier, while
+//! preserving the existing error reply and never logging raw frame payloads.
 
 use std::sync::{
     Arc,
@@ -30,7 +30,11 @@ use crate::{
     wireframe::{
         context::ConnectionState,
         router::WireframeRouter,
-        test_helpers::tracing::{RecordedEvent, RecordingSubscriber},
+        telemetry::ROUTE_FAIL_CLOSED_TOTAL,
+        test_helpers::{
+            metrics::RecordingMetrics,
+            tracing::{RecordedEvent, RecordingSubscriber},
+        },
     },
 };
 
@@ -59,8 +63,13 @@ fn assert_fail_closed_diagnostic(
 ) {
     let diagnostic = events
         .iter()
-        .find(|event| event.level() == Level::DEBUG)
-        .expect("fail-closed debug event");
+        .find(|event| event.message() == Some("transaction routing failed closed"))
+        .expect("fail-closed warning event");
+    assert_eq!(
+        diagnostic.level(),
+        Level::WARN,
+        "fail-closed routing must be visible at warning level"
+    );
     assert_eq!(
         diagnostic.field("operation"),
         Some("route_request"),
@@ -91,6 +100,25 @@ fn assert_fail_closed_diagnostic(
     assert!(
         !events.iter().any(|event| event.field("payload").is_some()),
         "raw frame payloads must not be logged"
+    );
+}
+
+fn assert_fail_closed_metric(metrics: &RecordingMetrics, expected_category: &str) {
+    assert_eq!(
+        metrics.counter_value(
+            ROUTE_FAIL_CLOSED_TOTAL,
+            &[("error_category", expected_category)]
+        ),
+        1,
+        "fail-closed counter increments once for {expected_category}"
+    );
+    assert_eq!(
+        metrics.counter_entries(),
+        vec![(
+            format!("{ROUTE_FAIL_CLOSED_TOTAL}{{error_category={expected_category}}}"),
+            1,
+        )],
+        "fail-closed counter uses only the fixed error_category label"
     );
 }
 
@@ -135,9 +163,12 @@ fn fail_closed_routing_logs_category_without_payload(
     };
     let subscriber = RecordingSubscriber::default();
     let dispatch = tracing::Dispatch::new(subscriber.clone());
-    let response = tracing::dispatcher::with_default(&dispatch, || {
-        rt.block_on(wrapped.call(request))
-            .expect("fail-closed middleware call must succeed")
+    let metrics = RecordingMetrics::new();
+    let response = metrics.scope(|| {
+        tracing::dispatcher::with_default(&dispatch, || {
+            rt.block_on(wrapped.call(request))
+                .expect("fail-closed middleware call must succeed")
+        })
     });
     assert_fail_closed_reply(&response, &calls, include_invalid_state);
     assert_fail_closed_diagnostic(
@@ -145,4 +176,5 @@ fn fail_closed_routing_logs_category_without_payload(
         expected_category,
         include_invalid_state,
     );
+    assert_fail_closed_metric(&metrics, expected_category);
 }

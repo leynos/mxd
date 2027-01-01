@@ -122,13 +122,32 @@ For `create-user`, require the command to exit successfully and print
   teardown to avoid leaking between sessions. The transaction framing adapter
   keeps Hotline's native multi-fragment wire contract while configuring
   explicit inbound Wireframe budgets for one full logical request (20-byte
-  header plus up to 1 MiB of payload). Fragmented requests above that cap are
-  disconnected. If a client pauses a fragmented request for more than five
-  seconds and then resumes it, the server closes the connection instead of
-  routing the partial request. Valid fragmented requests that stay within the
-  cap continue to route normally. Routing error replies preserve transaction
-  IDs and types when a header is available, and routing failures are logged
-  through the existing `tracing` infrastructure with transaction context.
+  header plus up to 1 MiB of payload). A fragmented request must complete
+  within five seconds of its first fragment; when that limit passes the server
+  closes the connection instead of routing the partial request. The server
+  accepts one concurrent fragmented assembly per connection; a second
+  fragmented request on the same connection is rejected and counted as a
+  deserialization failure (the connection closes after repeated failures).
+  Buffered partial requests count against an aggregate per-connection memory
+  budget of 1 MiB plus 64 bytes per active partial; when that budget is
+  exhausted the server rejects the fragmented request without routing it.
+  Fragmented requests above the logical cap are disconnected. Valid fragmented
+  requests that stay within the cap and budget continue to route normally.
+  Routing error replies preserve transaction IDs and types when a header is
+  available. Routing failures emit a `tracing` warning
+  (`transaction routing failed closed`) with `operation`, `connection_id`, `ty`,
+  `id` and a fixed `error_category`, and increment
+  `mxd_route_fail_closed_total{error_category}`. Refused outbound pushes during
+  broadcast and disconnect fan-out emit a warning with only the fixed
+  `OutboundError` variant (`error`) and the numeric `target`, and increment
+  `mxd_outbound_push_refusals_total{error}`; awaited push refusals increment
+  the same counter and are logged by the retrying caller. Wireframe's metrics
+  counters, mxd's adapter counters and all structured logs are inert unless the
+  operator installs a `metrics` recorder and a `tracing` subscriber. The shipped
+  `mxd` and `mxd-wireframe-server` binaries install neither; production
+  subscriber initialization is tracked by issue #683, and the journald strategy
+  is described in the design guide. See the Wireframe library guide for the
+  emitted metrics and log fields.
 - The wireframe adapter automatically detects clients that XOR-encode text
   fields (for example, SynHX with the `encode` toggle enabled). Once detected,
   inbound payloads are decoded and outbound replies are encoded to match the

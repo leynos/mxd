@@ -130,6 +130,20 @@ empty one. Recalculate aggregate budgets so one exact-limit logical request
 plus the entry charge fits, without widening the per-message or 32 KiB physical
 fragment limits. Verify exact-fit, one-over, declared-length mismatch,
 excess/concurrent and abandoned partials, expiry and charge release.
+
+User-visible changes from v0.3.0 for fragmented requests:
+
+- A fragmented request must complete within five seconds of its first
+  fragment; when the limit passes the server closes the connection instead of
+  routing the partial request. This replaces the pause-based wording, which
+  described a timeout measured from the last received fragment.
+- The server accepts one concurrent fragmented assembly per connection; a
+  second fragmented request on the same connection is rejected and counted as a
+  deserialization failure (the connection closes after repeated failures).
+- Buffered partial requests count against an aggregate per-connection memory
+  budget of 1 MiB plus 64 bytes per active partial; when that budget is
+  exhausted the server rejects the fragmented request without routing it.
+
 Single-frame messages bypass the assembly budget; use fragmented messages when
 testing assembly caps over a socket. An independent literal oracle and
 failing-before-fix mutations of the aggregate budget, maximum message size and
@@ -137,6 +151,18 @@ logical cap record that these checks detect drift. A duplicate first frame and
 a continuation whose declared body length differs from the supplied bytes
 retain the original partial and charge until expiry; completion, expiry and
 other rejections release it.
+
+Observability: Wireframe's metrics counters and structured logs, and mxd's
+adapter counters, are no-ops until the operator installs a `metrics` recorder
+and a `tracing` subscriber. The shipped `mxd` and `mxd-wireframe-server`
+binaries install neither; production subscriber initialization is tracked by
+issue #683, with the journald strategy described in the design guide. mxd's
+adapter uses the `metrics` facade directly to emit
+`mxd_outbound_push_refusals_total{error}` (fixed `OutboundError` variant) and
+`mxd_route_fail_closed_total{error_category}`; refused broadcast and disconnect
+fan-out pushes log a warning with only the fixed error variant and numeric
+target, and fail-closed routing logs a warning with transaction context. See
+the Wireframe library guide for the emitted metrics and log fields.
 
 ## Start a test server with the lifecycle harness
 
@@ -207,8 +233,18 @@ the harness; for readiness-failure or custom drain tests, bind manually with
   success-callback rejections increment
   `wireframe_preamble_rejections_total{reason=...}`. The alpha2 connection
   actor logs `connection opened`, `connection closed`, and aborted-connection
-  events; teardown finalization logs at `debug!` or `error!` on panic. mxd's
-  adapter has no metrics recorder dependency of its own, so these counters are
-  no-ops unless the operator installs a `metrics` recorder; the adapter adds
-  structured lifecycle and fail-closed warning events rather than duplicating
-  alpha2 counters.
+  events; teardown finalization logs at `debug!` or `error!` on panic. Alpha2
+  also creates a per-connection `connection` span (`peer_addr`) around stream
+  processing and a `prepared_connection` span (`outcome`, `elapsed_ms`) around
+  prepared connection setup, middleware, processing and teardown, so adapter
+  setup/teardown hooks run inside those spans; the adapter's events carry
+  `connection_id` fields rather than adding a duplicate connection-scoped span
+  whose guard could not cross async boundaries. mxd's adapter adds bounded
+  counters `mxd_outbound_push_refusals_total{error}`,
+  `mxd_route_fail_closed_total{error_category}`, lifecycle info setup/teardown
+  events, and warning events for fail-closed routing and refused pushes; it
+  does not duplicate alpha2 counters. mxd does not install a metrics recorder
+  or tracing subscriber in the `mxd` or `mxd-wireframe-server` binaries (issue
+  #683 owns production subscriber initialization, and metrics backend selection
+  remains a separate design decision), so both upstream counters and adapter
+  counters are no-ops unless an operator or embedding host installs them.

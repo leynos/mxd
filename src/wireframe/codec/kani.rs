@@ -16,10 +16,22 @@ const ORACLE_MAX_DATA_U32: u32 = ORACLE_MAX_FRAME_DATA as u32;
 // that without a lint allowance. See
 // https://github.com/leynos/rust-prover-tools/issues/285.
 const _: () = {
-    assert!(MAX_PAYLOAD_SIZE <= u32::MAX as usize);
-    assert!(MAX_FRAME_DATA <= u32::MAX as usize);
-    assert!(MAX_PAYLOAD_SIZE == ORACLE_MAX_PAYLOAD_SIZE);
-    assert!(MAX_FRAME_DATA == ORACLE_MAX_FRAME_DATA);
+    assert!(
+        MAX_PAYLOAD_SIZE <= u32::MAX as usize,
+        "Max payload size must fit in the 32-bit header total size field"
+    );
+    assert!(
+        MAX_FRAME_DATA <= u32::MAX as usize,
+        "Max frame data size must fit in the 32-bit header data size field"
+    );
+    assert!(
+        MAX_PAYLOAD_SIZE == ORACLE_MAX_PAYLOAD_SIZE,
+        "MAX_PAYLOAD_SIZE must match the independent protocol oracle"
+    );
+    assert!(
+        MAX_FRAME_DATA == ORACLE_MAX_FRAME_DATA,
+        "MAX_FRAME_DATA must match the independent protocol oracle"
+    );
 };
 const KANI_MAX_FRAGMENTS: usize = 2;
 const KANI_MAX_PAYLOAD: usize = ORACLE_MAX_FRAME_DATA * KANI_MAX_FRAGMENTS;

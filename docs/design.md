@@ -800,18 +800,20 @@ handler service with transaction processing logic. This approach was chosen over
 
 The middleware holds:
 
+- `router: WireframeRouter` - The stateless transaction router shared by every
+  connection.
 - `pool: DbPool` - The database connection pool for command handlers.
-- `session: Arc<tokio::sync::Mutex<Session>>` - Per-connection session state
-  tracking authentication and user context.
-- `peer: SocketAddr` - The remote peer address captured during connection
-  setup.
-- `messaging: Arc<dyn OutboundMessaging>` - Outbound messaging adapter used to
-  push server-initiated notifications.
+
+Per-connection session, peer and outbound messaging data are not stored in
+middleware fields. They live in the connection-owned `ConnectionState` created
+during setup and are read through
+`request.connection().state::<ConnectionState>()`.
 
 **Processing pipeline.** When a frame arrives, the middleware:
 
 1. Copies the raw frame bytes from the request envelope.
-2. Uses the peer address captured during connection setup.
+2. Reads the peer address, session and outbound messaging from the connection's
+   `ConnectionState`, failing closed if the state is missing or invalid.
 3. Acquires the session mutex and calls `process_transaction_bytes()` with a
    `RouteContext` that includes outbound messaging.
 4. Replaces the response frame with the reply bytes.
@@ -834,10 +836,10 @@ builder emits structured `tracing` events for parse, command, and processing
 failures with peer, transaction metadata, and error code fields.
 
 **Session state management.** Unlike thread-local storage approaches, which
-fail under Tokio's work-stealing scheduler, the middleware passes the session
-`Arc<Mutex<Session>>` directly through its struct fields. This ensures the same
-session state is accessible regardless of which worker thread processes a given
-frame.
+fail under Tokio's work-stealing scheduler, each connection owns its
+`ConnectionState` and the middleware retrieves the session mutex from that
+state. This ensures the same session state is accessible regardless of which
+worker thread processes a given frame.
 
 The `Session` struct tracks three core pieces of state:
 
@@ -1791,6 +1793,11 @@ as the client IP or username for certain events). Our logging strategy:
 - If not under systemd, we default to console logging (possibly with ANSI
   colouring or plain text). This still uses `tracing`, just with a different
   subscriber (like `fmt::Subscriber` for stderr).
+
+- Production subscriber initialization for the `mxd` and `mxd-wireframe-server`
+  binaries is tracked by issue #683; until it lands, structured logs and
+  `metrics` counters (Wireframe's and mxd's adapter counters) are inert unless
+  an operator or embedding host installs a recorder and subscriber.
 
 By logging to journald, MXD benefits from log rotation, centralized management,
 and the ability to use `journalctl` filtering. It avoids maintaining separate

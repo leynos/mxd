@@ -5,10 +5,9 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: ACTIVE — CodeRabbit/proof and CodeScene advisory repairs applied through
-`7051779`, rebased onto `origin/main` at `43b9a15` with all 24 local gates
-passing on the gate-14 rerun (`-14.out` logs) at `fe10dff`, D15 reviewer
-acceptance recorded (comment 8263705958); PR 911 ready/merge pending
+Status: ACTIVE — CodeRabbit observability repair and all 24 local gates pass on
+the gate-15 rerun (`-15.out` logs); D15 reviewer acceptance recorded (comment
+8263705958) with the new counts disclosed in the PR; PR 911 ready/merge pending
 
 Branch: `issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2`
 
@@ -100,9 +99,10 @@ statistics were measured against that base; after the later rebase onto
 `origin/main` at `766f1a7` (which includes PR #908), current diff statistics
 were measured against `766f1a7`; after the final rebase onto `origin/main` at
 `43b9a15` (which includes PR #907's `diesel-cte-ext` 0.4.0-beta1 adoption and
-PR #913), current diff statistics are measured against `43b9a15` (the same 74
-files, 5,342 code lines and 708 documentation lines, with configuration churn
-304); the original budgets and escalation decisions remain unchanged.
+PR #913), current diff statistics are measured against `43b9a15` (79 files,
+5,955 net code lines, 804 documentation lines and 60 configuration lines after
+the observability repair); the original budgets and escalation decisions remain
+unchanged.
 
 - Files: originally 40 non-ExecPlan files; adjusted to 43 for the task-mandated
   migration guide (`docs/wireframe-v0-3-0-to-v0-4-0-alpha2-migration-guide.md`)
@@ -219,8 +219,9 @@ files, 5,342 code lines and 708 documentation lines, with configuration churn
       (`unmodified_production_builder_serves_two_clients_and_cleans_up`)
       verifies setup/teardown, presence 301/302, plaintext and XOR file-list
       replies, continued service and shutdown without test lifecycle callbacks.
-      Logs: `/tmp/focused-lifecycle-production-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out`
-      and `/tmp/kani-mxd-hardened-final.out`.
+      Logs: the focused lifecycle production log and
+      `/tmp/kani-mxd-hardened-final.out` (the full focused path is in
+      Artefacts and notes).
 - [x] (2026-12-30) The migration guide, users guide, design, developers guide,
       roadmap, verification strategy and docs index are refreshed against
       alpha2 source, including `PreparedApp`/`handle_connection_result`,
@@ -251,14 +252,15 @@ files, 5,342 code lines and 708 documentation lines, with configuration churn
       `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-2.out`.
       Post-repair gates must be rerun on the final tree; focused repair logs
       are listed in Artefacts and notes.
-- [x] D13 tolerance breach: after the final test refactors, the diff against
-      current `origin/main` (`43b9a15`) is 74 non-ExecPlan files, 5,342 net
-      code lines (churn 9,318; budget 2,000), 708 net documentation lines
-      (churn 2,200; budget 600) and 58 net configuration lines (churn 304;
+- [x] D13 tolerance breach: after the observability repair, the diff against
+      current `origin/main` (`43b9a15`) is 79 non-ExecPlan files, 5,955 net
+      code lines (churn 9,939; budget 2,000), 804 net documentation lines
+      (churn 2,338; budget 600) and 60 net configuration lines (churn 306;
       within 150). Files exceed the 43-file budget, code exceeds 2,000 by
-      3,342 lines, and documentation exceeds 600 by 108 lines; the code growth
-      includes the new observability/property test files, and the documentation
-      growth includes ADR-0005 and the observability sections. The reviewer
+      3,955 lines, and documentation exceeds 600 by 204 lines; the code growth
+      includes the new observability/property test files and metrics test
+      helper, and the documentation growth includes ADR-0005 and the
+      observability sections. The reviewer
       accepted the recorded D15 breach on `e6df762` (plan blob
       `bd0c1586e36b79758c934e20546c41edc886893b`, assessment comment
       8263705958, not a GitHub approval); the rebase onto `43b9a15` preserved
@@ -367,6 +369,37 @@ files, 5,342 code lines and 708 documentation lines, with configuration churn
       verified, 0 failures). Logs:
       `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-14.out`.
       The `-13.out` run on `7051779` remains the pre-rebase evidence.
+- [x] (2027-01-01) CodeRabbit observability repair: added
+      `src/wireframe/telemetry.rs` with bounded counters and a fixed
+      `OutboundError` variant label mapping; counted and warned refused
+      broadcast/disconnect pushes and awaited push refusals; promoted
+      fail-closed routing to `warn!` with `mxd_route_fail_closed_total`; added
+      `src/wireframe/test_helpers/metrics.rs` and
+      `src/wireframe/outbound_telemetry_tests.rs` plus updated fail-closed
+      tests; declared `metrics = "0.24.2"` directly (D24); updated the users,
+      Wireframe and migration guides and the design guide observability caveat.
+      Focused tests pass (`/tmp/focus-outbound-767.out`,
+      `/tmp/focus-failclosed-767.out`). The full gate-15 rerun on the final
+      tree passes all 24 gates: check-fmt, markdownlint (91 files, 0 issues),
+      nixie, interrogate (580/580), lint-sqlite, lint-postgres,
+      lint-wireframe-only, test-sqlite (707 passed, 3 skipped),
+      test-wireframe-only (680 passed, 3 skipped), test-postgres (622 mxd + 58
+      test-util passed, 3 skipped), test-rstest-bdd-ui (16 passed),
+      test-verification (69 passed, 1 skipped), test-fuzz-harness (8 passed),
+      test-concurrency (5 + 3 doctests), test-members (28 passed), test-doc
+      (14 passed, 10 ignored across crates), check-loom, test-loom (4 models),
+      test-loom-runner (18 passed), test-spelling-gate (14 passed),
+      test-workflow-contracts (436 passed), audit (the tracked manifests report
+      11 allowed warnings and no vulnerability failure; the working tree also
+      probes the ignored local `.kani-snapshots` cache and reports an unrelated
+      nested-store failure there, which the Makefile does not turn into a
+      failure), check-locked and kani (11 harnesses verified, 0 failures).
+      Logs: `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-15.out`.
+      During the gate-15 run, markdownlint first failed on four spelling
+      errors introduced by this repair
+      (`/tmp/markdownlint-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-15.out`);
+      the spellings were corrected to "initialization", and markdownlint and
+      check-fmt were rerun to pass on the final docs.
 
 ## Surprises & discoveries
 
@@ -661,11 +694,29 @@ files, 5,342 code lines and 708 documentation lines, with configuration churn
   The checked-in development toolchain remains `nightly-2026-12-01`; the
   `+1.95` run used the stable toolchain already installed on the host and did
   not bypass compile admission. Date/Author: 2026-12-30 / assistant.
-- D22. Decision: document alpha2 observability boundaries and add only adapter
-  structured logs, with no metrics exporter or recorder dependency in mxd.
-  Verified from the published alpha2 source: the default `wireframe` feature
-  set enables `metrics`; assembly rejections log `warn!` through
-  `DeserFailureTracker` with fixed contexts
+- D22. Decision: document alpha2 observability boundaries and add adapter
+  structured logs plus bounded adapter counters, without adding a metrics
+  exporter or tracing subscriber to mxd binaries. The CodeRabbit observability
+  review (review `6581452052`) required counters for push refusals and
+  fail-closed routing and warning-level logs, so the adapter now emits
+  `mxd_outbound_push_refusals_total{error}` (fixed `OutboundError` variant
+  label only) and `mxd_route_fail_closed_total{error_category}` through the
+  `metrics` facade, logs refused broadcast/disconnect pushes at `warn!` with
+  only the fixed error variant and numeric target, logs fail-closed routing at
+  `warn!`, and warns for broadcasts with no active targets. Awaited push
+  refusals increment the same counter and are logged by the retrying caller
+  (`push_with_retry_to_peer`). No connection-scoped `tracing` span is added in
+  `on_connection_setup`: upstream alpha2 wraps each connection in `connection`
+  (`peer_addr`) and `prepared_connection` (`outcome`, `elapsed_ms`) spans,
+  adapter events carry `connection_id` fields, and a span guard cannot cross
+  async boundaries. The `mxd` and `mxd-wireframe-server` binaries install no
+  recorder or subscriber (issue #683 owns production subscriber initialization;
+  the metrics backend remains a separate design decision), and the users,
+  Wireframe and migration guides record that both upstream and adapter
+  metrics/logs are inert without operator configuration and cite that
+  deployment path. Verified from the published alpha2 source: the default
+  `wireframe` feature set enables `metrics`; assembly rejections log `warn!`
+  through `DeserFailureTracker` with fixed contexts
   (`message assembly first frame rejected`,
   `message assembly first frame malformed`,
   `message assembly continuation frame rejected`,
@@ -685,7 +736,7 @@ files, 5,342 code lines and 708 documentation lines, with configuration churn
   counters are no-ops unless an operator installs recorders; the adapter adds
   info setup (`connection_id`, `outcome="ready"`), info teardown
   (`connection_id`, `outcome="cleaned"|"dropped"`), warn fail-closed setup
-  (`reason` fixed, `connection_id` when present), debug fail-closed routing
+  (`reason` fixed, `connection_id` when present), warn fail-closed routing
   (`operation="route_request"`, `ty`, `id`, `error_category`, `connection_id`
   when present) and warn unmapped handshake decode (`error_category`) events.
   This provides diagnosis without duplicating upstream counters or adding an
@@ -714,6 +765,23 @@ files, 5,342 code lines and 708 documentation lines, with configuration churn
   tests are assertions, not recorded mutation tests; the three budget mutation
   controls remain separate evidence, and no Kani mutation run is claimed.
   Date/Author: 2026-12-30 / assistant.
+
+- D24. Decision: declare `metrics = "0.24.2"` directly in `mxd/Cargo.toml` so
+  the adapter can emit its bounded counters through the `metrics` facade, as
+  required by the CodeRabbit observability review. `wireframe` 0.4.0-alpha2
+  enables the default `metrics` feature but does not re-export the facade and
+  keeps its push-refusal helpers crate-private, so mxd cannot emit a
+  push-refusal counter without using `metrics` directly. Issue #767's
+  dependency policy ("declare telemetry crates directly only if used") permits
+  this direct use; `test-util` already declares the same optional crate.
+  `metrics 0.24.2` was already resolved in `Cargo.lock` through `wireframe` and
+  `wireframe_testing` (0.24.6), so the lock change only adds the dependency
+  edge to `mxd` and no new crate version enters the lockfile. This is a
+  tolerance deviation from "no crate beyond the two alpha2 Wireframe crates";
+  configuration lines remain within the 150-net-line budget (60 net lines
+  total), no exporter runtime or subscriber is added, and the observability
+  review is the recorded reviewer requirement motivating the deviation.
+  Date/Author: 2027-01-01 / assistant.
 
 ## Outcomes & retrospective
 
@@ -1157,8 +1225,10 @@ Abort lifecycle logs:
 ## Interfaces and dependencies
 
 Authorized dependencies: `wireframe = "0.4.0-alpha2"` in `mxd/Cargo.toml`,
-`wireframe_testing = "0.4.0-alpha2"` in dev-dependencies. No other new
-dependency is authorized. Internally, `HotlineApp` becomes a
+`wireframe_testing = "0.4.0-alpha2"` in dev-dependencies, and (by the
+CodeRabbit observability repair recorded as D24) `metrics = "0.24.2"` in
+`mxd/Cargo.toml` for adapter counters through the `metrics` facade. No other
+new dependency is authorized. Internally, `HotlineApp` becomes a
 `WireframeApp<BincodeSerializer, ConnectionSetupState, Envelope,
 HotlineFrameCodec>`-shaped
 app (exact state type named in implementation), with connection state value
@@ -1300,3 +1370,18 @@ sequential gates, publication, renewed assessments and merge remain.
   against `43b9a15` are 74 files, 5,342 code lines (churn 9,318), 708
   documentation lines (churn 2,200) and 58 configuration lines (churn 304); the
   full gate rerun on the rebased tree is required before merge.
+
+- (2027-01-01) CodeRabbit observability repair: declared `metrics = "0.24.2"`
+  directly (D24) and added bounded adapter counters
+  `mxd_outbound_push_refusals_total{error}` and
+  `mxd_route_fail_closed_total{error_category}`, warning logs for refused
+  pushes and fail-closed routing, and their tests/helpers; amended D22 and
+  updated the users, Wireframe and migration guides and the design
+  observability caveat. Counts against `43b9a15` are now 79 files, 5,955 code
+  lines, 804 documentation lines and 60 configuration lines. The full gate-15
+  rerun passed all 24 gates
+  (`/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-15.out`):
+  test-sqlite 707 passed/3 skipped, test-wireframe-only 680/3, test-postgres
+  622 mxd + 58 test-util/3, test-doc 14 passed/10 ignored, Kani 11 harnesses
+  verified, and markdownlint 91 files with 0 issues. Publication, review
+  responses, renewed assessments and merge remain.

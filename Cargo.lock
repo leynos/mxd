@@ -2420,6 +2420,7 @@ dependencies = [
  "diesel_migrations",
  "futures-util",
  "kani",
+ "metrics",
  "mxd-concurrency",
  "ortho_config",
  "proptest",

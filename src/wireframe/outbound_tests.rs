@@ -30,7 +30,7 @@ pub(super) fn queues() -> (PushQueues<HotlineFrame>, PushHandle<HotlineFrame>) {
 }
 
 #[fixture]
-fn reply() -> Transaction {
+pub(super) fn reply() -> Transaction {
     Transaction {
         header: FrameHeader {
             flags: 0,

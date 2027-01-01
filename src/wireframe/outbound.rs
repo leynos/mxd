@@ -27,7 +27,7 @@ use crate::{
         OutboundTarget,
     },
     transaction::Transaction,
-    wireframe::codec::HotlineFrame,
+    wireframe::{codec::HotlineFrame, telemetry},
 };
 
 /// Per-connection outbound state and disconnect cleanup.
@@ -150,13 +150,9 @@ fn push_disconnect_notifications(sessions: &SessionRegistry<HotlineFrame>, plan:
         let Some(handle) = sessions.get(&ConnectionId::new(connection_id.as_u64())) else {
             continue;
         };
-        if let Err(error) = try_push_frame(&handle, frame.clone(), PushPriority::High) {
-            warn!(
-                ?error,
-                target = connection_id.as_u64(),
-                "disconnect push failed"
-            );
-        }
+        // `try_push_frame` records and logs any refusal; disconnect fan-out is
+        // best-effort, so one refused peer must not stop the rest.
+        let _refusal = try_push_frame(&handle, frame.clone(), PushPriority::High, connection_id);
     }
 }
 
@@ -164,10 +160,23 @@ fn try_push_frame(
     handle: &PushHandle<HotlineFrame>,
     frame: HotlineFrame,
     priority: PushPriority,
+    target: OutboundConnectionId,
 ) -> Result<(), OutboundError> {
-    handle
+    match handle
         .try_push(frame, priority, PushPolicy::ReturnErrorIfFull)
         .map_err(map_push_error)
+    {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            telemetry::record_outbound_push_refusal(&error);
+            warn!(
+                error = telemetry::outbound_error_label(&error),
+                target = target.as_u64(),
+                "outbound push refused"
+            );
+            Err(error)
+        }
+    }
 }
 
 /// Wireframe implementation of outbound messaging over the shared registry.
@@ -224,10 +233,17 @@ impl OutboundMessaging for WireframeOutboundMessaging {
         priority: OutboundPriority,
     ) -> Result<(), OutboundError> {
         let Some(handle) = self.handle_for(target) else {
-            return Err(OutboundError::TargetUnavailable);
+            let error = OutboundError::TargetUnavailable;
+            telemetry::record_outbound_push_refusal(&error);
+            return Err(error);
         };
         let frame = HotlineFrame::OutboundTransaction(message.to_bytes());
-        Self::push_frame(&handle, frame, priority).await
+        let result = Self::push_frame(&handle, frame, priority).await;
+        if let Err(error) = &result {
+            // Callers retry and log awaited pushes with delivery context.
+            telemetry::record_outbound_push_refusal(error);
+        }
+        result
     }
 
     async fn broadcast(
@@ -237,7 +253,13 @@ impl OutboundMessaging for WireframeOutboundMessaging {
     ) -> Result<(), OutboundError> {
         let handles = self.sessions.active_handles();
         if handles.is_empty() {
-            return Err(OutboundError::TargetUnavailable);
+            let error = OutboundError::TargetUnavailable;
+            telemetry::record_outbound_push_refusal(&error);
+            warn!(
+                error = telemetry::outbound_error_label(&error),
+                "outbound broadcast refused: no active connections"
+            );
+            return Err(error);
         }
         let frame = HotlineFrame::OutboundTransaction(message.to_bytes());
         let mut first_error = None;
@@ -245,8 +267,9 @@ impl OutboundMessaging for WireframeOutboundMessaging {
             OutboundPriority::High => PushPriority::High,
             OutboundPriority::Low => PushPriority::Low,
         };
-        for (_, handle) in handles {
-            if let Err(error) = try_push_frame(&handle, frame.clone(), push_priority) {
+        for (connection_id, handle) in handles {
+            let target = OutboundConnectionId::new(connection_id.as_u64());
+            if let Err(error) = try_push_frame(&handle, frame.clone(), push_priority, target) {
                 // Keep delivering to healthy receivers; report the first error
                 // so callers still learn that the broadcast was incomplete.
                 first_error.get_or_insert(error);
@@ -274,3 +297,7 @@ mod tests;
 #[cfg(test)]
 #[path = "outbound_cleanup_tests.rs"]
 mod outbound_cleanup_tests;
+
+#[cfg(test)]
+#[path = "outbound_telemetry_tests.rs"]
+mod outbound_telemetry_tests;

@@ -41,6 +41,7 @@ use crate::{
     wireframe::{
         context::ConnectionState,
         router::{RouteContext as RouterRouteContext, WireframeRouter},
+        telemetry,
     },
 };
 
@@ -56,8 +57,9 @@ fn log_fail_closed(
     connection_id: Option<wireframe::session::ConnectionId>,
     error_category: &'static str,
 ) {
+    telemetry::record_route_fail_closed(error_category);
     let connection_numeric_id = connection_id.map(|connection| connection.as_u64());
-    tracing::debug!(
+    tracing::warn!(
         operation = "route_request",
         connection_id = connection_numeric_id,
         ty,

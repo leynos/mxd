@@ -119,6 +119,21 @@ impl RecordedEvent {
     /// assert_eq!(event.message(), Some("oops"));
     /// ```
     pub(crate) fn message(&self) -> Option<&str> { self.message.as_deref() }
+
+    /// Return the sorted names of every captured field.
+    ///
+    /// # Examples
+    /// ```ignore
+    /// use mxd::wireframe::test_helpers::tracing::capture_single_event;
+    ///
+    /// let event = capture_single_event(|| tracing::warn!(b = 2, a = 1, "oops"));
+    /// assert_eq!(event.field_names(), vec!["a", "b"]);
+    /// ```
+    pub(crate) fn field_names(&self) -> Vec<&str> {
+        let mut names: Vec<&str> = self.fields.keys().map(String::as_str).collect();
+        names.sort_unstable();
+        names
+    }
 }
 
 #[derive(Default)]

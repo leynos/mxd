@@ -1404,18 +1404,29 @@ let upload: StreamingHandler = Arc::new(
     |parts: RequestParts, body: RequestBodyStream, _connection: ConnectionView<'_>| {
         Box::pin(async move {
             let mut reader = RequestBodyReader::new(body);
-            let mut buf = Vec::new();
-            reader.read_to_end(&mut buf).await.ok()?;
-            log::info!("received {} bytes for request {}", buf.len(), parts.id());
+            let mut chunk = [0u8; 8 * 1024];
+            let mut received = 0usize;
+            loop {
+                let read = reader.read(&mut chunk).await.ok()?;
+                if read == 0 {
+                    break;
+                }
+                received += read;
+                // Process chunk[..read] incrementally before pulling more.
+                log::debug!("chunk of {read} bytes for request {}", parts.id());
+            }
+            log::info!("received {received} bytes for request {}", parts.id());
             None
         })
     },
 );
 ```
 
-The `RequestBodyReader` adapter implements `AsyncRead`, allowing protocol
-crates to reuse existing parsers. For raw stream access, use the
-`RequestBodyStream` directly with `StreamExt` methods:
+Consume the body in bounded chunks and handle each chunk before reading the
+next, so memory stays bounded and back-pressure reaches the transport. The
+`RequestBodyReader` adapter implements `AsyncRead`, allowing protocol crates to
+reuse existing parsers. For raw stream access, use the `RequestBodyStream`
+directly with `StreamExt` methods:
 
 ```rust,no_run
 use futures::StreamExt;
@@ -1518,7 +1529,8 @@ fn decode_and_respond<'a>(
         let mut response = next.call(request).await?;
 
         if let Some(Ping(value)) = ping {
-            let bytes = Pong(value + 1).to_bytes().expect("encode Pong");
+            // Ping(255) wraps to Pong(0); the counter is an 8-bit value.
+            let bytes = Pong(value.wrapping_add(1)).to_bytes().expect("encode Pong");
             response.frame_mut().clear();
             response.frame_mut().extend_from_slice(&bytes);
         }
@@ -1529,6 +1541,9 @@ fn decode_and_respond<'a>(
 
 let middleware = from_fn_boxed(decode_and_respond);
 ```
+
+The `Ping` value is an 8-bit counter, so `Ping(255)` wraps to `Pong(0)`; change
+this branch if your protocol defines a different response at the boundary.
 
 The callback receives the request detached from its connection. The
 `ConnectionView` travels on the `Next` continuation and is read with
@@ -2744,6 +2759,16 @@ struct MsgV2 {
     display_name: String,
 }
 
+const MSG_VERSION_V1: u8 = 1;
+const MSG_VERSION_V2: u8 = 2;
+
+/// Envelope carrying an explicit version tag ahead of the encoded body.
+#[derive(bincode::Encode, bincode::BorrowDecode)]
+struct VersionedMessage {
+    version: u8,
+    body: Vec<u8>,
+}
+
 impl From<MsgV1> for MsgV2 {
     fn from(v1: MsgV1) -> Self {
         Self {
@@ -2753,18 +2778,24 @@ impl From<MsgV1> for MsgV2 {
     }
 }
 
-/// Rewrites a version 1 payload to version 2 on either side.
+/// Rewrites a version 1 envelope to version 2 on either side.
 fn upgrade(frame: &mut Vec<u8>) {
-    // Bincode decodes a prefix happily, so check the current version first.
-    if MsgV2::from_bytes(frame).is_ok() {
+    let Ok((envelope, _)) = VersionedMessage::from_bytes(frame) else {
+        return;
+    };
+    if envelope.version != MSG_VERSION_V1 {
         return;
     }
-    if let Ok((legacy, _)) = MsgV1::from_bytes(frame) {
-        let upgraded = MsgV2::from(legacy);
-        let bytes = upgraded.to_bytes().expect("encode MsgV2");
-        frame.clear();
-        frame.extend_from_slice(&bytes);
-    }
+    let Ok((legacy, _)) = MsgV1::from_bytes(&envelope.body) else {
+        return;
+    };
+    let upgraded = VersionedMessage {
+        version: MSG_VERSION_V2,
+        body: MsgV2::from(legacy).to_bytes().expect("encode MsgV2 body"),
+    };
+    let bytes = upgraded.to_bytes().expect("encode VersionedMessage");
+    frame.clear();
+    frame.extend_from_slice(&bytes);
 }
 
 struct UpgradeService<S> {
@@ -2810,9 +2841,10 @@ fn build_app() -> Result<WireframeApp> {
 }
 ```
 
-Note the order of the checks in real code. Bincode happily decodes a prefix, so
-trying the older format first could misread a newer message; test that a
-payload does not already decode as the current version before upgrading it.
+The envelope carries an explicit version tag, and dispatch reads that tag
+before decoding the body. Do not use prefix-decoding success to distinguish
+versions: bincode can decode a prefix of a newer payload as an older struct, so
+a newer message could be misread as a legacy one.
 
 ## Metrics and observability
 

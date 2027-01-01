@@ -95,6 +95,7 @@ pub async fn record_setup_queue_results(
         72,
         &[(FieldId::Name, b"two".to_vec())],
     );
+    let first_start = Instant::now();
     let first_result = match first {
         Ok(tx) => messaging
             .push(OutboundTarget::Current, tx, OutboundPriority::High)
@@ -104,7 +105,7 @@ pub async fn record_setup_queue_results(
     };
     sink.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .push((first_result, Duration::ZERO));
+        .push((first_result, first_start.elapsed()));
     let start = Instant::now();
     let second_result = match second {
         Ok(tx) => timeout(

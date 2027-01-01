@@ -128,5 +128,6 @@ confines scheduling and refusal semantics to the adapter, and aligns
 cancellation-safe cleanup with the connection-owned state model. It prevents a
 slow receiver from turning a best-effort notification into an unbounded wait.
 
-See
-[Design Document: Wireframe outbound push and broadcast policy](../design.md#wireframe-outbound-push-and-broadcast-policy).
+See the [Design Document: Wireframe outbound push and broadcast policy][design].
+
+[design]: ../design.md#wireframe-outbound-push-and-broadcast-policy
