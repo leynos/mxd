@@ -103,7 +103,7 @@ jobs:
       ${{ (vars.UBICLOUD_RUNNERS == 'off'
       || github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
+      && 'ubuntu-24.04' || 'ubicloud-standard-2' }}
     # Ceiling: the slowest cold leg before the UI gate existed (24 min, run
     # 36971925629 on this lane's first Ubicloud run) plus the 30 min that
     # `make test-rstest-bdd-ui` may take, whose profile sets
@@ -342,7 +342,7 @@ jobs:
       ${{ (vars.UBICLOUD_RUNNERS == 'off'
       || github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
+      && 'ubuntu-24.04' || 'ubicloud-standard-2' }}
     # Ceiling: twice the slowest observed run, rounded up to 5 (28 min, run 36971925629 on
     # this lane's first Ubicloud run). Provisional: the run restored the cargo registry
     # cache but found no compiled-artefact cache, so it is close to a cold build, and
