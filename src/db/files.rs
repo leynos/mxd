@@ -1,7 +1,7 @@
 //! File hierarchy and ACL repository helpers.
-#[path = "file_legacy_visibility.rs"]
-mod legacy_visibility;
 
+#[path = "file_visibility.rs"]
+mod visibility;
 use cfg_if::cfg_if;
 use diesel::{
     OptionalExtension,
@@ -12,9 +12,9 @@ use diesel::{
     sql_types::{Integer, Nullable, Text},
 };
 use diesel_async::RunQueryDsl;
-use legacy_visibility::list_legacy_visible_root_files_for_user;
 use thiserror::Error;
 use tracing::{debug, info};
+pub use visibility::list_visible_root_file_nodes_for_user;
 
 #[cfg(all(feature = "sqlite", not(feature = "returning_clauses_for_sqlite_3_35")))]
 use super::insert::fetch_last_insert_rowid;
@@ -29,7 +29,6 @@ use crate::models::{
     NewPermission,
     NewResourcePermission,
     NewUserGroup,
-    VisibleFileNode,
 };
 const RESOURCE_TYPE_FILE_NODE: &str = "file_node";
 const PRINCIPAL_USER: &str = "user";
@@ -332,68 +331,4 @@ pub async fn resolve_alias_target(
         Some(alias_target_id) => get_file_node(conn, alias_target_id).await,
         None => Ok(None),
     }
-}
-
-/// List the visible top-level file nodes for the selected user.
-/// Visibility is granted by protocol privilege code `2` (*Download File*)
-/// either directly to the user or indirectly via one of their groups.
-///
-/// # Errors
-/// Returns any error produced by the database.
-#[must_use = "handle the result"]
-pub async fn list_visible_root_file_nodes_for_user(
-    conn: &mut DbConnection,
-    user_id: i32,
-) -> QueryResult<Vec<VisibleFileNode>> {
-    use crate::schema::{
-        file_nodes::dsl as f,
-        permissions::dsl as p,
-        resource_permissions::dsl as rp,
-        user_groups::dsl as ug,
-    };
-
-    let group_ids = ug::user_groups
-        .filter(ug::user_id.eq(user_id))
-        .select(ug::group_id);
-
-    let visible = f::file_nodes
-        .inner_join(
-            rp::resource_permissions.on(rp::resource_type
-                .eq(RESOURCE_TYPE_FILE_NODE)
-                .and(rp::resource_id.eq(f::id))),
-        )
-        .inner_join(p::permissions.on(p::id.eq(rp::permission_id)))
-        .filter(f::parent_id.is_null())
-        .filter(p::code.eq(DOWNLOAD_FILE_PERMISSION_CODE))
-        .filter(
-            rp::principal_type
-                .eq(PRINCIPAL_USER)
-                .and(rp::principal_id.eq(user_id))
-                .or(rp::principal_type
-                    .eq(PRINCIPAL_GROUP)
-                    .and(rp::principal_id.eq_any(group_ids))),
-        )
-        .select((f::id, f::name, f::kind))
-        .distinct()
-        .order(f::name.asc())
-        .load::<VisibleFileNode>(conn)
-        .await?;
-    let legacy_visible = list_legacy_visible_root_files_for_user(conn, user_id).await?;
-    let mut merged = visible;
-    let modern_keys = merged
-        .iter()
-        .map(|node| (node.name.clone(), node.kind.clone()))
-        .collect::<std::collections::BTreeSet<_>>();
-    merged.extend(
-        legacy_visible
-            .into_iter()
-            .filter(|node| !modern_keys.contains(&(node.name.clone(), node.kind.clone()))),
-    );
-    merged.sort_by(|left, right| left.name.cmp(&right.name).then(left.kind.cmp(&right.kind)));
-    debug!(
-        user_id,
-        file_count = merged.len(),
-        "visibility query completed"
-    );
-    Ok(merged)
 }
