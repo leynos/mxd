@@ -18,6 +18,7 @@ use super::{DbConnection, apply_migrations};
 
 #[cfg(feature = "postgres")]
 mod postgres_tests;
+mod properties;
 #[cfg(feature = "sqlite")]
 mod sqlite_tests;
 
