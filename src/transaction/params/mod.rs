@@ -231,26 +231,23 @@ pub fn decode_params_map(buf: &[u8]) -> Result<HashMap<FieldId, Vec<Vec<u8>>>, T
 /// Returns [`TransactionError::PayloadTooLarge`] if the number of parameters
 /// or any data length exceeds `u16::MAX`.
 #[must_use = "use the encoded bytes"]
-#[expect(clippy::big_endian_bytes, reason = "network protocol uses big-endian")]
 pub fn encode_params<T: AsRef<[u8]>>(params: &[(FieldId, T)]) -> Result<Vec<u8>, TransactionError> {
-    let mut buf = Vec::new();
-    buf.extend_from_slice(
-        &u16::try_from(params.len())
-            .map_err(|_| TransactionError::PayloadTooLarge)?
-            .to_be_bytes(),
-    );
-    for (id, data) in params {
-        let raw: u16 = (*id).into();
-        let data_bytes = data.as_ref();
-        buf.extend_from_slice(&raw.to_be_bytes());
-        buf.extend_from_slice(
-            &u16::try_from(data_bytes.len())
-                .map_err(|_| TransactionError::PayloadTooLarge)?
-                .to_be_bytes(),
-        );
-        buf.extend_from_slice(data_bytes);
-    }
-    Ok(buf)
+    encode::with_limit(params, usize::MAX)
+}
+
+mod encode;
+
+/// Encode a present parameter block for a buffered transaction.
+///
+/// An empty input emits a zero count. Callers that omit empty blocks must
+/// decide that before calling this function.
+///
+/// # Errors
+/// Returns `PayloadTooLarge` for invalid wire lengths or an oversized block.
+pub(crate) fn encode_buffered_params<T: AsRef<[u8]>>(
+    params: &[(FieldId, T)],
+) -> Result<Vec<u8>, TransactionError> {
+    encode::with_limit(params, super::MAX_PAYLOAD_SIZE)
 }
 
 /// Retrieve the first value for `field` from a parameter map.

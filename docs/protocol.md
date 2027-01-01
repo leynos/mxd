@@ -141,6 +141,18 @@ ______________________________________________________________________
 
 ______________________________________________________________________
 
+### Buffered parameter admission
+
+Buffered requests and replies use `encode_buffered_params` for present blocks.
+The two-byte count, four bytes per field and borrowed values must fit together
+in 1 MiB. Checked addition and the 16-bit wire limits apply before allocating
+the output. A temporary list retains each borrowed slice so a second conversion
+cannot change its length. The limit excludes that metadata and source
+allocations such as packed roster records. There is no incremental byte
+allowance to maintain, so a mutable budget collector would duplicate the size
+check. The public `encode_params` retains its wire limits without the buffered
+ceiling. Streaming transfers retain their own limits.
+
 ### 4 Reply semantics
 
 - A reply **must** keep the original `ID`, set **Is-reply = 1**, and fill

@@ -30,7 +30,7 @@ use crate::{
         MAX_PAYLOAD_SIZE,
         Transaction,
         TransactionError,
-        encode_params,
+        encode_buffered_params,
         validate_payload_parts,
     },
 };
@@ -51,7 +51,7 @@ pub struct HotlineTransaction {
 impl HotlineTransaction {
     /// Build a parameter-encoded request transaction.
     ///
-    /// The payload is encoded using [`crate::transaction::encode_params`] and
+    /// The payload is encoded using the buffered parameter encoder and
     /// validated using the shared parameter validation rules.
     ///
     /// # Errors
@@ -79,7 +79,7 @@ impl HotlineTransaction {
 
     /// Build a parameter-encoded reply transaction mirroring a request.
     ///
-    /// The payload is encoded using [`crate::transaction::encode_params`] and
+    /// The payload is encoded using the buffered parameter encoder and
     /// validated using the shared parameter validation rules.
     ///
     /// # Errors
@@ -115,12 +115,9 @@ impl HotlineTransaction {
         let payload = if params.is_empty() {
             Vec::new()
         } else {
-            encode_params(params)?
+            encode_buffered_params(params)?
         };
         let total_size = payload.len();
-        if total_size > MAX_PAYLOAD_SIZE {
-            return Err(TransactionError::PayloadTooLarge);
-        }
         header.total_size =
             u32::try_from(total_size).map_err(|_| TransactionError::PayloadTooLarge)?;
         header.data_size = header.total_size;

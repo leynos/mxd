@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{
     field_id::FieldId,
-    transaction::{TransactionError, decode_params, encode_params},
+    transaction::{TransactionError, decode_params, encode_buffered_params},
     wireframe::connection::HandshakeMetadata,
 };
 
@@ -82,7 +82,7 @@ impl XorCompatibility {
 
         if should_xor {
             let transformed = xor_params(&params);
-            let encoded = encode_params(&transformed)?;
+            let encoded = encode_buffered_params(&transformed)?;
             if !enabled {
                 self.enable();
             }
@@ -107,7 +107,7 @@ impl XorCompatibility {
             return Ok(payload.to_vec());
         }
         let transformed = xor_params(&params);
-        encode_params(&transformed)
+        encode_buffered_params(&transformed)
     }
 }
 
@@ -175,7 +175,7 @@ mod tests {
     use crate::transaction::decode_params;
 
     fn build_payload(params: &[(FieldId, &[u8])]) -> Vec<u8> {
-        match encode_params(params) {
+        match encode_buffered_params(params) {
             Ok(payload) => payload,
             Err(err) => panic!("payload encodes: {err}"),
         }

@@ -32,7 +32,7 @@ use crate::{
     },
     privileges::Privileges,
     server::outbound::{OutboundMessaging, OutboundPriority, OutboundTarget, OutboundTransport},
-    transaction::{FrameHeader, Transaction, encode_params},
+    transaction::{FrameHeader, Transaction, encode_buffered_params},
 };
 
 impl Command {
@@ -70,7 +70,7 @@ impl Command {
                     .iter()
                     .map(|f| (FieldId::FileName, f.name.as_bytes()))
                     .collect();
-                let payload = encode_params(&params)?;
+                let payload = encode_buffered_params(&params)?;
                 Ok(Transaction {
                     header: reply_header(&header_reply, 0, payload.len()),
                     payload,

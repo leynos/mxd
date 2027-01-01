@@ -26,6 +26,7 @@ pub use frame::{
     write_u16,
     write_u32,
 };
+pub(crate) use params::encode_buffered_params;
 pub use params::{
     decode_params,
     decode_params_map,
