@@ -5,9 +5,10 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: ACTIVE — CodeRabbit observability repair and all 24 local gates pass on
-the gate-15 rerun (`-15.out` logs); D15 reviewer acceptance recorded (comment
-8263705958) with the new counts disclosed in the PR; PR 911 ready/merge pending
+Status: ACTIVE — CodeRabbit observability repair, CodeScene test refactor and
+all 24 local gates pass on the gate-16 rerun (`-16.out` logs); D15 reviewer
+acceptance recorded (comment 8263705958) with the new counts disclosed in the
+PR; PR 911 ready/merge pending
 
 Branch: `issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2`
 
@@ -100,9 +101,9 @@ statistics were measured against that base; after the later rebase onto
 were measured against `766f1a7`; after the final rebase onto `origin/main` at
 `43b9a15` (which includes PR #907's `diesel-cte-ext` 0.4.0-beta1 adoption and
 PR #913), current diff statistics are measured against `43b9a15` (79 files,
-5,955 net code lines, 804 documentation lines and 60 configuration lines after
-the observability repair); the original budgets and escalation decisions remain
-unchanged.
+5,964 net code lines, 804 documentation lines and 60 configuration lines after
+the observability repair and CodeScene test refactor); the original budgets and
+escalation decisions remain unchanged.
 
 - Files: originally 40 non-ExecPlan files; adjusted to 43 for the task-mandated
   migration guide (`docs/wireframe-v0-3-0-to-v0-4-0-alpha2-migration-guide.md`)
@@ -252,19 +253,20 @@ unchanged.
       `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-2.out`.
       Post-repair gates must be rerun on the final tree; focused repair logs
       are listed in Artefacts and notes.
-- [x] D13 tolerance breach: after the observability repair, the diff against
-      current `origin/main` (`43b9a15`) is 79 non-ExecPlan files, 5,955 net
-      code lines (churn 9,939; budget 2,000), 804 net documentation lines
-      (churn 2,338; budget 600) and 60 net configuration lines (churn 306;
-      within 150). Files exceed the 43-file budget, code exceeds 2,000 by
-      3,955 lines, and documentation exceeds 600 by 204 lines; the code growth
+- [x] D13 tolerance breach: after the observability repair and CodeScene test
+      refactor, the diff against current `origin/main` (`43b9a15`) is 79
+      non-ExecPlan files, 5,964 net code lines (churn 9,948; budget 2,000), 804
+      net documentation lines (churn 2,338; budget 600) and 60 net
+      configuration lines (churn 306; within 150). Files exceed the 43-file
+      budget, code exceeds 2,000 by 3,964 lines, and documentation exceeds 600
+      by 204 lines; the code growth
       includes the new observability/property test files and metrics test
       helper, and the documentation growth includes ADR-0005 and the
       observability sections. The reviewer
       accepted the recorded D15 breach on `e6df762` (plan blob
       `bd0c1586e36b79758c934e20546c41edc886893b`, assessment comment
       8263705958, not a GitHub approval); the rebase onto `43b9a15` preserved
-      the code and documentation totals and raised configuration churn to 304;
+      the code and documentation totals and raised configuration churn to 306;
       no threshold was silently changed.
 - [~] (2026-12-30) Post-delivery CI/review repair: fixed Kani's
       `queries overflow the depth limit` with `#![recursion_limit = "256"]`;
@@ -400,6 +402,30 @@ unchanged.
       (`/tmp/markdownlint-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-15.out`);
       the spellings were corrected to "initialization", and markdownlint and
       check-fmt were rerun to pass on the final docs.
+- [x] (2027-01-01) CodeScene review repair: the hosted CodeScene review on
+      `8823d6b` failed `CODE_HEALTH` because
+      `src/wireframe/outbound_telemetry_tests.rs` scored 8.94 for code
+      duplication and one large method. Refactored the test module by merging
+      the two missing-target tests into one parameterized `rstest` and
+      extracting `refusal_queues`, `drive_refusal` and
+      `expected_refusal_error`; `cs check src/wireframe/outbound_telemetry_tests.rs`
+      now scores 10.00 (326 lines), with no coverage removed. The focused test
+      filter passes (7 passed). The full gate-16 rerun on the final tree passes
+      all 24 gates: check-fmt, markdownlint, nixie, interrogate,
+      lint-sqlite, lint-postgres, lint-wireframe-only, test-sqlite (707 passed,
+      3 skipped), test-wireframe-only (680 passed, 3 skipped), test-postgres
+      (622 mxd + 58 test-util passed, 3 skipped), test-rstest-bdd-ui
+      (16 passed), test-verification (69 passed, 1 skipped),
+      test-fuzz-harness (8 passed), test-concurrency (5 + 3 doctests),
+      test-members (28 passed), test-doc (14 passed, 10 ignored),
+      check-loom, test-loom (4 models), test-loom-runner (18 passed),
+      test-spelling-gate (14 passed), test-workflow-contracts (436 passed),
+      audit (11 allowed warnings; the ignored local `.kani-snapshots` probe
+      still reports an unrelated nested-store failure), check-locked and kani
+      (11 harnesses verified, 0 failures). Logs:
+      `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-16.out`.
+      Counts against `43b9a15` are now 79 files, 5,964 code lines (churn
+      9,948), 804 documentation lines and 60 configuration lines.
 
 ## Surprises & discoveries
 
@@ -1385,3 +1411,16 @@ sequential gates, publication, renewed assessments and merge remain.
   622 mxd + 58 test-util/3, test-doc 14 passed/10 ignored, Kani 11 harnesses
   verified, and markdownlint 91 files with 0 issues. Publication, review
   responses, renewed assessments and merge remain.
+
+- (2027-01-01) CodeScene test refactor: the hosted CodeScene review on
+  `8823d6b` failed `CODE_HEALTH` on `src/wireframe/outbound_telemetry_tests.rs`
+  (duplication and a large method). Merged the two missing-target tests into a
+  single parameterized `rstest` and extracted shared refusal helpers, raising
+  the file score to 10.00 with 326 lines and no lost coverage. Counts against
+  `43b9a15` are now 79 files, 5,964 code lines (churn 9,948), 804 documentation
+  lines and 60 configuration lines. The full gate-16 rerun passed all 24 gates
+  (`/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-16.out`):
+  test-sqlite 707 passed/3 skipped, test-wireframe-only 680/3, test-postgres
+  622 mxd + 58 test-util/3, test-doc 14 passed/10 ignored, Kani 11 harnesses
+  verified, and markdownlint 0 issues. Publication, review responses, renewed
+  assessments and merge remain.

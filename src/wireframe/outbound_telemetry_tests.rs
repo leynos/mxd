@@ -6,7 +6,10 @@
 
 use rstest::rstest;
 use tokio::runtime::Runtime;
-use wireframe::{push::PushQueues, session::ConnectionId};
+use wireframe::{
+    push::{PushHandle, PushQueues},
+    session::ConnectionId,
+};
 
 use super::{
     OutboundConnectionId,
@@ -128,66 +131,65 @@ fn assert_refusal_metric(metrics: &RecordingMetrics, expected_error: &str) {
     );
 }
 
-fn block_on_scoped<T>(
+fn capture_outcome<T>(
     rt: &Runtime,
-    metrics: &RecordingMetrics,
-    subscriber: &RecordingSubscriber,
     future: impl std::future::Future<Output = T>,
-) -> T {
+) -> (T, Vec<RecordedEvent>, RecordingMetrics) {
+    let subscriber = RecordingSubscriber::default();
+    let metrics = RecordingMetrics::new();
     let dispatch = tracing::Dispatch::new(subscriber.clone());
-    metrics.scope(|| tracing::dispatcher::with_default(&dispatch, || rt.block_on(future)))
+    let outcome =
+        metrics.scope(|| tracing::dispatcher::with_default(&dispatch, || rt.block_on(future)));
+    (outcome, subscriber.take_events(), metrics)
+}
+
+enum MissingTargetCall {
+    PushCurrent,
+    Broadcast,
+}
+
+impl MissingTargetCall {
+    async fn call(
+        self,
+        messaging: &WireframeOutboundMessaging,
+        reply: Transaction,
+    ) -> Result<(), OutboundError> {
+        match self {
+            Self::PushCurrent => {
+                messaging
+                    .push(OutboundTarget::Current, reply, OutboundPriority::High)
+                    .await
+            }
+            Self::Broadcast => messaging.broadcast(reply, OutboundPriority::High).await,
+        }
+    }
 }
 
 #[rstest]
-fn broadcast_without_handles_warns_and_counts_target_unavailable(reply: Transaction) {
+#[case::broadcast(MissingTargetCall::Broadcast, Some(BROADCAST_REFUSAL_MESSAGE))]
+#[case::push_current(MissingTargetCall::PushCurrent, None)]
+fn missing_target_telemetry(
+    reply: Transaction,
+    #[case] call: MissingTargetCall,
+    #[case] expected_message: Option<&str>,
+) {
     let rt = Runtime::new().expect("runtime");
     let messaging = WireframeOutboundMessaging::new(OutboundConnectionId::new(1), sessions());
-    let subscriber = RecordingSubscriber::default();
-    let metrics = RecordingMetrics::new();
-    let error = block_on_scoped(
-        &rt,
-        &metrics,
-        &subscriber,
-        messaging.broadcast(reply, OutboundPriority::High),
-    )
-    .expect_err("empty registry");
+    let (result, events, metrics) = capture_outcome(&rt, call.call(&messaging, reply));
+    let error = result.expect_err("missing target must be refused");
     assert_eq!(
         error,
         OutboundError::TargetUnavailable,
-        "broadcast without live connections must report the target unavailable"
+        "a missing target must report the target unavailable"
     );
-    let events = subscriber.take_events();
-    assert_refusal_diagnostic(
-        &events,
-        BROADCAST_REFUSAL_MESSAGE,
-        "TargetUnavailable",
-        None,
-    );
-    assert_refusal_metric(&metrics, "TargetUnavailable");
-}
-
-#[rstest]
-fn push_without_handle_counts_target_unavailable_without_warning(reply: Transaction) {
-    let rt = Runtime::new().expect("runtime");
-    let messaging = WireframeOutboundMessaging::new(OutboundConnectionId::new(1), sessions());
-    let subscriber = RecordingSubscriber::default();
-    let metrics = RecordingMetrics::new();
-    let error = block_on_scoped(
-        &rt,
-        &metrics,
-        &subscriber,
-        messaging.push(OutboundTarget::Current, reply, OutboundPriority::High),
-    )
-    .expect_err("missing handle");
-    assert_eq!(
-        error,
-        OutboundError::TargetUnavailable,
-        "push without a registered handle must report the target unavailable"
-    );
-    assert!(
-        subscriber.take_events().is_empty(),
-        "awaited pushes are logged by the retrying caller, not the adapter"
-    );
+    if let Some(message) = expected_message {
+        assert_refusal_diagnostic(&events, message, "TargetUnavailable", None);
+    } else {
+        assert!(
+            events.is_empty(),
+            "awaited pushes are logged by the retrying caller, not the adapter"
+        );
+    }
     assert_refusal_metric(&metrics, "TargetUnavailable");
 }
 
@@ -203,36 +205,25 @@ fn awaited_push_refusal_is_counted_once(reply: Transaction) {
         "closed handle should register"
     );
     let messaging = WireframeOutboundMessaging::new(id, sessions);
-    let subscriber = RecordingSubscriber::default();
-    let metrics = RecordingMetrics::new();
-    let error = block_on_scoped(
+    let (result, events, metrics) = capture_outcome(
         &rt,
-        &metrics,
-        &subscriber,
         messaging.push(OutboundTarget::Current, reply, OutboundPriority::Low),
-    )
-    .expect_err("closed lane must refuse the awaited push");
+    );
+    let error = result.expect_err("closed lane must refuse the awaited push");
     assert_eq!(
         error,
         OutboundError::QueueClosed,
         "a closed lane must map to QueueClosed"
     );
     assert!(
-        subscriber.take_events().is_empty(),
+        events.is_empty(),
         "awaited push refusals are logged by the caller with retry context"
     );
     assert_refusal_metric(&metrics, "QueueClosed");
 }
 
-#[rstest]
-#[case::queue_full("QueueFull")]
-#[case::closed("QueueClosed")]
-#[case::rate_limited("RateLimited")]
-#[case::frame_too_large("FrameTooLarge")]
-fn broadcast_refusals_warn_and_count_each_fixed_variant(#[case] expected_error: &str) {
-    let rt = Runtime::new().expect("runtime");
-    let sessions = sessions();
-    let (queues, handle) = match expected_error {
+fn refusal_queues(case: &str) -> (Option<PushQueues<HotlineFrame>>, PushHandle<HotlineFrame>) {
+    match case {
         "QueueFull" => {
             let (queues, handle) = queues();
             (Some(queues), handle)
@@ -262,37 +253,34 @@ fn broadcast_refusals_warn_and_count_each_fixed_variant(#[case] expected_error: 
             (Some(queues), handle)
         }
         other => panic!("unhandled case {other}"),
-    };
-    let target = OutboundConnectionId::new(41);
-    assert!(
-        sessions.insert(ConnectionId::new(target.as_u64()), &handle),
-        "refusing handle should register"
-    );
-    let messaging = WireframeOutboundMessaging::new(target, sessions);
-    let subscriber = RecordingSubscriber::default();
-    let metrics = RecordingMetrics::new();
-    let error = block_on_scoped(&rt, &metrics, &subscriber, async {
-        if expected_error == "QueueFull" {
-            handle
-                .push_high_priority(HotlineFrame::OutboundTransaction(
-                    refusal_frame().to_bytes(),
-                ))
-                .await
-                .expect("fill the refusing lane");
-        }
-        if expected_error == "RateLimited" {
-            messaging
-                .broadcast(refusal_frame(), OutboundPriority::High)
-                .await
-                .expect("first broadcast spends the only permit");
-        }
-        messaging
+    }
+}
+
+async fn drive_refusal(
+    messaging: &WireframeOutboundMessaging,
+    handle: &PushHandle<HotlineFrame>,
+    case: &str,
+) -> Result<(), OutboundError> {
+    match case {
+        "QueueFull" => handle
+            .push_high_priority(HotlineFrame::OutboundTransaction(
+                refusal_frame().to_bytes(),
+            ))
+            .await
+            .expect("fill the refusing lane"),
+        "RateLimited" => messaging
             .broadcast(refusal_frame(), OutboundPriority::High)
             .await
-            .expect_err("refusing broadcast must fail")
-    });
-    drop(queues);
-    let expected_variant = match expected_error {
+            .expect("first broadcast spends the only permit"),
+        _ => {}
+    }
+    messaging
+        .broadcast(refusal_frame(), OutboundPriority::High)
+        .await
+}
+
+fn expected_refusal_error(case: &str) -> OutboundError {
+    match case {
         "QueueFull" => OutboundError::QueueFull,
         "QueueClosed" => OutboundError::QueueClosed,
         "RateLimited" => OutboundError::RateLimited,
@@ -301,12 +289,33 @@ fn broadcast_refusals_warn_and_count_each_fixed_variant(#[case] expected_error: 
             max: 4,
         },
         other => panic!("unhandled case {other}"),
-    };
+    }
+}
+
+#[rstest]
+#[case::queue_full("QueueFull")]
+#[case::closed("QueueClosed")]
+#[case::rate_limited("RateLimited")]
+#[case::frame_too_large("FrameTooLarge")]
+fn broadcast_refusals_warn_and_count_each_fixed_variant(#[case] expected_error: &str) {
+    let rt = Runtime::new().expect("runtime");
+    let sessions = sessions();
+    let (queues, handle) = refusal_queues(expected_error);
+    let target = OutboundConnectionId::new(41);
+    assert!(
+        sessions.insert(ConnectionId::new(target.as_u64()), &handle),
+        "refusing handle should register"
+    );
+    let messaging = WireframeOutboundMessaging::new(target, sessions);
+    let (result, events, metrics) =
+        capture_outcome(&rt, drive_refusal(&messaging, &handle, expected_error));
+    drop(queues);
+    let error = result.expect_err("refusing broadcast must fail");
     assert_eq!(
-        error, expected_variant,
+        error,
+        expected_refusal_error(expected_error),
         "refusal reason {expected_error} must map to its OutboundError variant"
     );
-    let events = subscriber.take_events();
     assert_refusal_diagnostic(
         &events,
         PUSH_REFUSAL_MESSAGE,
