@@ -249,9 +249,9 @@ escalation decisions remain unchanged.
       cases), `make test-workflow-contracts` (436 passed), `make audit` (11
       allowed warnings), `make check-locked` and Kani (11 harnesses verified,
       0 failures, 179s) pass on the pre-repair tree `61a167e`, byte-identical
-      to published `5c417a04`. Logs:
-      `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-2.out`.
-      Post-repair gates must be rerun on the final tree; focused repair logs
+      to published `5c417a04`. Logs use the Artefacts and notes `<gate>`
+      template with a `-2` suffix. Post-repair gates must be rerun on the
+      final tree; focused repair logs
       are listed in Artefacts and notes.
 - [x] D13 tolerance breach: after the observability repair and CodeScene test
       refactor, the diff against current `origin/main` (`43b9a15`) is 79
@@ -282,11 +282,9 @@ escalation decisions remain unchanged.
       supplied by PR #909. Local Kani (9 harnesses), SQLite (667), PostgreSQL
       (586 plus 58), wireframe-only (640), lint, Loom and metadata gates pass
       after the rebase. Post-assessment repairs added the independent budget
-      oracle and three failing-before-fix mutation controls
-      (`/tmp/budget-mutation-aggregate-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out`,
-      `/tmp/budget-mutation-max-size-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out`,
-      `/tmp/budget-mutation-logical-cap-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out`),
-      the unmodified production builder two-client test, hardened Kani
+      oracle and three failing-before-fix mutation controls (logs listed in
+      the Artefacts and notes budget-mutation block), the unmodified
+      production builder two-client test, hardened Kani
       assertions and verification docs, an explicit `OutboundError` variant
       tolerance, and corrected roadmap 1.7.2 ownership. Local Kani now verifies
       11 hardened harnesses (`/tmp/kani-mxd-hardened-final.out`).
@@ -299,8 +297,9 @@ escalation decisions remain unchanged.
       module-level docs; documented `OutboundError::RateLimited` and
       `FrameTooLarge` in the developers guide; added ADR-0005 and the design
       outbound policy section; documented alpha2 observability boundaries in
-      the users and migration guides; added structured setup/teardown/fail-closed
-      and unmapped-decode logs; added budget sequence and aggregate arithmetic
+      the users and migration guides; added structured
+      setup/teardown/fail-closed and unmapped-decode logs; added budget
+      sequence and aggregate arithmetic
       `proptest` suites plus an at-most-once cleanup property test; corrected
       the verification-strategy framing/compatibility harness inventory and
       recorded the removed Loom model's rationale. Focused tests pass
@@ -330,9 +329,9 @@ escalation decisions remain unchanged.
       allowed warnings on the tracked manifests; in this working tree it also
       probes the ignored local `.kani-snapshots` Kani cache and reports an
       unrelated nested-store failure there), check-locked and kani (11
-      harnesses verified, 0 failures). Logs:
-      `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-12.out`.
-      The earlier `-10.out` run on `dc4324f` had the same 23 non-Kani passes
+      harnesses verified, 0 failures). Logs use the Artefacts and notes
+      `<gate>` template with a `-12` suffix. The earlier `-10.out` run on
+      `dc4324f` had the same 23 non-Kani passes
       and is retained as the pre-CodeScene-repair evidence.
 - [x] (2026-12-31) Gate-13 rerun on the cleanup-property-repaired tree
       (`7051779`): all 24 gates pass. check-fmt, markdownlint (89 files, 0
@@ -348,10 +347,10 @@ escalation decisions remain unchanged.
       11 allowed warnings and no vulnerability failure; in this working tree the
       find also probes the ignored local `.kani-snapshots` Kani cache and
       reports an unrelated nested-store vulnerability failure there, which the
-      Makefile does not turn into a failure), check-locked and kani (11 harnesses
-      verified, 0 failures). Logs:
-      `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-13.out`.
-      The earlier `-12.out` run on `c684107` remains the pre-cleanup-repair
+      Makefile does not turn into a failure), check-locked and kani
+      (11 harnesses verified, 0 failures). Logs use the Artefacts and notes
+      `<gate>` template with a `-13` suffix. The earlier `-12.out` run on
+      `c684107` remains the pre-cleanup-repair
       evidence.
 - [x] (2027-01-01) Gate-14 rerun on the rebased tree (`fe10dff` against
       `43b9a15`): all 24 gates pass. check-fmt, markdownlint (91 files, 0
@@ -367,10 +366,10 @@ escalation decisions remain unchanged.
       11 allowed warnings and no vulnerability failure; in this working tree the
       find also probes the ignored local `.kani-snapshots` Kani cache and
       reports an unrelated nested-store vulnerability failure there, which the
-      Makefile does not turn into a failure), check-locked and kani (11 harnesses
-      verified, 0 failures). Logs:
-      `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-14.out`.
-      The `-13.out` run on `7051779` remains the pre-rebase evidence.
+      Makefile does not turn into a failure), check-locked and kani
+      (11 harnesses verified, 0 failures). Logs use the Artefacts and notes
+      `<gate>` template with a `-14` suffix. The `-13.out` run on `7051779`
+      remains the pre-rebase evidence.
 - [x] (2027-01-01) CodeRabbit observability repair: added
       `src/wireframe/telemetry.rs` with bounded counters and a fixed
       `OutboundError` variant label mapping; counted and warned refused
@@ -396,20 +395,20 @@ escalation decisions remain unchanged.
       probes the ignored local `.kani-snapshots` cache and reports an unrelated
       nested-store failure there, which the Makefile does not turn into a
       failure), check-locked and kani (11 harnesses verified, 0 failures).
-      Logs: `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-15.out`.
-      During the gate-15 run, markdownlint first failed on four spelling
-      errors introduced by this repair
-      (`/tmp/markdownlint-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-15.out`);
-      the spellings were corrected to "initialization", and markdownlint and
-      check-fmt were rerun to pass on the final docs.
+      Logs use the Artefacts and notes `<gate>` template with a `-15`
+      suffix. During the gate-15 run, markdownlint first failed on four
+      spelling errors introduced by this repair (the `markdownlint` `-15`
+      log); the spellings were corrected to "initialization", and
+      markdownlint and check-fmt were rerun to pass on the final docs.
 - [x] (2027-01-01) CodeScene review repair: the hosted CodeScene review on
       `8823d6b` failed `CODE_HEALTH` because
       `src/wireframe/outbound_telemetry_tests.rs` scored 8.94 for code
       duplication and one large method. Refactored the test module by merging
       the two missing-target tests into one parameterized `rstest` and
       extracting `refusal_queues`, `drive_refusal` and
-      `expected_refusal_error`; `cs check src/wireframe/outbound_telemetry_tests.rs`
-      now scores 10.00 (326 lines), with no coverage removed. The focused test
+      `expected_refusal_error`; `cs check` on
+      `src/wireframe/outbound_telemetry_tests.rs` now scores 10.00 (326 lines),
+      with no coverage removed. The focused test
       filter passes (7 passed). The full gate-16 rerun on the final tree passes
       all 24 gates: check-fmt, markdownlint, nixie, interrogate,
       lint-sqlite, lint-postgres, lint-wireframe-only, test-sqlite (707 passed,
@@ -422,10 +421,10 @@ escalation decisions remain unchanged.
       test-spelling-gate (14 passed), test-workflow-contracts (436 passed),
       audit (11 allowed warnings; the ignored local `.kani-snapshots` probe
       still reports an unrelated nested-store failure), check-locked and kani
-      (11 harnesses verified, 0 failures). Logs:
-      `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-16.out`.
-      Counts against `43b9a15` are now 79 files, 5,964 code lines (churn
-      9,948), 804 documentation lines and 60 configuration lines.
+      (11 harnesses verified, 0 failures). Logs use the Artefacts and notes
+      `<gate>` template with a `-16` suffix. Counts against `43b9a15` are now
+      79 files, 5,964 code lines (churn 9,948), 804 documentation lines and 60
+      configuration lines.
 
 ## Surprises & discoveries
 
@@ -665,12 +664,8 @@ escalation decisions remain unchanged.
   tests, (b) lowering `with_max_message_size` by one failed the oracle and
   exact-limit tests, and (c) raising `HOTLINE_LOGICAL_MESSAGE_BYTES` by one
   failed the oracle, reserve and rejection tests. The sources were restored
-  exactly; logs are
-  `/tmp/budget-mutation-aggregate-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out`,
-  `/tmp/budget-mutation-max-size-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out`
-  and
-  `/tmp/budget-mutation-logical-cap-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out`.
-  Date/Author: 2026-12-30 / assistant.
+  exactly; the three logs are listed in the Artefacts and notes budget-mutation
+  block. Date/Author: 2026-12-30 / assistant.
 - D17. Decision: exercise the unmodified production builder with a dedicated
   two-client real-socket test, separate from the observed test lifecycle
   harness. `tests/lifecycle_common/production.rs` (`Fixture::production` and
@@ -714,12 +709,12 @@ escalation decisions remain unchanged.
   #777/#781 are untouched except for the #401 blocker 5 document update.
   Date/Author: 2026-12-30 / assistant.
 - D21. Decision: record the Rust 1.95 minimum with the library and test-target
-  check results
-  (`cargo +1.95 check --offline --locked --features "sqlite test-support" --lib`,
-  exit 0, `/tmp/check195.log`; `--tests`, exit 0, `/tmp/check195-tests.log`).
-  The checked-in development toolchain remains `nightly-2026-12-01`; the
-  `+1.95` run used the stable toolchain already installed on the host and did
-  not bypass compile admission. Date/Author: 2026-12-30 / assistant.
+  check results (`cargo +1.95 check --offline --locked` with
+  `--features "sqlite test-support"` for `--lib`, exit 0, `/tmp/check195.log`,
+  and for `--tests`, exit 0, `/tmp/check195-tests.log`). The checked-in
+  development toolchain remains `nightly-2026-12-01`; the `+1.95` run used the
+  stable toolchain already installed on the host and did not bypass compile
+  admission. Date/Author: 2026-12-30 / assistant.
 - D22. Decision: document alpha2 observability boundaries and add adapter
   structured logs plus bounded adapter counters, without adding a metrics
   exporter or tracing subscriber to mxd binaries. The CodeRabbit observability
@@ -1405,12 +1400,11 @@ sequential gates, publication, renewed assessments and merge remain.
   updated the users, Wireframe and migration guides and the design
   observability caveat. Counts against `43b9a15` are now 79 files, 5,955 code
   lines, 804 documentation lines and 60 configuration lines. The full gate-15
-  rerun passed all 24 gates
-  (`/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-15.out`):
-  test-sqlite 707 passed/3 skipped, test-wireframe-only 680/3, test-postgres
-  622 mxd + 58 test-util/3, test-doc 14 passed/10 ignored, Kani 11 harnesses
-  verified, and markdownlint 91 files with 0 issues. Publication, review
-  responses, renewed assessments and merge remain.
+  rerun passed all 24 gates (Artefacts and notes `<gate>` template, `-15`
+  suffix): test-sqlite 707 passed/3 skipped, test-wireframe-only 680/3,
+  test-postgres 622 mxd + 58 test-util/3, test-doc 14 passed/10 ignored, Kani
+  11 harnesses verified, and markdownlint 91 files with 0 issues. Publication,
+  review responses, renewed assessments and merge remain.
 
 - (2027-01-01) CodeScene test refactor: the hosted CodeScene review on
   `8823d6b` failed `CODE_HEALTH` on `src/wireframe/outbound_telemetry_tests.rs`
@@ -1419,8 +1413,17 @@ sequential gates, publication, renewed assessments and merge remain.
   the file score to 10.00 with 326 lines and no lost coverage. Counts against
   `43b9a15` are now 79 files, 5,964 code lines (churn 9,948), 804 documentation
   lines and 60 configuration lines. The full gate-16 rerun passed all 24 gates
-  (`/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-16.out`):
-  test-sqlite 707 passed/3 skipped, test-wireframe-only 680/3, test-postgres
-  622 mxd + 58 test-util/3, test-doc 14 passed/10 ignored, Kani 11 harnesses
-  verified, and markdownlint 0 issues. Publication, review responses, renewed
-  assessments and merge remain.
+  (Artefacts and notes `<gate>` template, `-16` suffix): test-sqlite 707
+  passed/3 skipped, test-wireframe-only 680/3, test-postgres 622 mxd + 58
+  test-util/3, test-doc 14 passed/10 ignored, Kani 11 harnesses verified, and
+  markdownlint 0 issues. Publication, review responses, renewed assessments and
+  merge remain.
+
+- (2027-01-01) CodeRabbit inline-confirmation follow-up: the first confirmation
+  reply accepted the `VersionedMessage` tag and Kani diagnostic fixes and left
+  the `docs/CONTENTS.md` Markdown thread partly fixed because several ExecPlan
+  prose lines still embedded long `/tmp` log paths (99-103 columns). Reworded
+  those prose references to point at the existing Artefacts and notes fenced
+  blocks and re-wrapped the remaining overlong prose lines so every non-code
+  ExecPlan line fits 80 columns; `make check-fmt` and `make markdownlint` pass
+  with 0 issues in 91 files. No behaviour changed.
