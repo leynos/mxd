@@ -1,6 +1,6 @@
 //! Kani harnesses for Hotline transaction framing invariants.
 
-use super::{for_each_fragment_range, validate_header};
+use super::validate_header;
 use crate::transaction::{MAX_FRAME_DATA, MAX_PAYLOAD_SIZE, kani_support::any_frame_header};
 
 // Each assertion sits in statement position inside a block. Kani 0.68's
@@ -51,15 +51,16 @@ fn kani_fragment_ranges_cover_payload() {
 
     let mut sum = 0usize;
     let mut count = 0usize;
-    let result = for_each_fragment_range(payload_len, |offset, len| {
+    // Only the slice length influences the partition.
+    let bytes = [0u8; KANI_MAX_PAYLOAD];
+    for chunk in bytes[..payload_len].chunks(MAX_FRAME_DATA) {
+        let len = chunk.len();
         kani::assert(len > 0, "fragment has non-zero length");
         kani::assert(len <= MAX_FRAME_DATA, "fragment length within max frame");
-        kani::assert(offset + len <= payload_len, "fragment within payload");
         sum += len;
+        kani::assert(sum <= payload_len, "fragment within payload");
         count += 1;
-        Ok::<(), ()>(())
-    });
-    kani::assert(result.is_ok(), "fragment ranges iteration succeeds");
+    }
 
     kani::assert(sum == payload_len, "fragments cover payload exactly");
     if payload_len == 0 {

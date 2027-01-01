@@ -94,6 +94,11 @@ Current harnesses cover transaction framing invariants in
 `src/header_util/kani.rs`, proving header validation, fragment sizing, and
 transaction ID echoing for bounded payloads.
 
+The three buffered encoders partition non-empty payloads with `slice::chunks`.
+The framing harness checks the default width for lengths representable by `u16`
+up to two frames. Byte-level tests cover the exact second boundary, larger
+inputs, the separate empty header and custom writer widths.
+
 Roadmap item 1.5.4 extends Kani coverage to compatibility invariants in
 `src/wireframe/compat/kani.rs` and `src/wireframe/compat_policy/kani.rs`. These
 harnesses prove XOR encode/decode round-trips for bounded payloads and

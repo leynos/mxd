@@ -123,14 +123,8 @@ where
             return Ok(());
         }
 
-        let mut offset = 0usize;
-        while offset < tx.payload.len() {
-            let end = (offset + self.max_frame).min(tx.payload.len());
-            let Some(chunk) = tx.payload.get(offset..end) else {
-                return Err(TransactionError::SizeMismatch);
-            };
+        for chunk in tx.payload.chunks(self.max_frame) {
             write_frame(&mut self.writer, tx.header.clone(), chunk, self.timeout).await?;
-            offset = end;
         }
         self.flush_timeout().await?;
         Ok(())

@@ -250,21 +250,6 @@ const fn validate_fragment_consistency(
     Ok(())
 }
 
-/// Call `f(offset, len)` for each payload fragment range.
-fn for_each_fragment_range<E>(
-    total_len: usize,
-    mut f: impl FnMut(usize, usize) -> Result<(), E>,
-) -> Result<(), E> {
-    let mut offset = 0usize;
-    while offset < total_len {
-        let remaining = total_len - offset;
-        let len = remaining.min(MAX_FRAME_DATA);
-        f(offset, len)?;
-        offset += len;
-    }
-    Ok(())
-}
-
 impl<'de> BorrowDecode<'de, ()> for HotlineTransaction {
     fn borrow_decode<D: BorrowDecoder<'de, Context = ()>>(
         decoder: &mut D,
@@ -367,20 +352,14 @@ impl Encode for HotlineTransaction {
             return Ok(());
         }
 
-        for_each_fragment_range(self.payload.len(), |offset, len| {
-            let end = offset + len;
-            let chunk = self
-                .payload
-                .get(offset..end)
-                .ok_or_else(|| tx_err(&TransactionError::SizeMismatch))?;
+        for chunk in self.payload.chunks(MAX_FRAME_DATA) {
             let mut header = self.header.clone();
             header.data_size = u32::try_from(chunk.len())
                 .map_err(|_| tx_err(&TransactionError::PayloadTooLarge))?;
             header.write_bytes(&mut hdr_buf);
             encoder.writer().write(&hdr_buf)?;
             encoder.writer().write(chunk)?;
-            Ok(())
-        })?;
+        }
         Ok(())
     }
 }

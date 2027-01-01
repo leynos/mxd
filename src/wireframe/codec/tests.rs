@@ -182,104 +182,80 @@ async fn rejects_invalid_headers(
     assert_decode_error(header, payload, expected_msg).await;
 }
 
+/// Derive each expected frame by consuming the remaining bytes from the front.
+fn expected_framing_bytes(header: &FrameHeader, mut payload: &[u8], width: usize) -> Vec<u8> {
+    let mut expected = Vec::new();
+    loop {
+        let (part, rest) = payload.split_at(width.min(payload.len()));
+        let mut frame = header.clone();
+        frame.data_size = u32::try_from(part.len()).expect("frame fits u32");
+        expected.extend(transaction_bytes(&frame, part));
+        if rest.is_empty() {
+            return expected;
+        }
+        payload = rest;
+    }
+}
+
 #[rstest]
 #[case(0)]
+#[case(1)]
+#[case(2)]
+#[case(MAX_FRAME_DATA - 1)]
 #[case(MAX_FRAME_DATA)]
 #[case(MAX_FRAME_DATA + 1)]
+#[case(2 * MAX_FRAME_DATA - 1)]
+#[case(2 * MAX_FRAME_DATA)]
 #[case(2 * MAX_FRAME_DATA + 1)]
-fn encodes_payloads_with_legacy_framing(#[case] payload_len: usize) {
-    let payload = vec![0u8; payload_len];
-    let header = FrameHeader {
-        flags: 0,
-        is_reply: 1,
-        ty: 200,
-        id: 42,
-        error: 0,
-        total_size: u32::try_from(payload_len).expect("len fits u32"),
-        data_size: u32::try_from(payload_len).expect("len fits u32"),
-    };
+#[case(2 * MAX_FRAME_DATA + 37)]
+#[tokio::test]
+async fn buffered_encoders_agree(#[case] len: usize) {
+    use tokio_util::codec::Encoder as _;
 
+    let header = file_list_header(0, u32::try_from(len).expect("fixture fits u32"));
+    let payload: Vec<_> = (0..=250u8).cycle().take(len).collect();
+    let expected = expected_framing_bytes(&header, &payload, MAX_FRAME_DATA);
     let tx = HotlineTransaction {
         header: header.clone(),
         payload: payload.clone(),
     };
-
-    let bytes = encode_to_vec(&tx, hotline_config()).expect("encode");
-
-    let expected = expected_framing_bytes(&header, &payload);
-
-    assert_eq!(bytes, expected);
-}
-
-/// Construct the expected wire framing for the given header and payload.
-///
-/// Mirrors the codec's framing behaviour by emitting a single header-only frame
-/// for an empty payload, or fragmenting non-empty payloads into chunks of
-/// `MAX_FRAME_DATA` and stamping each frame with the adjusted `data_size`.
-fn expected_framing_bytes(header: &FrameHeader, payload: &[u8]) -> Vec<u8> {
-    let mut expected = Vec::new();
-    if payload.is_empty() {
-        expected.extend(transaction_bytes(
-            &FrameHeader {
-                data_size: 0,
-                ..header.clone()
-            },
-            &[],
-        ));
-        return expected;
-    }
-
-    let fragment_result = for_each_fragment_range(payload.len(), |offset, len| {
-        let end = offset + len;
-        let Some(chunk) = payload.get(offset..end) else {
-            panic!("payload length checked before slicing");
-        };
-        let mut frame_header = header.clone();
-        frame_header.data_size = match u32::try_from(chunk.len()) {
-            Ok(chunk_len) => chunk_len,
-            Err(err) => panic!("chunk length fits u32: {err}"),
-        };
-        expected.extend(transaction_bytes(&frame_header, chunk));
-        Ok::<(), ()>(())
-    });
-    assert!(fragment_result.is_ok(), "fragment iteration succeeds");
-
-    expected
+    let binary = encode_to_vec(&tx, hotline_config()).expect("encode binary");
+    assert_eq!(binary, expected, "bincode framing for {len} bytes");
+    let mut framed = bytes::BytesMut::new();
+    HotlineCodec::new()
+        .encode(tx, &mut framed)
+        .expect("encode framed");
+    assert_eq!(framed.as_ref(), expected, "Tokio framing for {len} bytes");
+    let mut stream = Vec::new();
+    crate::transaction::TransactionWriter::new(&mut stream)
+        .write_transaction(&Transaction { header, payload })
+        .await
+        .expect("write transaction");
+    assert_eq!(stream, expected, "async framing for {len} bytes");
 }
 
 #[rstest]
-#[case(0, 0)]
+#[case(0, 1)]
 #[case(1, 1)]
-#[case(MAX_FRAME_DATA, 1)]
-#[case(MAX_FRAME_DATA + 1, 2)]
-#[case((2 * MAX_FRAME_DATA) + 1, 3)]
-fn fragment_ranges_cover_payload(#[case] total_len: usize, #[case] expected_count: usize) {
-    let mut sum = 0usize;
-    let mut count = 0usize;
-    let mut last_len = 0usize;
-    let mut expected_offset = 0usize;
-
-    for_each_fragment_range(total_len, |offset, len| {
-        assert_eq!(offset, expected_offset);
-        assert!(len > 0);
-        assert!(len <= MAX_FRAME_DATA);
-        assert!(offset + len <= total_len);
-        sum += len;
-        count += 1;
-        last_len = len;
-        expected_offset += len;
-        Ok::<(), ()>(())
-    })
-    .expect("fragment iteration succeeds");
-
-    assert_eq!(sum, total_len);
-    assert_eq!(count, expected_count);
-    if total_len == 0 {
-        assert_eq!(last_len, 0);
-    } else {
-        assert!(last_len > 0);
-    }
+#[case(7, 7)]
+#[case(MAX_FRAME_DATA, MAX_FRAME_DATA)]
+#[case(MAX_FRAME_DATA + 1, MAX_FRAME_DATA)]
+#[case(usize::MAX, MAX_FRAME_DATA)]
+#[tokio::test]
+async fn writer_clamps_width(#[case] requested: usize, #[case] width: usize) {
+    let len = 2 * width + 1;
+    let header = file_list_header(0, u32::try_from(len).expect("fixture fits u32"));
+    let payload: Vec<_> = (0..=250u8).cycle().take(len).collect();
+    let expected = expected_framing_bytes(&header, &payload, width);
+    let mut stream = Vec::new();
+    crate::transaction::TransactionWriter::new(&mut stream)
+        .with_max_frame(requested)
+        .write_transaction(&Transaction { header, payload })
+        .await
+        .expect("write transaction");
+    assert_eq!(stream, expected, "framing for requested width {requested}");
 }
+
 #[rstest]
 #[case::size_mismatch(
     FrameHeader {
