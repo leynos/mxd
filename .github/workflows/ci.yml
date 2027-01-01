@@ -100,7 +100,8 @@ jobs:
     # obtain an Ubicloud runner, so it falls back to the hosted pool. Main's
     # Ubicloud coverage-upload writes the cache scope this reads.
     runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
+      ${{ (vars.UBICLOUD_RUNNERS == 'off'
+      || github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
       && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     # Ceiling: the slowest cold leg before the UI gate existed (24 min, run
@@ -261,7 +262,8 @@ jobs:
     # obtain an Ubicloud runner, so it falls back to the hosted pool. Main's
     # Ubicloud coverage-upload writes the cache scope this reads.
     runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
+      ${{ (vars.UBICLOUD_RUNNERS == 'off'
+      || github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
       && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     # Ceiling: twice the slowest observed run, rounded up to 5 (8 min, run 36971925629 on
@@ -337,7 +339,8 @@ jobs:
     # obtain an Ubicloud runner, so it falls back to the hosted pool. Main's
     # Ubicloud coverage-upload writes the cache scope this reads.
     runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
+      ${{ (vars.UBICLOUD_RUNNERS == 'off'
+      || github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
       && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     # Ceiling: twice the slowest observed run, rounded up to 5 (28 min, run 36971925629 on
