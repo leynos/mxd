@@ -6,11 +6,10 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 be kept up to date as work proceeds.
 
 Status: ACTIVE — CodeRabbit observability repair, CodeScene test refactor,
-ExecPlan wrapping repair and Developer Documentation repair are in the working
-tree; all 24 local gates pass on the gate-16 rerun (`-16.out` logs) and gate-17
-reruns on the final documentation tip; D15 reviewer acceptance recorded
-(comment 8263705958) with the revised counts disclosed in the PR; PR 911
-ready/merge pending
+ExecPlan wrapping repair and Developer Documentation repair are committed; all
+24 local gates pass on the gate-17 rerun of the final tree (`f42e896`,
+`-17.out` logs); D15 reviewer acceptance recorded (comment 8263705958) with the
+revised counts disclosed in the PR; PR 911 ready/merge pending
 
 Branch: `issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2`
 
@@ -443,8 +442,31 @@ repairs); the original budgets and escalation decisions remain unchanged.
       `{{error=QueueFull}}` after the CodeRabbit confirmation caught the
       format-string hazard. Validation on the repaired tree: `make check-fmt`
       passes, `make markdownlint` reports 0 issues in 91 files, and the SQLite
-      `test-support` library check passes; the full gate-17 rerun is recorded
-      separately.
+      `test-support` library check passes. During the gate-17 rerun on
+      `f42e896` the `audit` gate again probes the ignored local
+      `.kani-snapshots` cache after the root manifest and reports the unrelated
+      nested-store failure there; the recipe's trailing summary keeps the
+      Makefile target at exit 0, and the tracked manifests report 11 allowed
+      warnings and no vulnerability failure. The gate-17 results are recorded
+      below.
+- [x] (2027-01-01) Full gate-17 rerun on the final tree `f42e896` (clean
+      working tree): all 24 gates pass. check-fmt, markdownlint (91 files, 0
+      issues), nixie, interrogate (100.0%), lint-sqlite, lint-postgres,
+      lint-wireframe-only, test-sqlite (707 passed/3 skipped),
+      test-wireframe-only (680 passed/3 skipped), test-postgres (622 mxd + 58
+      test-util passed/3 skipped), test-rstest-bdd-ui (16 passed),
+      test-verification (69 passed/1 skipped), test-fuzz-harness (8 passed),
+      test-concurrency (5 + 3 doctests), test-members (28 passed), test-doc
+      (14 passed/10 ignored), check-loom, test-loom (4 models),
+      test-loom-runner (18 passed), test-spelling-gate (14 passed),
+      test-workflow-contracts (436 passed), audit (the root manifest reports 11
+      allowed warnings and no vulnerability failure; the working tree also
+      probes the ignored local `.kani-snapshots` cache and reports an unrelated
+      nested-store failure there, which the Makefile does not turn into a
+      failure), check-locked and kani (11 harnesses verified, 0 failures). Logs
+      use the Artefacts and notes `<gate>` template with a `-17` suffix. The
+      first invocation was interrupted during `test-rstest-bdd-ui`; the resumed
+      invocation skipped the already-passed gates and finished through kani.
 
 ## Surprises & discoveries
 
@@ -1521,3 +1543,18 @@ sequential gates, publication, renewed assessments and merge remain.
   configuration lines (churn 308). The Tolerances, D13 breach and gate-16
   progress passages now carry these totals; the full gate-17 rerun on the final
   tree follows.
+
+- (2027-01-01) Record the full gate-17 rerun on the final tree `f42e896`: all
+  24 local gates passed, including 707 SQLite tests, 680 wireframe-only tests,
+  622 mxd plus 58 test-util PostgreSQL tests, 16 rstest-bdd UI tests, 69
+  verification tests, 8 fuzz-harness tests, 5 concurrency tests plus 3
+  doctests, 28 member tests, 14 doctests, 4 Loom models, 18 Loom-runner tests,
+  14 spelling-gate tests, 436 workflow-contract tests, 11 Kani harnesses with 0
+  failures, 100.0% interrogate coverage and 0 markdownlint issues in 91 files.
+  The audit gate audited the root manifest (11 allowed warnings, no
+  vulnerability failure) and again probed the ignored local `.kani-snapshots`
+  cache, reporting the unrelated nested-store failure that the Makefile's
+  trailing summary keeps at exit 0. The first gate-17 invocation was
+  interrupted during `test-rstest-bdd-ui`; the resumed invocation skipped the
+  passed gates and completed through `kani`. Status and Progress now carry the
+  result; review publication, renewed assessments and merge remain.
