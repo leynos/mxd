@@ -467,6 +467,13 @@ repairs); the original budgets and escalation decisions remain unchanged.
       use the Artefacts and notes `<gate>` template with a `-17` suffix. The
       first invocation was interrupted during `test-rstest-bdd-ui`; the resumed
       invocation skipped the already-passed gates and finished through kani.
+      Independent tracked-lockfile audit after the assessment:
+      `git ls-files '*Cargo.lock'` lists only the root `Cargo.lock`, and running
+      `cargo audit` directly on it exits 0 with 11 allowed warnings and no
+      vulnerability failure
+      (`/tmp/audit-tracked-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-17.out`);
+      the `rust-audit` recipe's masking of a later failed batch predates this PR
+      and is recorded as an evidence gap, not a vulnerability.
 
 ## Surprises & discoveries
 
@@ -664,28 +671,36 @@ repairs); the original budgets and escalation decisions remain unchanged.
   production builder; existing focused fixtures are already at the 400-line
   per-file ceiling. Date/Author: 2026-12-30 / assistant.
 - D15. Decision: D13 tolerances are breached by the completed migration and
-  its post-assessment repairs. Actual non-ExecPlan change against current
-  `origin/main` (`43b9a15`, after PR #907 and PR #913), including the untracked
-  repair files in the working tree: 74 files, code 5,342 net lines (churn
-  9,318), configuration 58 net lines (churn 304), documentation 708 net lines
-  (churn 2,200); ExecPlan and `docs/execplans/` are excluded. The pre-repair
-  committed tree (`61a167e`/`5c417a04`) was 65 files, code 3,833 net lines
-  (churn 7,557), configuration 58 (churn 288), documentation 416 (churn 1,906);
-  the repair adds five Rust test modules, two new documentation/ADR files, and
-  expanded verification/observability text. Options: (a) retain the full
-  focused lifecycle/unit evidence and accept the breach, (b) drop some focused
-  lifecycle/unit coverage to shrink files and code, (c) split the migration
-  into stacked commits. Trade-off: the extra files and code are the real-socket
-  lifecycle/budget fixtures (including runtime-drop abort cleanup), rewritten
-  connection/outbound unit coverage, and the property/fail-closed tracing tests
-  required by the issue and review; the documentation growth is the alpha2
-  users-guide refresh, migration guide, ADR-0005, design and developer guides;
-  splitting would not lower the final diff and would weaken acceptance
-  evidence. The reviewer accepted this recorded breach on `e6df762` (plan blob
+  its post-assessment repairs. The breach was first recorded against the
+  then-current `origin/main` (`766f1a7`) on the cleanup-repaired tree,
+  including the untracked repair files in the working tree: 74 files, code
+  5,342 net lines (churn 9,318), configuration 58 net lines (churn 288),
+  documentation 708 net lines (churn 2,200); ExecPlan and `docs/execplans/` are
+  excluded. The pre-repair committed tree (`61a167e`/`5c417a04`) was 65 files,
+  code 3,833 net lines (churn 7,557), configuration 58 (churn 288),
+  documentation 416 (churn 1,906); the repair added five Rust test modules, two
+  new documentation/ADR files, and expanded verification/observability text.
+  Options: (a) retain the full focused lifecycle/unit evidence and accept the
+  breach, (b) drop some focused lifecycle/unit coverage to shrink files and
+  code, (c) split the migration into stacked commits. Trade-off: the extra
+  files and code are the real-socket lifecycle/budget fixtures (including
+  runtime-drop abort cleanup), rewritten connection/outbound unit coverage, and
+  the property/fail-closed tracing tests required by the issue and review; the
+  documentation growth is the alpha2 users-guide refresh, migration guide,
+  ADR-0005, design and developer guides; splitting would not lower the final
+  diff and would weaken acceptance evidence. The reviewer accepted that
+  recorded breach on `e6df762` (plan blob
   `bd0c1586e36b79758c934e20546c41edc886893b`, assessment comment 8263705958,
-  not a GitHub approval) and no budget was raised silently; the final rebase
-  onto `43b9a15` kept the code and documentation totals and raised
-  configuration churn to 304. Date/Author: 2026-12-30 / assistant.
+  not a GitHub approval); that acceptance is scoped to the `e6df762` revision
+  and its recorded totals. After the rebase onto `43b9a15` (after PR #907 and
+  PR #913) and the later observability, CodeScene, developer-guide and
+  review-documentation repairs, the current non-ExecPlan change against
+  `43b9a15` is 79 files, 5,972 net code lines (churn 9,956), 859 net
+  documentation lines (churn 2,405) and 60 net configuration lines (churn 306),
+  with `Makefile` counted as code per the plan's classification rule. These
+  expanded totals are disclosed for reconciliation and are not waived by the
+  earlier acceptance; no budget was raised silently. Date/Author: 2026-12-30 /
+  assistant; current-totals reconciliation 2027-01-01.
 - D14. Decision: disconnect fan-out and broadcasts use the non-blocking
   `PushHandle::try_push` with `PushPolicy::ReturnErrorIfFull` so a full peer
   lane cannot hold teardown or another peer's notification indefinitely;
@@ -1567,3 +1582,14 @@ sequential gates, publication, renewed assessments and merge remain.
   interrupted during `test-rstest-bdd-ui`; the resumed invocation skipped the
   passed gates and completed through `kani`. Status and Progress now carry the
   result; review publication, renewed assessments and merge remain.
+
+- (2027-01-01) D15 current-totals reconciliation: the review reconciliation
+  reply on `2445255` confirmed the scoped code, documentation, telemetry and
+  pre-merge findings and the current totals (79 files, 5,972 net code lines
+  with churn 9,956, 859 net documentation lines with churn 2,405, 60 net
+  configuration lines with churn 306), but noted that the D15 decision still
+  described the older 74-file totals as the actual change against current
+  `43b9a15`. D15 now separates the historical `766f1a7` breach and its
+  `e6df762` acceptance from the current totals against `43b9a15`, scopes the
+  acceptance to the assessed revision, and discloses the expanded totals for
+  reconciliation.
