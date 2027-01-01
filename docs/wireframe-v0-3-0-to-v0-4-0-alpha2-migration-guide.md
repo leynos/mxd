@@ -32,9 +32,12 @@ wireframe = "0.4.0-alpha2"
 wireframe_testing = "0.4.0-alpha2"
 ```
 
-`Cargo.lock` must contain exactly one version of each crate. The Rust 1.95
-minimum is unchanged, and the repository toolchain remains `nightly-2026-12-01`
-for reproducible development builds.
+`Cargo.lock` must contain exactly one version of each crate. Both alpha2 crates
+declare `rust-version = "1.95"`, so Rust 1.95 is the compilation floor for mxd;
+the repository toolchain for reproducible development builds remains
+`nightly-2026-12-01`. Verify the floor with
+`cargo +1.95 check --offline --locked --features "sqlite test-support"` for
+`--lib` and `--tests`; the developers' guide records the checked result.
 
 ## The application is built once per server
 

@@ -5,10 +5,12 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: ACTIVE — CodeRabbit observability repair, CodeScene test refactor and
-all 24 local gates pass on the gate-16 rerun (`-16.out` logs); D15 reviewer
-acceptance recorded (comment 8263705958) with the new counts disclosed in the
-PR; PR 911 ready/merge pending
+Status: ACTIVE — CodeRabbit observability repair, CodeScene test refactor,
+ExecPlan wrapping repair and Developer Documentation repair are in the working
+tree; all 24 local gates pass on the gate-16 rerun (`-16.out` logs) and gate-17
+reruns on the final documentation tip; D15 reviewer acceptance recorded
+(comment 8263705958) with the revised counts disclosed in the PR; PR 911
+ready/merge pending
 
 Branch: `issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2`
 
@@ -804,6 +806,28 @@ escalation decisions remain unchanged.
   review is the recorded reviewer requirement motivating the deviation.
   Date/Author: 2027-01-01 / assistant.
 
+- D25. Decision: close the CodeRabbit Developer Documentation pre-merge warning
+  by documenting the build and tooling facts this repair introduced.
+  `docs/developers-guide.md` Prerequisites now state the actual compilation
+  floor: both alpha2 Wireframe crates declare `rust-version = "1.95"`, the
+  repository toolchain stays `nightly-2026-12-01`, and the floor was checked
+  locally with `cargo +1.95 check --offline --locked` for `--lib` and `--tests`
+  with `--features "sqlite test-support"` (D21). The guide explains that
+  `clippy.toml` keeps `msrv = "1.94.0"` as a conservative Clippy suggestion
+  floor because the workspace declares no `rust-version` and Whitaker lints on
+  an older nightly; it does not change the compiler used. A new "Adapter
+  telemetry" subsection records the direct `metrics = "0.24.2"` dependency
+  (D24), both counters `mxd_outbound_push_refusals_total{error}` and
+  `mxd_route_fail_closed_total{error_category}` with their fixed label
+  vocabularies and warning events, their inertness without an operator
+  recorder/subscriber, and links to the users' guide. The "Wireframe adapter
+  connection state" section now names `ConnectionRegistries` alongside
+  `ConnectionStateFactory`. The migration guide records that the 1.95 floor is
+  new relative to v0.3.0 because the alpha2 manifests declare it, and the
+  developers' guide's build-standard bullet no longer refers to a removed
+  CI-compatibility step as if it existed. Documentation only; no runtime code
+  changed. Date/Author: 2027-01-01 / assistant.
+
 ## Outcomes & retrospective
 
 The migration delivers the alpha2 runtime model: one immutable prepared
@@ -1427,3 +1451,19 @@ sequential gates, publication, renewed assessments and merge remain.
   blocks and re-wrapped the remaining overlong prose lines so every non-code
   ExecPlan line fits 80 columns; `make check-fmt` and `make markdownlint` pass
   with 0 issues in 91 files. No behaviour changed.
+
+- (2027-01-01) CodeRabbit Developer Documentation repair: the pre-merge
+  Developer Documentation warning on `55ddb95` (stale Rust 1.94 floor in
+  `docs/developers-guide.md`, absent `metrics`/counter documentation, and
+  `ConnectionRegistries` missing from the adapter section) is addressed in D25.
+  `docs/developers-guide.md` now states the real 1.95 compilation floor (both
+  alpha2 crates declare `rust-version = "1.95"`) with its verification
+  commands, explains the lower `clippy.toml` `msrv` suggestion floor, adds an
+  "Adapter telemetry" subsection for `metrics = "0.24.2"` and the two bounded
+  counters and warning events (inert without operator configuration, linking
+  the users' guide), names `ConnectionRegistries` in the adapter connection
+  state section, and corrects the build-standard bullet that referred to a
+  removed CI compatibility step. The migration guide states the 1.95
+  requirement and verification command explicitly. Documentation only:
+  `make check-fmt`, `make markdownlint` (0 issues in 91 files) and `make nixie`
+  pass; counts grow by the documentation lines only.

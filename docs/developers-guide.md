@@ -6,11 +6,21 @@ codebase, plus the PostgreSQL helper needed for integration coverage.
 
 ## Prerequisites
 
-- Rust toolchain pinned by `rust-toolchain.toml`.
-- The application and shared CLI definitions require Rust 1.94.0 or newer;
-  CI checks the supported feature lanes on that stable compiler.
+- Rust toolchain pinned by `rust-toolchain.toml` (`nightly-2026-12-01`,
+  rustc 1.102 nightly).
+- The application requires Rust 1.95 or newer: `wireframe` and
+  `wireframe_testing` 0.4.0-alpha2 declare `rust-version = "1.95"`. The
+  supported feature lanes were checked on stable 1.95 with
+  `cargo +1.95 check --offline --locked --features "sqlite test-support"` for
+  `--lib` and `--tests`. CI no longer runs a separate stable-floor step (see
+  "Dependabot and the Cargo toolchain floor").
+- `clippy.toml` keeps `msrv = "1.94.0"` as its suggestion floor rather than
+  raising it to 1.95. The workspace declares no `rust-version`; the setting
+  only limits Clippy's API suggestions to what the older nightly that Whitaker
+  lints on can compile, and a lower floor is the conservative choice. It does
+  not change the compiler the build uses.
 - `diesel-cte-ext` 0.4.0-beta1 declares a Rust 1.88 minimum. The pinned nightly
-  and the 1.94.0 application floor both satisfy it. See
+  and the 1.95 application floor both satisfy it. See
   [`diesel-cte-ext` contract](#diesel-cte-ext-dependency-and-feature-contract).
 - `cargo` and `make` available on your `PATH`.
 - `cargo-audit` available for `make audit`; CI installs it with
@@ -1136,11 +1146,13 @@ carrying its server-allocated `ConnectionId`, real peer address and decoded
 `ApplicationBuilder::build_app` in `src/server/wireframe/builder.rs` and
 attaches a single `on_connection_setup` callback:
 
-- `ConnectionStateFactory::build` reads the typed preamble, peer address and
-  connection identifier from the view. Missing or unusable inputs produce a
-  fail-closed `ConnectionState` with no compatibility, presence or outbound
-  registration, so middleware refuses routing and `before_send` rejects
-  outbound frames.
+- `ConnectionStateFactory::new` receives the database pool, Argon2, presence
+  registry and a `ConnectionRegistries` value holding the shared
+  `SessionRegistry` and `ConnectionCompatBridge`. Its `build` reads the typed
+  preamble, peer address and connection identifier from the view. Missing or
+  unusable inputs produce a fail-closed `ConnectionState` with no
+  compatibility, presence or outbound registration, so middleware refuses
+  routing and `before_send` rejects outbound frames.
 - Valid setup creates the domain `Context` with the real peer and
   server-allocated outbound identifier, the receiver's `XorCompatibility` and
   `ClientCompatibility`, an unauthenticated `Session`, and the
@@ -1184,6 +1196,39 @@ The production adapter uses these Wireframe 0.4.0 alpha2 interfaces:
 `spawn_wireframe_server_on` and `RunningWireframeServer` in focused lifecycle
 tests on the SQLite and PostgreSQL feature sets; subprocess `TestServer` checks
 keep the end-to-end Hotline wire contracts.
+
+### Adapter telemetry
+
+The adapter declares the `metrics` facade directly (`metrics = "0.24.2"` in
+`Cargo.toml`; the version was already resolved through `wireframe`, so no new
+crate version enters `Cargo.lock`). `src/wireframe/telemetry.rs` emits two
+counters through that facade with fixed, bounded labels only:
+
+- `mxd_outbound_push_refusals_total{error}` counts refused outbound pushes.
+  The single `error` label is the fixed `OutboundError` variant name
+  (`QueueFull`, `RateLimited`, `FrameTooLarge`, `QueueClosed`,
+  `TargetUnavailable`, plus `ReplyAlreadySent`, `ReplyMissing` and
+  `MessagingUnavailable` from the exhaustive mapping). Refused broadcast and
+  disconnect fan-out pushes also emit a `tracing` warning
+  (`outbound push refused`, or
+  `outbound broadcast refused: no active connections` for an empty registry)
+  carrying only the fixed error variant and the numeric `target`, never a
+  payload. Awaited push refusals increment the counter and are logged by the
+  retrying caller.
+- `mxd_route_fail_closed_total{error_category}` counts requests rejected by
+  fail-closed connection-state checks. The single `error_category` label is one
+  of the fixed routing categories (`missing_connection_state`,
+  `invalid_connection_state`, `missing_connection_context`,
+  `missing_outbound_messaging`), matching the `warn!` event
+  (`transaction routing failed closed`) emitted by `log_fail_closed` in
+  `src/wireframe/routes/mod.rs`.
+
+Like Wireframe's own counters, both are no-ops, and the structured logs are
+discarded, until the embedding process installs a `metrics` recorder and a
+`tracing` subscriber. The shipped `mxd` and `mxd-wireframe-server` binaries
+install neither; production subscriber initialization is tracked by issue
+`#683`. Operator-visible behaviour is described in
+[`docs/users-guide.md`](users-guide.md).
 
 ### Outbound error variants and test-support tooling
 
@@ -1484,8 +1529,10 @@ every source, so each place that assigns it restates both flags:
   `CARGO_BUILD_TARGET` because the linker flag is chosen from the host;
 - the `build-test` job's `setup-rust` step installs `mold` and exports the same
   flags through its `rustflags` input;
-- the Rust 1.94 compatibility step clears `RUSTFLAGS`, because a stable
-  toolchain rejects `-Z` flags;
+- a local stable-toolchain compatibility check clears `RUSTFLAGS`, because a
+  stable toolchain rejects `-Z` flags; the Rust 1.95 floor is verified that way
+  with `cargo +1.95 check --offline --locked --features "sqlite test-support"`
+  for `--lib` and `--tests`;
 - the Whitaker recipes and steps keep a bare `-D warnings`, because Whitaker
   builds its lint driver on another toolchain, which must not inherit
   development flags.
