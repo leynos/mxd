@@ -127,7 +127,11 @@ impl RecordedEvent {
     /// use mxd::wireframe::test_helpers::tracing::capture_single_event;
     ///
     /// let event = capture_single_event(|| tracing::warn!(b = 2, a = 1, "oops"));
-    /// assert_eq!(event.field_names(), vec!["a", "b"]);
+    /// assert_eq!(
+    ///     event.field_names(),
+    ///     vec!["a", "b"],
+    ///     "captured field names must be sorted and exclude the separately stored message"
+    /// );
     /// ```
     pub(crate) fn field_names(&self) -> Vec<&str> {
         let mut names: Vec<&str> = self.fields.keys().map(String::as_str).collect();

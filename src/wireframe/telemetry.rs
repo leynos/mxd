@@ -27,8 +27,10 @@ fn describe() {
     let () = *DESCRIBED.get_or_init(|| {
         metrics::describe_counter!(
             OUTBOUND_PUSH_REFUSALS_TOTAL,
-            "Outbound pushes refused by the Wireframe adapter, labelled by fixed OutboundError \
-             variant."
+            concat!(
+                "Outbound pushes refused by the Wireframe adapter, ",
+                "labelled by fixed OutboundError variant."
+            )
         );
         metrics::describe_counter!(
             ROUTE_FAIL_CLOSED_TOTAL,

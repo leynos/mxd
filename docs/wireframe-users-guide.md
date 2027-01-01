@@ -1543,7 +1543,7 @@ let middleware = from_fn_boxed(decode_and_respond);
 ```
 
 The `Ping` value is an 8-bit counter, so `Ping(255)` wraps to `Pong(0)`; change
-this branch if your protocol defines a different response at the boundary.
+this branch if the protocol defines a different response at the boundary.
 
 The callback receives the request detached from its connection. The
 `ConnectionView` travels on the `Next` continuation and is read with

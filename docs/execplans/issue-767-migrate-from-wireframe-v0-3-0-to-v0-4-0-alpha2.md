@@ -428,6 +428,20 @@ escalation decisions remain unchanged.
       79 files, 5,964 code lines (churn 9,948), 804 documentation lines and 60
       configuration lines.
 
+- [x] (2027-01-01) CodeRabbit review repair on `6c19727`: addressed all six
+      inline findings (D26). Corrected the fragment-expiry wording in
+      `docs/users-guide.md` and the migration guide to match upstream
+      proactive purge behaviour (idle expiry releases the partial without
+      closing; a later fragment closes), corrected the aggregate budget to
+      1,048,596 bytes plus 64 bytes per active partial, removed the
+      second-person pronoun from the Wireframe guide `Ping` boundary sentence,
+      switched the telemetry description to `concat!()`, and added custom
+      diagnostic messages to the metrics/tracing helper doc examples.
+      Validation on the repaired tree: `make check-fmt` passes,
+      `make markdownlint` reports 0 issues in 91 files, and the SQLite
+      `test-support` library check passes; the full gate-17 rerun is recorded
+      separately.
+
 ## Surprises & discoveries
 
 - Observation: upstream v0.4.0-alpha2 has no outbound `before_send` error
@@ -827,6 +841,22 @@ escalation decisions remain unchanged.
   developers' guide's build-standard bullet no longer refers to a removed
   CI-compatibility step as if it existed. Documentation only; no runtime code
   changed. Date/Author: 2027-01-01 / assistant.
+
+- D26. Decision: repair the six CodeRabbit review findings on `6c19727`
+  without changing runtime behaviour. `docs/users-guide.md` and the migration
+  guide now say an expired fragmented request is released at the five-second
+  limit and that only a later fragment of that request closes the connection
+  (upstream `InboundExpiry` purges at `next_expiry` without closing the socket,
+  and `fail_if_timed_out` plus the codec error ends the connection when the
+  late continuation arrives), and state the aggregate per-connection budget as
+  1,048,596 bytes (20-byte header plus 1 MiB payload) plus 64 bytes per active
+  partial. The Wireframe users' guide boundary sentence uses neutral
+  second-person-free wording. `src/wireframe/telemetry.rs` builds the
+  `mxd_outbound_push_refusals_total` description with `concat!()` instead of an
+  escaped newline, and the doc-example assertions in
+  `src/wireframe/test_helpers/metrics.rs` and
+  `src/wireframe/test_helpers/tracing.rs` carry custom diagnostic messages.
+  Date/Author: 2027-01-01 / assistant.
 
 ## Outcomes & retrospective
 
@@ -1467,3 +1497,14 @@ sequential gates, publication, renewed assessments and merge remain.
   requirement and verification command explicitly. Documentation only:
   `make check-fmt`, `make markdownlint` (0 issues in 91 files) and `make nixie`
   pass; counts grow by the documentation lines only.
+
+- (2027-01-01) CodeRabbit review repair on `6c19727`: six inline findings are
+  addressed in D26. The users and migration guides now state that an expired
+  fragment is released without closing the connection and only a later fragment
+  of the expired request closes it, and give the aggregate budget as 1,048,596
+  bytes plus 64 bytes per active partial; the Wireframe guide uses neutral
+  wording at the `Ping` boundary; the telemetry description uses `concat!()`;
+  and the helper doc-example assertions carry custom diagnostic messages.
+  `make check-fmt`, `make markdownlint` (0 issues in 91 files) and
+  `cargo check --offline --locked --features "sqlite test-support" --lib` pass;
+  the full gate-17 rerun and push follow.

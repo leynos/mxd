@@ -123,13 +123,15 @@ For `create-user`, require the command to exit successfully and print
   keeps Hotline's native multi-fragment wire contract while configuring
   explicit inbound Wireframe budgets for one full logical request (20-byte
   header plus up to 1 MiB of payload). A fragmented request must complete
-  within five seconds of its first fragment; when that limit passes the server
-  closes the connection instead of routing the partial request. The server
-  accepts one concurrent fragmented assembly per connection; a second
-  fragmented request on the same connection is rejected and counted as a
-  deserialization failure (the connection closes after repeated failures).
-  Buffered partial requests count against an aggregate per-connection memory
-  budget of 1 MiB plus 64 bytes per active partial; when that budget is
+  within five seconds of its first fragment. When that limit passes, the server
+  releases the partial request without routing it and keeps the connection open
+  while the client is idle; if a later fragment of that request arrives, the
+  server closes the connection. The server accepts one concurrent fragmented
+  assembly per connection; a second fragmented request on the same connection
+  is rejected and counted as a deserialization failure (the connection closes
+  after repeated failures). Buffered partial requests count against an
+  aggregate per-connection memory budget of 1,048,596 bytes (the 20-byte header
+  plus 1 MiB payload) plus 64 bytes per active partial; when that budget is
   exhausted the server rejects the fragmented request without routing it.
   Fragmented requests above the logical cap are disconnected. Valid fragmented
   requests that stay within the cap and budget continue to route normally.

@@ -137,15 +137,18 @@ excess/concurrent and abandoned partials, expiry and charge release.
 User-visible changes from v0.3.0 for fragmented requests:
 
 - A fragmented request must complete within five seconds of its first
-  fragment; when the limit passes the server closes the connection instead of
-  routing the partial request. This replaces the pause-based wording, which
-  described a timeout measured from the last received fragment.
+  fragment. When the limit passes, the server releases the partial request
+  without routing it and keeps the connection open while the client is idle; if
+  a later fragment of that request arrives, the server closes the connection.
+  This replaces the pause-based wording, which described a timeout measured
+  from the last received fragment.
 - The server accepts one concurrent fragmented assembly per connection; a
   second fragmented request on the same connection is rejected and counted as a
   deserialization failure (the connection closes after repeated failures).
 - Buffered partial requests count against an aggregate per-connection memory
-  budget of 1 MiB plus 64 bytes per active partial; when that budget is
-  exhausted the server rejects the fragmented request without routing it.
+  budget of 1,048,596 bytes (the 20-byte header plus 1 MiB payload) plus 64
+  bytes per active partial; when that budget is exhausted the server rejects
+  the fragmented request without routing it.
 
 Single-frame messages bypass the assembly budget; use fragmented messages when
 testing assembly caps over a socket. An independent literal oracle and

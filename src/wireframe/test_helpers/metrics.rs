@@ -46,7 +46,8 @@ impl RecordingMetrics {
     /// metrics.scope(|| metrics::counter!("demo_total", "error" => "QueueFull").increment(1));
     /// assert_eq!(
     ///     metrics.counter_value("demo_total", &[("error", "QueueFull")]),
-    ///     1
+    ///     1,
+    ///     "QueueFull demo_total counter must equal the single increment"
     /// );
     /// ```
     #[must_use]
@@ -68,7 +69,8 @@ impl RecordingMetrics {
     /// metrics.scope(|| metrics::counter!("demo_total", "error" => "QueueFull").increment(2));
     /// assert_eq!(
     ///     metrics.counter_entries(),
-    ///     vec![("demo_total{error=QueueFull}".to_owned(), 2)]
+    ///     vec![("demo_total{error=QueueFull}".to_owned(), 2)],
+    ///     "captured sample must be demo_total{error=QueueFull} with value 2"
     /// );
     /// ```
     #[must_use]
