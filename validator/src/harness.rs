@@ -116,6 +116,23 @@ pub fn send_line_and_expect(
     expect_output(session, pattern, context)
 }
 
+/// Execute one expectation against the harness's ten-second baseline.
+///
+/// The pinned session API exposes only a setter. Both callers own a single
+/// non-nested override, so restoring the harness baseline is sufficient.
+fn with_expect_timeout<S, T>(
+    session: &mut S,
+    timeout: Duration,
+    set: fn(&mut S, Option<Duration>),
+    operation: impl FnOnce(&mut S) -> T,
+) -> T {
+    let mut scoped = scopeguard::guard(session, |active| {
+        set(active, Some(DEFAULT_EXPECT_TIMEOUT));
+    });
+    set(&mut scoped, Some(timeout));
+    operation(&mut scoped)
+}
+
 /// Assert that the current session output matches the provided regular
 /// expression.
 ///
@@ -134,6 +151,8 @@ pub fn expect_output(
 /// Assert that the current session output matches the provided regular
 /// expression, using a temporary expect timeout.
 ///
+/// Use an unnested harness session. The timeout resets to ten seconds on exit.
+///
 /// # Errors
 ///
 /// Returns an error if the expected output is not observed before the PTY
@@ -144,22 +163,23 @@ pub fn expect_output_with_timeout(
     context: &'static str,
     timeout: Duration,
 ) -> Result<(), AnyError> {
-    session.set_expect_timeout(Some(timeout));
-    let result = session.expect(Regex(pattern)).map(|_| ()).map_err(|error| {
-        AnyError::msg(format_expect_error(
-            context,
-            &error,
-            pending_output(session)
-                .as_ref()
-                .map(expectrl::Captures::as_bytes),
-        ))
-    });
-    session.set_expect_timeout(Some(DEFAULT_EXPECT_TIMEOUT));
-    result
+    with_expect_timeout(session, timeout, Session::set_expect_timeout, |active| {
+        active.expect(Regex(pattern)).map(|_| ()).map_err(|error| {
+            AnyError::msg(format_expect_error(
+                context,
+                &error,
+                pending_output(active)
+                    .as_ref()
+                    .map(expectrl::Captures::as_bytes),
+            ))
+        })
+    })
 }
 
 /// Assert that the provided pattern does not appear in the current session
 /// output window.
+///
+/// Use an unnested harness session. The timeout resets to ten seconds on exit.
 ///
 /// # Errors
 ///
@@ -170,9 +190,12 @@ pub fn expect_no_match(
     pattern: &'static str,
     context: &'static str,
 ) -> Result<(), AnyError> {
-    session.set_expect_timeout(Some(Duration::from_millis(250)));
-    let result = session.expect(Regex(pattern)).map(|_| ());
-    session.set_expect_timeout(Some(DEFAULT_EXPECT_TIMEOUT));
+    let result = with_expect_timeout(
+        session,
+        Duration::from_millis(250),
+        Session::set_expect_timeout,
+        |active| active.expect(Regex(pattern)).map(|_| ()),
+    );
     interpret_no_match_result(
         result,
         context,
@@ -338,3 +361,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "timeout_tests.rs"]
+mod timeout_tests;

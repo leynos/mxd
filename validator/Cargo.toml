@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 expectrl = "0.9"
+scopeguard = "1.2.0"
 tempfile = "3"
 which = "8"
 nix = { version = "0.31", optional = false, features = ["signal"] }
