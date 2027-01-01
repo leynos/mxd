@@ -2470,3 +2470,11 @@ or opens it alone depends on how it classifies the version; both are normal.
 Merge the pull request only when its date is a Thursday and CI is green;
 otherwise close it and wait a week. The entry sets no cooldown: weekly makes
 one redundant.
+
+## YAML and workflow linting
+
+`make lint` runs `make yamllint`, which lints every tracked YAML file strictly,
+and `make actionlint`. `.yamllint.yml` extends the estate base in
+`.yamllint-estate.yml`. CI installs both tools with the shared
+`install-yaml-lint` action and, as it lints Rust per feature set rather than
+through `make lint`, runs those two targets directly.

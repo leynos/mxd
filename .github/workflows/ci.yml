@@ -47,6 +47,10 @@ jobs:
       # This workflow lints Rust per feature set instead of through `make lint`,
       # so the docstring gate that `make lint` also reaches runs here, after
       # `Set up uv` above.
+      - name: Install the YAML lint tools
+        uses: leynos/shared-actions/.github/actions/install-yaml-lint@56b5ee0bdce16f04c9dab3a401be5a5fdedacd11
+      - name: Lint YAML and workflows
+        run: make yamllint actionlint
       - name: Enforce Python docstring coverage
         run: make interrogate
       - name: Assert the workflow contracts
@@ -212,11 +216,11 @@ jobs:
           CARGO_NET_OFFLINE: 'true'
         run: make test-rstest-bdd-ui
 
-  # One stable context for the ruleset to require. The matrix legs' check
-  # names are truncated by GitHub and change with the matrix, so requiring them
-  # directly is brittle. `always()` makes this job run when a leg fails; without
-  # it the job would be skipped, and a skipped required check passes. Every
-  # result other than success fails it, skipped and cancelled included.
+      # One stable context for the ruleset to require. The matrix legs' check
+      # names are truncated by GitHub and change with the matrix, so requiring them
+      # directly is brittle. `always()` makes this job run when a leg fails; without
+      # it the job would be skipped, and a skipped required check passes. Every
+      # result other than success fails it, skipped and cancelled included.
       # One line per lane in the job summary, so a lane's placement and cache
       # state are readable without opening the log. Queue wait and duration are
       # not knowable from inside the job; the jobs API gives them (started_at
