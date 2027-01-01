@@ -90,7 +90,16 @@ impl Command {
             messaging,
             presence,
         };
-        let reply = handle_login(session, pool, req, &argon2).await?;
+        let reply = handle_login(
+            session,
+            crate::login::LoginContext {
+                peer: peer.ip(),
+                pool,
+                verifier: argon2,
+            },
+            req,
+        )
+        .await?;
         if reply.header.error == 0 {
             tracing::info!(%peer, "authenticated");
         } else {

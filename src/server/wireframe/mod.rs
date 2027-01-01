@@ -57,7 +57,7 @@ use crate::{
         codec::HotlineFrameCodec,
         compat::XorCompatibility,
         compat_policy::ClientCompatibility,
-        connection::{HandshakeMetadata, take_current_context},
+        connection::{HandshakeMetadata, take_handoff},
         handshake,
         message_assembly::HotlineMessageAssembler,
         outbound::{
@@ -229,12 +229,13 @@ fn build_app_context<'a>(
     // Missing connection context indicates handshake setup failed; abort the
     // connection rather than running without routing state. Returning a
     // degraded app would accept traffic with broken routing and state.
-    let context = take_current_context().ok_or(AppFactoryError::MissingHandshakeContext)?;
+    let (context, socket) = take_handoff().ok_or(AppFactoryError::MissingHandshakeContext)?;
     let (handshake, peer) = context.into_parts();
     let peer = peer.ok_or(AppFactoryError::MissingPeerAddress)?;
     let compat = Arc::new(XorCompatibility::from_handshake(&handshake));
     let client_compat = Arc::new(ClientCompatibility::from_handshake(&handshake));
     Ok(AppBuildContext {
+        socket,
         pool,
         argon2,
         outbound_registry,
@@ -246,6 +247,7 @@ fn build_app_context<'a>(
 }
 
 struct AppBuildContext<'a> {
+    socket: Option<Arc<socket2::Socket>>,
     pool: &'a DbPool,
     argon2: &'a Arc<Argon2<'static>>,
     outbound_registry: &'a Arc<WireframeOutboundRegistry>,
@@ -257,6 +259,7 @@ struct AppBuildContext<'a> {
 
 fn build_app(context: AppBuildContext<'_>) -> wireframe::app::Result<HotlineApp> {
     let AppBuildContext {
+        socket,
         pool,
         argon2,
         outbound_registry,
@@ -282,7 +285,15 @@ fn build_app(context: AppBuildContext<'_>) -> wireframe::app::Result<HotlineApp>
         Arc::clone(&compat),
     );
 
+    let deadline = socket.map(|handle| {
+        crate::wireframe::login_deadline::watch(
+            handle,
+            Arc::downgrade(&session),
+            std::time::Duration::from_secs(30),
+        )
+    });
     let app = HotlineApp::default()
+        .app_data(deadline)
         .fragmentation(None)
         .memory_budgets(budgets::explicit_memory_budgets())
         .with_message_assembler(HotlineMessageAssembler::new())
@@ -318,6 +329,7 @@ fn validate_app_factory(
 ) -> Result<()> {
     let peer = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
     let build_context = AppBuildContext {
+        socket: None,
         pool,
         argon2,
         outbound_registry,

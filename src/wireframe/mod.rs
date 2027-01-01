@@ -27,6 +27,7 @@ pub mod compat_policy;
 pub mod connection;
 pub mod context;
 pub mod handshake;
+pub(crate) mod login_deadline;
 pub(crate) mod login_reply_augmenter;
 pub(crate) mod message_assembly;
 pub mod outbound;

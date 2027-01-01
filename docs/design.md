@@ -1856,6 +1856,21 @@ persists for the lifetime of the connection, tracking things like whether the
 user has agreed to server rules, which chat room they are currently in, etc.,
 as features expand.
 
+Login admission in `src/login/admission.rs` applies before a pool checkout. A
+process-wide semaphore bounds outstanding requests. A fixed-size address table
+counts admitted attempts in a shared window, treating IPv4-mapped and native
+IPv4 addresses alike. Rejections never queue. The lookup releases its
+connection before the blocking verifier takes ownership of the permit.
+Disconnecting a client cannot release the permit while that worker runs. The
+bound counts workers, and the stored hash determines each worker's cost.
+
+The Wireframe handshake duplicates the socket with `socket2` and transfers the
+handle after a successful reply. The app owns the deadline task through
+`tokio_util::task::AbortOnDropHandle`. A weak session reference avoids
+extending the connection lifetime. Shutting down the duplicate interrupts the
+transport read. Authentication ends monitoring, and a busy session defers the
+decision to the next tick.
+
 **Database**: The `users` table is the authoritative store of user credentials.
 It contains username (unique), password hash, and possibly other attributes
 (the current schema includes an `active` flag and creation timestamp)(

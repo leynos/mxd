@@ -28,12 +28,7 @@ use crate::{
         HANDSHAKE_UNSUPPORTED_VERSION_TOKEN,
         write_handshake_reply,
     },
-    wireframe::connection::{
-        ConnectionContext,
-        HandshakeMetadata,
-        scope_current_context,
-        store_current_context,
-    },
+    wireframe::connection::{ConnectionContext, HandshakeMetadata, handoff_login},
 };
 
 /// Attach Hotline handshake behaviour to a [`WireframeServer`].
@@ -76,11 +71,12 @@ fn success_handler()
             }
         }
 
-        scope_current_context(Some(context.clone()), async move {
+        async move {
+            let socket = socket2::SockRef::from(&*stream).try_clone()?;
             write_handshake_reply(stream, HANDSHAKE_OK).await?;
-            store_current_context(context);
+            handoff_login(context, socket);
             Ok(())
-        })
+        }
         .boxed()
     }
 }
