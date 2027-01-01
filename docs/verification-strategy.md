@@ -98,6 +98,10 @@ The transaction framing harnesses use the following inclusive byte bounds.
 - In `src/wireframe/codec/kani.rs`, header validation explores total sizes
   through 1,048,577 and data sizes through 32,769. Each range includes one byte
   beyond the corresponding production limit.
+- The codec consistency proof compares two independent headers over the full
+  scalar ranges. Flags, reply status, type, ID, error and total size must
+  agree. Fragment data sizes vary independently. Separate admission checks
+  enforce their limits.
 - The same codec module bounds fragment sizing to two 32,768-byte frames
   (`KANI_MAX_FRAGMENTS = 2`) with `#[kani::unwind(3)]`. The symbolic `u16`
   length reaches 65,535 bytes, so the proof excludes the exact 65,536-byte
@@ -317,6 +321,7 @@ make test-loom
 
 # Kani harnesses (transaction framing invariants)
 cargo kani -p mxd --harness kani_validate_header_matches_predicate
+cargo kani -p mxd --harness kani_fragment_consistency_matches_identity
 cargo kani -p mxd --harness kani_fragment_ranges_cover_payload
 cargo kani -p mxd --harness kani_validate_first_header_matches_predicate
 cargo kani -p mxd --harness kani_validate_continuation_frame_matches_predicate
