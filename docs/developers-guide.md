@@ -668,6 +668,21 @@ The trybuild fixtures and their contracts are:
   `fail_missing_scenario.stderr` diagnostic. It is the control that proves the
   harness really inspects compilation output instead of always passing.
 
+Not every compile-time surface belongs in this harness. The protocol oracle
+constants and their compile-time equality assertions live in
+`src/transaction/mod.rs`, compiled by every ordinary build, so a plain
+`cargo check` enforces them; a trybuild fixture would duplicate that check
+without adding a distinct contract. The `test-support` feature gate on
+`mxd::server::wireframe::HotlineServer` and
+`mxd::server::wireframe::test_support` is a feature-set contract: trybuild
+compiles every fixture in one run with the invoking package's feature
+selection, so one run cannot contrast "compiles with `test-support`" against
+"absent without it". The gate is exercised positively by the integration
+targets that declare `required-features = ["test-support"]` (the
+`wireframe_production_lifecycle` suites, `wireframe_memory_budgets` and the
+other `test-support` integration targets), and the `tests/rstest-bdd-ui`
+package does not depend on `mxd`.
+
 `trybuild` builds pass fixtures with `cargo build --bin`, which type-checks the
 binary target only. The bodies of `#[test]` functions are not type-checked in
 that mode, so a scenario declared at the top level of a pass fixture

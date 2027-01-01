@@ -1,38 +1,19 @@
 //! Kani harnesses for Hotline transaction framing invariants.
 
 use super::{for_each_fragment_range, validate_header};
-use crate::transaction::{MAX_FRAME_DATA, MAX_PAYLOAD_SIZE, kani_support::any_frame_header};
+use crate::transaction::{
+    MAX_PAYLOAD_SIZE,
+    ORACLE_MAX_FRAME_DATA,
+    ORACLE_MAX_PAYLOAD_SIZE,
+    kani_support::any_frame_header,
+};
 
-// Independent protocol literals from docs/protocol.md. Keeping these separate
-// from production constants prevents a shared drift from validating itself.
-const ORACLE_MAX_PAYLOAD_SIZE: usize = 1_048_576;
-const ORACLE_MAX_FRAME_DATA: usize = 32 * 1024;
+// The independent protocol oracle literals and their compile-time equality
+// assertions live in `crate::transaction` so ordinary builds enforce them;
+// these aliases keep the harness predicates below readable.
 const ORACLE_MAX_TOTAL_U32: u32 = ORACLE_MAX_PAYLOAD_SIZE as u32;
 const ORACLE_MAX_DATA_U32: u32 = ORACLE_MAX_FRAME_DATA as u32;
 
-// Each assertion sits in statement position inside a block. Kani 0.68's
-// `assert!` expands to a statement with a trailing semicolon, which newer rustc
-// flags when the macro is the whole expression of a `const`; the block avoids
-// that without a lint allowance. See
-// https://github.com/leynos/rust-prover-tools/issues/285.
-const _: () = {
-    assert!(
-        MAX_PAYLOAD_SIZE <= u32::MAX as usize,
-        "Max payload size must fit in the 32-bit header total size field"
-    );
-    assert!(
-        MAX_FRAME_DATA <= u32::MAX as usize,
-        "Max frame data size must fit in the 32-bit header data size field"
-    );
-    assert!(
-        MAX_PAYLOAD_SIZE == ORACLE_MAX_PAYLOAD_SIZE,
-        "MAX_PAYLOAD_SIZE must match the independent protocol oracle"
-    );
-    assert!(
-        MAX_FRAME_DATA == ORACLE_MAX_FRAME_DATA,
-        "MAX_FRAME_DATA must match the independent protocol oracle"
-    );
-};
 const KANI_MAX_FRAGMENTS: usize = 2;
 const KANI_MAX_PAYLOAD: usize = ORACLE_MAX_FRAME_DATA * KANI_MAX_FRAGMENTS;
 

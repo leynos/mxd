@@ -3,7 +3,7 @@
 
 use bytes::{Bytes, BytesMut};
 use rstest::rstest;
-use tokio_util::codec::Decoder as _;
+use tokio_util::codec::{Decoder as _, Encoder as _};
 use wireframe::{
     app::{Envelope, Packet},
     codec::FrameCodec,
@@ -13,8 +13,12 @@ use wireframe::{
 
 use super::{HotlineFrame, HotlineFrameCodec};
 use crate::{
-    transaction::{FrameHeader, HEADER_LEN, MAX_PAYLOAD_SIZE},
-    wireframe::test_helpers::fragmented_transaction_bytes,
+    field_id::FieldId,
+    transaction::{FrameHeader, HEADER_LEN, MAX_PAYLOAD_SIZE, Transaction, parse_transaction},
+    wireframe::{
+        codec::{HotlineCodec, HotlineTransaction},
+        test_helpers::fragmented_transaction_bytes,
+    },
 };
 
 fn outbound_transaction(header: &FrameHeader, payload: &[u8]) -> Vec<u8> {
@@ -26,10 +30,8 @@ fn outbound_transaction(header: &FrameHeader, payload: &[u8]) -> Vec<u8> {
     bytes
 }
 
-#[rstest]
-fn wrap_payload_extracts_outbound_transaction_from_serialized_envelope() {
-    let codec = HotlineFrameCodec::new();
-    let header = FrameHeader {
+fn outbound_reply_header() -> FrameHeader {
+    FrameHeader {
         flags: 0,
         is_reply: 1,
         ty: 107,
@@ -37,8 +39,21 @@ fn wrap_payload_extracts_outbound_transaction_from_serialized_envelope() {
         error: 0,
         total_size: 3,
         data_size: 3,
-    };
-    let transaction = outbound_transaction(&header, b"abc");
+    }
+}
+
+/// Build a transaction that `parse_transaction` accepts, so the encoder
+/// rejection tests fail if a non-outbound frame is allowed to reach encoding.
+fn valid_outbound_transaction() -> Vec<u8> {
+    let tx = HotlineTransaction::request_from_params(107, 9, &[(FieldId::Login, b"alice")])
+        .expect("fixture request transaction must build");
+    Transaction::from(tx).to_bytes()
+}
+
+#[rstest]
+fn wrap_payload_extracts_outbound_transaction_from_serialized_envelope() {
+    let codec = HotlineFrameCodec::new();
+    let transaction = outbound_transaction(&outbound_reply_header(), b"abc");
     let envelope = Envelope::new(7, Some(9), transaction.clone());
     let serialized = envelope.to_bytes().expect("serialize envelope");
 
@@ -76,6 +91,52 @@ fn frame_payload_returns_the_bytes_for_each_frame_shape() {
             "frame payload should expose the frame bytes for accounting"
         );
     }
+}
+
+#[rstest]
+#[case::invalid_with_well_formed_transaction(HotlineFrame::Invalid(valid_outbound_transaction()))]
+#[case::inbound_envelope(HotlineFrame::InboundEnvelope(valid_outbound_transaction()))]
+fn encoder_rejects_frames_that_are_not_outbound_transactions(#[case] frame: HotlineFrame) {
+    let mut encoder = HotlineFrameCodec::new().encoder();
+    let mut dst = BytesMut::new();
+
+    let err = encoder
+        .encode(frame, &mut dst)
+        .expect_err("non-outbound frames must fail closed in the encoder");
+
+    assert_eq!(
+        err.kind(),
+        std::io::ErrorKind::InvalidData,
+        "fail-closed encoder rejection must be invalid-data, got {err}"
+    );
+    assert!(
+        dst.is_empty(),
+        "a rejected frame must not write bytes to the encoder buffer, got {} byte(s)",
+        dst.len()
+    );
+}
+
+#[rstest]
+fn encoder_writes_the_same_bytes_as_the_hotline_codec_for_an_outbound_transaction() {
+    let transaction = valid_outbound_transaction();
+    let parsed = parse_transaction(&transaction).expect("fixture transaction must parse");
+    let expected_tx =
+        HotlineTransaction::try_from(parsed).expect("fixture transaction must convert");
+    let mut expected = BytesMut::new();
+    HotlineCodec::new()
+        .encode(expected_tx, &mut expected)
+        .expect("fixture transaction must encode through HotlineCodec");
+
+    let mut encoder = HotlineFrameCodec::new().encoder();
+    let mut dst = BytesMut::new();
+    encoder
+        .encode(HotlineFrame::OutboundTransaction(transaction), &mut dst)
+        .expect("outbound transaction must encode");
+
+    assert_eq!(
+        dst, expected,
+        "HotlineFrameEncoder must defer to HotlineCodec framing unchanged"
+    );
 }
 
 #[test]

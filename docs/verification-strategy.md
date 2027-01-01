@@ -87,7 +87,12 @@ Use Kani when:
 - locking down permission table mapping and predicate logic.
 
 Harnesses live adjacent to the code they verify and compile only under
-`#[cfg(kani)]`.
+`#[cfg(kani)]`. One exception lives outside that gate: the independent protocol
+oracle literals and the compile-time equality assertions that tie
+`MAX_PAYLOAD_SIZE` and `MAX_FRAME_DATA` to them sit in
+`src/transaction/mod.rs`, so every ordinary build enforces them, not only
+`make kani`. Kani's codec harness imports the same oracle constants, so the
+literals are defined once.
 
 Five framing harnesses cover transaction framing invariants in
 `src/transaction/reader/kani.rs`, `src/wireframe/codec/kani.rs`, and
@@ -102,8 +107,14 @@ header and fragment harnesses compare against independent protocol literals (1
 MiB, 32 KiB) rather than deriving their expectations from the production
 constants. The codec harness exercises `validate_header` and
 `for_each_fragment_range`, not `HotlineFrameCodec::wrap_payload` or the frame
-encoder; frame tests cover those encoding paths separately. Independent
-predicates are test assertions, not recorded mutation tests.
+encoder; frame tests cover those encoding paths separately, including the
+`HotlineFrameEncoder` fail-closed rejections for `HotlineFrame::Invalid` and
+`HotlineFrame::InboundEnvelope` (both `InvalidData` with an empty destination
+buffer) and byte-for-byte agreement with `HotlineCodec` for an outbound
+transaction. Independent predicates are test assertions, not recorded mutation
+tests; the compile-time oracle equality has two negative-control runs, each
+mutating one production constant and observing the normal-build compile fail
+with the custom oracle message (logs in the ExecPlan Artefacts and notes).
 
 Six compatibility and policy harnesses in `src/wireframe/compat/kani.rs` and
 `src/wireframe/compat_policy/kani.rs` assert the exact `0xff` complement and

@@ -58,3 +58,41 @@ pub const MAX_PAYLOAD_SIZE: usize = 1024 * 1024; // 1 MiB
 pub const MAX_FRAME_DATA: usize = 32 * 1024; // 32 KiB
 /// Default I/O timeout when reading or writing transactions.
 pub const IO_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Independent Hotline payload limit (1 MiB) from the framing constraints
+/// recorded in `docs/design.md`.
+///
+/// Kept as a literal so it stays independent of [`MAX_PAYLOAD_SIZE`]; the
+/// compile-time assertion below fails every build, not only Kani harnesses,
+/// when the production constant drifts from the documented limit.
+pub(crate) const ORACLE_MAX_PAYLOAD_SIZE: usize = 1_048_576;
+/// Independent Hotline frame limit (32 KiB) from the framing constraints
+/// recorded in `docs/design.md`.
+///
+/// Kept as a literal so it stays independent of [`MAX_FRAME_DATA`] for the
+/// same reason as [`ORACLE_MAX_PAYLOAD_SIZE`].
+pub(crate) const ORACLE_MAX_FRAME_DATA: usize = 32 * 1024;
+
+// Each assertion sits in statement position inside a block. Kani 0.68's
+// `assert!` expands to a statement with a trailing semicolon, which newer rustc
+// flags when the macro is the whole expression of a `const`; the block avoids
+// that without a lint allowance. See
+// https://github.com/leynos/rust-prover-tools/issues/285.
+const _: () = {
+    assert!(
+        MAX_PAYLOAD_SIZE <= u32::MAX as usize,
+        "Max payload size must fit in the 32-bit header total size field"
+    );
+    assert!(
+        MAX_FRAME_DATA <= u32::MAX as usize,
+        "Max frame data size must fit in the 32-bit header data size field"
+    );
+    assert!(
+        MAX_PAYLOAD_SIZE == ORACLE_MAX_PAYLOAD_SIZE,
+        "MAX_PAYLOAD_SIZE must match the independent protocol oracle"
+    );
+    assert!(
+        MAX_FRAME_DATA == ORACLE_MAX_FRAME_DATA,
+        "MAX_FRAME_DATA must match the independent protocol oracle"
+    );
+};

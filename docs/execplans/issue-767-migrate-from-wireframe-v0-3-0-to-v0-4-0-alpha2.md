@@ -6,13 +6,17 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 be kept up to date as work proceeds.
 
 Status: ACTIVE — CodeRabbit observability repair, CodeScene test refactor,
-ExecPlan wrapping repair and Developer Documentation repair are committed; all
-24 local gates pass on the gate-17 rerun of the code tree at `f42e896`
-(`-17.out` logs), and the final head `6576bd4` differs only by ExecPlan
-commits; D15 expanded-breach and D24 deviation acceptances recorded (comment
-8285502303, not a GitHub approval); renewed ExecPlan, original-issue and proof
-assessments clear within their stated inspection limits; hosted CI green on
-`6576bd4`; CodeRabbit formal review resume queued; PR 911 ready/merge pending
+ExecPlan wrapping repair, Developer Documentation repair and the formal-review
+encoder/oracle repair (D27) are committed; all 24 local gates passed on the
+gate-17 rerun of the code tree at `f42e896` (`-17.out` logs), and the D27
+repair changes `src/wireframe/codec/frame_tests.rs`, `src/transaction/mod.rs`
+and `src/wireframe/codec/kani.rs` plus the two documentation edits, so the full
+gate suite and hosted CI are rerun on the repair commit; D15 expanded-breach
+and D24 deviation acceptances recorded (comment 8285502303, not a GitHub
+approval); renewed ExecPlan, original-issue and proof assessments clear within
+their stated inspection limits; CodeRabbit formal review `6584842394`
+(CHANGES_REQUESTED) is answered by D27, with reconciliation and re-review
+pending; PR 911 ready/merge pending
 
 Branch: `issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2`
 
@@ -104,10 +108,11 @@ statistics were measured against that base; after the later rebase onto
 `origin/main` at `766f1a7` (which includes PR #908), current diff statistics
 were measured against `766f1a7`; after the final rebase onto `origin/main` at
 `43b9a15` (which includes PR #907's `diesel-cte-ext` 0.4.0-beta1 adoption and
-PR #913), current diff statistics are measured against `43b9a15` (79 files,
-5,972 net code lines, 859 documentation lines and 60 configuration lines after
-the observability repair, CodeScene test refactor and review-documentation
-repairs); the original budgets and escalation decisions remain unchanged.
+PR #913), current diff statistics are measured against `43b9a15` (80 files,
+6,050 net code lines, 885 documentation lines and 60 configuration lines after
+the observability repair, CodeScene test refactor, review-documentation repairs
+and the formal-review encoder/oracle repair); the original budgets and
+escalation decisions remain unchanged.
 
 - Files: originally 40 non-ExecPlan files; adjusted to 43 for the task-mandated
   migration guide (`docs/wireframe-v0-3-0-to-v0-4-0-alpha2-migration-guide.md`)
@@ -258,15 +263,16 @@ repairs); the original budgets and escalation decisions remain unchanged.
       final tree; focused repair logs
       are listed in Artefacts and notes.
 - [x] D13 tolerance breach: after the observability repair, CodeScene test
-      refactor and review-documentation repairs, the diff against current
-      `origin/main` (`43b9a15`) is 79 non-ExecPlan files, 5,972 net code lines
-      (churn 9,956; budget 2,000), 859 net documentation lines (churn 2,405;
+      refactor, review-documentation repairs and the formal-review
+      encoder/oracle repair, the diff against current
+      `origin/main` (`43b9a15`) is 80 non-ExecPlan files, 6,050 net code lines
+      (churn 10,056; budget 2,000), 885 net documentation lines (churn 2,435;
       budget 600) and 60 net configuration lines (churn 306; within 150). Files
-      exceed the 43-file budget, code exceeds 2,000 by 3,972 lines, and
-      documentation exceeds 600 by 259 lines; the code growth
+      exceed the 43-file budget, code exceeds 2,000 by 4,050 lines, and
+      documentation exceeds 600 by 285 lines; the code growth
       includes the new observability/property test files and metrics test
-      helper, and the documentation growth includes ADR-0005 and the
-      observability sections. The reviewer
+      helper, and the documentation growth includes ADR-0005,
+      the observability sections and the trybuild-rationale text. The reviewer
       accepted the recorded D15 breach on `e6df762` (plan blob
       `bd0c1586e36b79758c934e20546c41edc886893b`, assessment comment
       8263705958, not a GitHub approval); the rebase onto `43b9a15` preserved
@@ -516,6 +522,32 @@ repairs); the original budgets and escalation decisions remain unchanged.
   - Formal CodeRabbit review is paused after `6c19727`; `@coderabbitai resume`
     was queued through `comenq` (entry `89446c4a`, bumped to the queue head)
     for the ready PR.
+- [x] (2027-01-01) Formal CodeRabbit review outcome on `de5e845` and repair
+      (D27): the resumed review posted review `6584842394` (CHANGES_REQUESTED)
+      and pre-merge checks comment `6584842843` with three findings:
+  - Testing (Overall) ERROR: no direct `HotlineFrameEncoder::encode` tests for
+    `HotlineFrame::Invalid` / `HotlineFrame::InboundEnvelope` rejection and
+    `OutboundTransaction` encoding. Repaired in
+    `src/wireframe/codec/frame_tests.rs`; the focused
+    `wireframe::codec::frame::tests` plus `transaction` tests pass (14 passed).
+  - Testing (Compile-Time / Ui) WARNING: trybuild coverage requested for the
+    Kani-only `const _` oracle assertions and the `test-support` gate.
+    Repaired by moving the oracle literals and equality assertions out of
+    `#[cfg(kani)]` into a normal-build `const _` block in
+    `src/transaction/mod.rs`; the Kani harness now imports them, so every
+    ordinary build enforces the limit invariants. Two negative-control
+    mutations (one constant at a time) each failed `cargo check` with E0080
+    and the custom message; sources restored identically (logs
+    `/tmp/oracle-mutation-frame-data-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out`,
+    `/tmp/oracle-mutation-payload-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out`).
+    The trybuild non-applicability rationale is recorded in the ExecPlan (D27),
+    the PR description and the developers' guide.
+  - Title check WARNING: PR title changed to
+    `Migrate wireframe v0.3.0 to v0.4.0-alpha2 (1.7.2) (#767)`.
+  - Validation: `make check-fmt` clean; clippy on the SQLite `test-support`
+    feature set clean; documentation edits to `docs/developers-guide.md` and
+    `docs/verification-strategy.md` lint clean. Full gates and hosted CI are
+    rerun on the repair commit before the reconciliation reply.
 
 ## Surprises & discoveries
 
@@ -735,17 +767,21 @@ repairs); the original budgets and escalation decisions remain unchanged.
   `bd0c1586e36b79758c934e20546c41edc886893b`, assessment comment 8263705958,
   not a GitHub approval); that acceptance is scoped to the `e6df762` revision
   and its recorded totals. After the rebase onto `43b9a15` (after PR #907 and
-  PR #913) and the later observability, CodeScene, developer-guide and
-  review-documentation repairs, the current non-ExecPlan change against
-  `43b9a15` is 79 files, 5,972 net code lines (churn 9,956), 859 net
-  documentation lines (churn 2,405) and 60 net configuration lines (churn 306),
-  with `Makefile` counted as code per the plan's classification rule. These
-  expanded totals were disclosed for reconciliation and are not waived by the
-  earlier acceptance; no budget was raised silently. The reviewer accepted both
-  the expanded D15 breach at these current totals and the D24 dependency
-  deviation for candidate `e164426` (assessment comment 8285502303, not a
-  GitHub approval). Date/Author: 2026-12-30 / assistant; current-totals
-  reconciliation 2027-01-01.
+  PR #913) and the later observability, CodeScene, developer-guide,
+  review-documentation and formal-review encoder/oracle repairs, the current
+  non-ExecPlan change against `43b9a15` is 80 files, 6,050 net code lines
+  (churn 10,056), 885 net documentation lines (churn 2,435) and 60 net
+  configuration lines (churn 306), with `Makefile` counted as code per the
+  plan's classification rule. These expanded totals were disclosed for
+  reconciliation and are not waived by the earlier acceptance; no budget was
+  raised silently. The reviewer accepted both the expanded D15 breach at the
+  `e164426` totals (79 files, 5,972 net code lines with churn 9,956, 859 net
+  documentation lines with churn 2,405, 60 net configuration lines with churn
+  306) and the D24 dependency deviation for candidate `e164426` (assessment
+  comment 8285502303, not a GitHub approval); the later D27 repair raised the
+  same categories to the current totals and the resulting difference is
+  disclosed here and in the review reconciliation. Date/Author: 2026-12-30 /
+  assistant; current-totals reconciliation 2027-01-01.
 - D14. Decision: disconnect fan-out and broadcasts use the non-blocking
   `PushHandle::try_push` with `PushPolicy::ReturnErrorIfFull` so a full peer
   lane cannot hold teardown or another peer's notification indefinitely;
@@ -948,6 +984,39 @@ repairs); the original budgets and escalation decisions remain unchanged.
   so the example remains valid format-string syntax if compiled. Date/Author:
   2027-01-01 / assistant.
 
+- D27. Decision: repair the three findings of CodeRabbit's formal review
+  `6584842394` (CHANGES_REQUESTED) on `de5e845` without changing runtime
+  behaviour. (a) Testing (Overall): added direct `HotlineFrameEncoder` unit
+  tests in `src/wireframe/codec/frame_tests.rs`; an `rstest` table over
+  `HotlineFrame::Invalid` and `HotlineFrame::InboundEnvelope` asserts
+  `InvalidData` and an empty destination buffer, and
+  `encoder_writes_the_same_bytes_as_the_hotline_codec_for_an_outbound_transaction`
+  asserts `Ok` and byte equality with `HotlineCodec`. (b) Testing
+  (Compile-Time / Ui): the Kani-only `const _` oracle-equality assertions moved
+  from the `#[cfg(kani)]` module `src/wireframe/codec/kani.rs` to a normal-build
+  `const _` block in `src/transaction/mod.rs` alongside the oracle literals
+  `ORACLE_MAX_PAYLOAD_SIZE = 1_048_576` and
+  `ORACLE_MAX_FRAME_DATA = 32 * 1024`; the Kani harness imports those constants
+  instead of redeclaring them, so every ordinary build enforces the limits and
+  there is one source of truth. Two negative-control runs mutated one constant
+  at a time and observed `cargo check` fail with E0080 and the custom oracle
+  message (logs
+  `/tmp/oracle-mutation-frame-data-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out`
+  and
+  `/tmp/oracle-mutation-payload-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out`,
+  sources restored identically). Trybuild coverage was recorded as not
+  applicable in the ExecPlan, PR description and developers' guide: trybuild
+  compiles all fixtures in one feature set, so the `test-support` gate on
+  `HotlineServer`/`test_support` is exercised positively by the
+  `required-features = ["test-support"]` integration targets, and the oracle
+  assertions are enforced by every ordinary build; `tests/rstest-bdd-ui` does
+  not depend on `mxd`. (c) Title check: PR title changed to
+  `Migrate wireframe v0.3.0 to v0.4.0-alpha2 (1.7.2) (#767)`. Validation:
+  `make check-fmt` clean,
+  `cargo clippy --features "sqlite test-support" --all-targets -D warnings`
+  clean, the focused `wireframe::codec::frame::tests` and `transaction` tests
+  pass (14 passed). Date/Author: 2027-01-01 / assistant.
+
 ## Outcomes & retrospective
 
 The migration delivers the alpha2 runtime model: one immutable prepared
@@ -1130,10 +1199,15 @@ active partial.
   fragments through two physical fragments, 4-byte field witnesses and symbolic
   slices 0..=8 bytes, but exclude the reply-header payload overflow and codec
   wrap/encode; independent predicates are assertions, not recorded mutation
-  tests. They do not prove Tokio concurrency or the full lifecycle, and the
-  hosted Loom check compiles and lints the models rather than exploring
-  interleavings. The lifecycle relies on real-socket, unit and abort tests plus
-  RAII inspection; no complete formal lifecycle proof is claimed.
+  tests. The compile-time oracle equality assertions now live in
+  `src/transaction/mod.rs`, outside `#[cfg(kani)]`, so every ordinary build
+  rejects drift from the 1 MiB and 32 KiB literals; two negative-control
+  mutations confirm that rejection, and `HotlineFrameEncoder` unit tests pin
+  the fail-closed rejections and `HotlineCodec` parity. They do not prove Tokio
+  concurrency or the full lifecycle, and the hosted Loom check compiles and
+  lints the models rather than exploring interleavings. The lifecycle relies on
+  real-socket, unit and abort tests plus RAII inspection; no complete formal
+  lifecycle proof is claimed.
 
 ### Suggested BDD features
 
@@ -1385,6 +1459,15 @@ Abort lifecycle logs:
 ```plaintext
 /tmp/test-issue767-abort-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out
 /tmp/test-pg-focused-issue767.out
+```
+
+Formal-review repair (D27) focused logs:
+
+```plaintext
+/tmp/clippy-pr911-encoder-oracle.out
+/tmp/nextest-pr911-encoder-oracle.out
+/tmp/oracle-mutation-frame-data-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out
+/tmp/oracle-mutation-payload-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out
 ```
 
 ## Interfaces and dependencies
@@ -1659,3 +1742,18 @@ sequential gates, publication, renewed assessments and merge remain.
   8285502303, not a GitHub approval). The direct root `Cargo.lock` audit
   evidence and the hosted CI runs on `6576bd4` are recorded. CodeRabbit formal
   review resume is queued through `comenq`; merge follows its outcome.
+
+- (2027-01-01) Formal-review repair D27: CodeRabbit review `6584842394` on
+  `de5e845` requested changes. D27 records the direct `HotlineFrameEncoder`
+  tests in `src/wireframe/codec/frame_tests.rs`, the move of the oracle
+  literals and compile-time equality assertions from `#[cfg(kani)]` to a
+  normal-build `const _` block in `src/transaction/mod.rs` with two
+  negative-control mutation logs, and the trybuild non-applicability rationale
+  (the `test-support` gate is exercised by
+  `required-features = ["test-support"]` integration targets; the oracle checks
+  now run in ordinary builds). The developers' guide and verification strategy
+  describe both changes. Status, Progress, Tolerances, D13/D15 and D27 carry
+  the current 80-file totals (6,050 net code lines with churn 10,056, 885
+  documentation lines with churn 2,435, 60 configuration lines with churn 306).
+  Full gates and hosted CI are rerun on the repair commit before the
+  reconciliation reply.
