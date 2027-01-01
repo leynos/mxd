@@ -57,12 +57,20 @@ TOOL_PATH_PREFIX := $(shell printf '%s\n' "$(CARGO_BIN_DIR)" "$(WHITAKER_BIN_DIR
 # functions in it as an isolated route.
 export PATH := $(TOOL_PATH_PREFIX)$(if $(TOOL_PATH_PREFIX),:)$(PATH)
 NIXIE ?= nixie
+# Every uv call goes through the vendored helper, which cleans the environment,
+# uses the global uv cache, runs offline first and goes online at most once. See
+# https://github.com/leynos/shared-actions/tree/main/uv_gate for the contract.
+# Called directly: typos-config-builder at a release tag, which the spelling
+# baseline requires.
+UV_GATE ?= python3 scripts/uv_gate.py
 UV ?= uv
-UV_ENV = UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools
+# The helper finds uv on PATH, so a caller's UV=/path/to/uv is honoured by putting
+# that uv's directory first on PATH for every recipe.
+export PATH := $(if $(findstring /,$(UV)),$(patsubst %/,%,$(dir $(UV))):)$(PATH)
 RUFF_VERSION ?= 0.15.12
 PYYAML_VERSION ?= 6.0.3
 TYPOS_CONFIG_BUILDER_VERSION ?= v0.1.3
-TYPOS_CONFIG_BUILDER = $(UV_ENV) $(UV) tool run --python 3.14 --from \
+TYPOS_CONFIG_BUILDER = $(UV) tool run --python 3.14 --from \
 	"git+https://github.com/leynos/typos-config-builder.git@$(TYPOS_CONFIG_BUILDER_VERSION)" \
 	typos-config-builder
 # The tree the gate reads. Overridden only by the gate's own test, which runs
@@ -152,12 +160,9 @@ check-locked: ## Refuse a lockfile the manifest does not admit
 # Serial: 177 contract tests in 7 s in CI (jobs API, run 48788452287), so xdist's
 # worker start-up would cost more than it saves.
 test-workflow-contracts: ## Assert the CI workflows place and gate what they claim
-	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) format --isolated --target-version py313 --check $(WORKFLOW_CONTRACT_SRCS)
-	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) check --isolated --target-version py313 $(WORKFLOW_CONTRACT_SRCS)
-	@PYTHONPATH=tests/workflow_contracts $(UV_ENV) $(UV) run --no-project \
-		--python 3.14 --with pytest==9.0.2 --with pyyaml==$(PYYAML_VERSION) \
-		--with hypothesis==6.168.5 \
-		python -m pytest tests/workflow_contracts -c /dev/null --rootdir=. \
+	@$(UV_GATE) tool --from ruff@$(RUFF_VERSION) -- ruff format --isolated --target-version py313 --check $(WORKFLOW_CONTRACT_SRCS)
+	@$(UV_GATE) tool --from ruff@$(RUFF_VERSION) -- ruff check --isolated --target-version py313 $(WORKFLOW_CONTRACT_SRCS)
+	@PYTHONPATH=tests/workflow_contracts $(UV_GATE) tool --python 3.14 --from 'pytest==9.0.2' --with pyyaml==$(PYYAML_VERSION) --with hypothesis==6.168.5 -- pytest tests/workflow_contracts -c /dev/null --rootdir=. \
 		-p no:cacheprovider
 
 typecheck: typecheck-postgres typecheck-sqlite typecheck-wireframe-only ## Run cargo check for all feature sets
@@ -193,8 +198,7 @@ fnmatch_escape = $(subst ?,[?],$(subst *,[*],$(subst [,[[],$(1))))
 INTERROGATE_EXCLUDES ?= --exclude 'target/*' --exclude '*/target/*' \
 	$(if $(CARGO_TARGET_DIR),--exclude '$(call fnmatch_escape,$(CARGO_TARGET_DIR))/*') \
 	$(if $(CARGO_BUILD_TARGET_DIR),--exclude '$(call fnmatch_escape,$(CARGO_BUILD_TARGET_DIR))/*')
-INTERROGATE = $(UV) tool run \
-	--from 'interrogate==$(INTERROGATE_VERSION)' interrogate
+INTERROGATE = $(UV_GATE) tool --from 'interrogate==$(INTERROGATE_VERSION)' -- interrogate
 
 # Interrogate rounds its percentage to one decimal, so `--fail-under 100` alone
 # passes a lone gap in a large repository; fail on any MISSED row as well.
@@ -238,13 +242,9 @@ SPELLING_GATE_SRCS := $(wildcard tests/spelling_gate/*.py)
 # Serial: 5 tests in 8 s in CI (run 48788452287), so xdist's worker start-up
 # would cost more than it saves.
 test-spelling-gate: ## Prove the spelling gate rejects a prohibited phrase
-	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) format --isolated \
-		--target-version py313 --check $(SPELLING_GATE_SRCS)
-	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) check --isolated \
-		--target-version py313 $(SPELLING_GATE_SRCS)
-	@PYTHONPATH=tests/spelling_gate $(UV_ENV) $(UV) run --no-project \
-		--python 3.14 --with pytest==9.0.2 \
-		python -m pytest tests/spelling_gate -c /dev/null --rootdir=. \
+	@$(UV_GATE) tool --from ruff@$(RUFF_VERSION) -- ruff format --isolated --target-version py313 --check $(SPELLING_GATE_SRCS)
+	@$(UV_GATE) tool --from ruff@$(RUFF_VERSION) -- ruff check --isolated --target-version py313 $(SPELLING_GATE_SRCS)
+	@PYTHONPATH=tests/spelling_gate $(UV_GATE) tool --python 3.14 --from 'pytest==9.0.2' -- pytest tests/spelling_gate -c /dev/null --rootdir=. \
 		-p no:cacheprovider
 
 CODESCENE_BOUNDARY_SRCS := $(wildcard tests/codescene_boundary/*.py)
@@ -252,26 +252,18 @@ CODESCENE_BOUNDARY_SRCS := $(wildcard tests/codescene_boundary/*.py)
 # Serial: 35 tests in 6 s in CI (run 48788452287), so xdist's worker start-up
 # would cost more than it saves.
 test-codescene-boundary: ## Assert CodeScene coverage stays owned by main
-	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) format --isolated \
-		--target-version py313 --check $(CODESCENE_BOUNDARY_SRCS)
-	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) check --isolated \
-		--target-version py313 $(CODESCENE_BOUNDARY_SRCS)
-	@$(UV_ENV) $(UV) run --no-project --python 3.14 \
-		--with pytest==9.0.2 --with pyyaml==$(PYYAML_VERSION) \
-		python -m pytest tests/codescene_boundary -c /dev/null --rootdir=. \
+	@$(UV_GATE) tool --from ruff@$(RUFF_VERSION) -- ruff format --isolated --target-version py313 --check $(CODESCENE_BOUNDARY_SRCS)
+	@$(UV_GATE) tool --from ruff@$(RUFF_VERSION) -- ruff check --isolated --target-version py313 $(CODESCENE_BOUNDARY_SRCS)
+	@$(UV_GATE) tool --python 3.14 --from 'pytest==9.0.2' --with pyyaml==$(PYYAML_VERSION) -- pytest tests/codescene_boundary -c /dev/null --rootdir=. \
 
 DEPENDABOT_POLICY_SRCS := $(wildcard tests/dependabot_policy/*.py)
 
 # Serial: a one-second suite in CI (run 48788452287), so xdist's worker start-up
 # would cost more than it saves.
 test-dependabot-policy: ## Assert the Dependabot configuration holds what it must
-	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) format --isolated \
-		--target-version py313 --check $(DEPENDABOT_POLICY_SRCS)
-	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) check --isolated \
-		--target-version py313 $(DEPENDABOT_POLICY_SRCS)
-	@$(UV_ENV) $(UV) run --no-project --python 3.14 \
-		--with pytest==9.0.2 --with pyyaml==$(PYYAML_VERSION) \
-		python -m pytest tests/dependabot_policy -c /dev/null --rootdir=. \
+	@$(UV_GATE) tool --from ruff@$(RUFF_VERSION) -- ruff format --isolated --target-version py313 --check $(DEPENDABOT_POLICY_SRCS)
+	@$(UV_GATE) tool --from ruff@$(RUFF_VERSION) -- ruff check --isolated --target-version py313 $(DEPENDABOT_POLICY_SRCS)
+	@$(UV_GATE) tool --python 3.14 --from 'pytest==9.0.2' --with pyyaml==$(PYYAML_VERSION) -- pytest tests/dependabot_policy -c /dev/null --rootdir=. \
 		-p no:cacheprovider
 
 nixie: ## Validate Mermaid diagrams
@@ -384,16 +376,14 @@ check-loom: fetch ## Lint and compile the Loom models without running them
 	CARGO_NET_OFFLINE=true RUSTFLAGS="--cfg loom -D warnings" $(CARGO) test --offline --locked -p mxd-concurrency --release $(LOOM_TARGETS) --no-run
 
 test-loom: fetch ## Run the Loom models and require every expected model to pass
-	CARGO_NET_OFFLINE=true LOOM_MAX_PREEMPTIONS=$(LOOM_MAX_PREEMPTIONS) RUSTFLAGS="--cfg loom -D warnings" $(UV_ENV) $(UV) run --script scripts/run_loom_models.py --expected $(LOOM_EXPECTED) -- $(CARGO) test --offline --locked -p mxd-concurrency --release $(LOOM_TARGETS)
+	CARGO_NET_OFFLINE=true LOOM_MAX_PREEMPTIONS=$(LOOM_MAX_PREEMPTIONS) RUSTFLAGS="--cfg loom -D warnings" $(UV_GATE) script -- scripts/run_loom_models.py --expected $(LOOM_EXPECTED) -- $(CARGO) test --offline --locked -p mxd-concurrency --release $(LOOM_TARGETS)
 
 # Serial: 9 tests in 8 s in CI (jobs API, run 48707954828), so xdist's worker
 # start-up would cost more than it saves.
 test-loom-runner: ## Test the Loom model runner script
-	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) format --isolated --target-version py313 --check $(LOOM_RUNNER_SRCS)
-	@$(UV_ENV) $(UV) tool run ruff@$(RUFF_VERSION) check --isolated --target-version py313 $(LOOM_RUNNER_SRCS)
-	@PYTHONPATH=scripts $(UV_ENV) $(UV) run --no-project --python 3.14 \
-		--with pytest==9.0.2 --with cmd-mox==0.2.0 --with "cyclopts>=4,<5" \
-		python -m pytest tests/loom_runner scripts/run_loom_models.py --doctest-modules \
+	@$(UV_GATE) tool --from ruff@$(RUFF_VERSION) -- ruff format --isolated --target-version py313 --check $(LOOM_RUNNER_SRCS)
+	@$(UV_GATE) tool --from ruff@$(RUFF_VERSION) -- ruff check --isolated --target-version py313 $(LOOM_RUNNER_SRCS)
+	@PYTHONPATH=scripts $(UV_GATE) tool --python 3.14 --from 'pytest==9.0.2' --with cmd-mox==0.2.0 --with "cyclopts>=4,<5" -- pytest tests/loom_runner scripts/run_loom_models.py --doctest-modules \
 		-c /dev/null --rootdir=. -p no:cacheprovider -p cmd_mox.pytest_plugin
 
 # The shared rust-prover-tools package owns Kani acquisition. CI installs it
@@ -402,8 +392,7 @@ test-loom-runner: ## Test the Loom model runner script
 # from the reviewed pin in tools/kani/snapshot.toml. The snapshot installs under
 # `.kani-snapshots` and covers Linux x86_64 only.
 override PROVER_TOOLS_REF := $(strip $(shell awk '/^ref:/ { print $$2; exit }' tools/rust-prover-tools/REF))
-PROVER_TOOLS ?= $(UV) tool run --python 3.14 \
-	--from git+https://github.com/leynos/rust-prover-tools@$(PROVER_TOOLS_REF) prover-tools
+PROVER_TOOLS ?= $(UV_GATE) tool --python 3.14 --from git+https://github.com/leynos/rust-prover-tools@$(PROVER_TOOLS_REF) -- prover-tools
 KANI_SNAPSHOT_PIN ?= tools/kani/snapshot.toml
 # Kani drives `rustc` through the snapshot's own toolchain, so the repository's
 # nightly flags (`-Zthreads`, `mold`) neither apply nor are honoured there.
