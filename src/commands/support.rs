@@ -16,6 +16,8 @@ use crate::{
 
 /// Execution context for command processing with outbound adapters.
 pub(crate) struct CommandContext<'a> {
+    /// Shared verifier configured at server startup.
+    pub argon2: std::sync::Arc<argon2::Argon2<'static>>,
     /// Remote peer address.
     pub peer: std::net::SocketAddr,
     /// Database connection pool.
@@ -34,6 +36,8 @@ pub(crate) struct CommandContext<'a> {
 
 /// Execution context for command processing without external outbound adapters.
 pub struct ProcessContext<'a> {
+    /// Shared verifier configured at server startup.
+    pub argon2: std::sync::Arc<argon2::Argon2<'static>>,
     /// Remote peer address.
     pub peer: std::net::SocketAddr,
     /// Database connection pool.

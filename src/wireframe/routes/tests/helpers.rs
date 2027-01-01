@@ -50,6 +50,7 @@ impl RouteTestContext {
     pub(super) fn new(pool: DbPool) -> Result<Self, AnyError> {
         let peer = "127.0.0.1:12345".parse()?;
         let router = WireframeRouter::new(
+            Arc::new(argon2::Argon2::default()),
             Arc::new(XorCompatibility::disabled()),
             Arc::new(ClientCompatibility::from_handshake(
                 &crate::wireframe::connection::HandshakeMetadata::default(),

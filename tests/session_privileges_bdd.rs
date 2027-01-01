@@ -64,6 +64,7 @@ impl PrivilegeWorld {
             Err(err) => panic!("failed to create tokio runtime: {err}"),
         };
         let router = WireframeRouter::new(
+            Arc::new(argon2::Argon2::default()),
             Arc::new(XorCompatibility::disabled()),
             Arc::new(ClientCompatibility::from_handshake(
                 &HandshakeMetadata::default(),

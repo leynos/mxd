@@ -29,13 +29,11 @@ pub fn hash_password(argon2: &Argon2, pw: &str) -> Result<String, Error> {
 ///
 /// Returns `true` if the password matches the hash, `false` otherwise.
 /// Invalid or unparsable hashes yield `false` without panicking.
-pub(crate) fn verify_password(hash: &str, pw: &str) -> bool {
+pub(crate) fn verify_password(argon2: &Argon2<'_>, hash: &str, pw: &str) -> bool {
     let Ok(parsed_hash) = PasswordHash::new(hash) else {
         return false;
     };
-    Argon2::default()
-        .verify_password(pw.as_bytes(), &parsed_hash)
-        .is_ok()
+    argon2.verify_password(pw.as_bytes(), &parsed_hash).is_ok()
 }
 
 #[cfg(test)]
@@ -60,11 +58,38 @@ mod tests {
         #[case] expected: bool,
     ) {
         let hashed = hash_password(&argon2_instance, plain).expect("hash password");
-        assert_eq!(verify_password(&hashed, candidate), expected);
+        assert_eq!(
+            verify_password(&argon2_instance, &hashed, candidate),
+            expected,
+            "password match"
+        );
     }
 
     #[test]
     fn test_verify_password_rejects_invalid_hash() {
-        assert!(!verify_password("not-a-hash", "secret"));
+        assert!(
+            !verify_password(&Argon2::default(), "not-a-hash", "secret"),
+            "malformed hash must fail"
+        );
+    }
+
+    #[test]
+    fn verification_uses_the_supplied_instance() {
+        let configured = Argon2::new_with_secret(
+            b"fixture",
+            argon2::Algorithm::default(),
+            argon2::Version::default(),
+            argon2::Params::default(),
+        )
+        .expect("fixture verifier");
+        let hash = hash_password(&configured, "fixture password").expect("fixture hash");
+        assert!(
+            verify_password(&configured, &hash, "fixture password"),
+            "configured verification"
+        );
+        assert!(
+            !verify_password(&Argon2::default(), &hash, "fixture password"),
+            "fixture must distinguish the default"
+        );
     }
 }

@@ -34,6 +34,7 @@ use crate::{
 /// which code path dispatches it.
 #[derive(Clone)]
 pub struct WireframeRouter {
+    argon2: Arc<argon2::Argon2<'static>>,
     xor: Arc<XorCompatibility>,
     client: Arc<ClientCompatibility>,
 }
@@ -41,8 +42,16 @@ pub struct WireframeRouter {
 impl WireframeRouter {
     /// Construct a router with the given compatibility state.
     #[must_use]
-    pub const fn new(xor: Arc<XorCompatibility>, client: Arc<ClientCompatibility>) -> Self {
-        Self { xor, client }
+    pub const fn new(
+        argon2: Arc<argon2::Argon2<'static>>,
+        xor: Arc<XorCompatibility>,
+        client: Arc<ClientCompatibility>,
+    ) -> Self {
+        Self {
+            argon2,
+            xor,
+            client,
+        }
     }
 
     /// Route a raw transaction frame through the compatibility
@@ -88,6 +97,7 @@ impl WireframeRouter {
 
         let mut transport = ReplyBuffer::new();
         let command_context = CommandContext {
+            argon2: Arc::clone(&self.argon2),
             peer,
             pool,
             session,

@@ -36,15 +36,6 @@ use crate::{
 };
 
 impl Command {
-    pub(super) async fn process_login(
-        peer: SocketAddr,
-        pool: DbPool,
-        session: &mut crate::handler::Session,
-        req: LoginRequest,
-    ) -> Result<Transaction, CommandError> {
-        handle_login(peer, session, pool, req).await
-    }
-
     pub(super) async fn process_get_file_name_list(
         pool: DbPool,
         session: &mut crate::handler::Session,
@@ -85,6 +76,7 @@ impl Command {
         req: LoginRequest,
     ) -> Result<(), CommandError> {
         let CommandContext {
+            argon2,
             peer,
             pool,
             session,
@@ -98,7 +90,12 @@ impl Command {
             messaging,
             presence,
         };
-        let reply = handle_login(peer, session, pool, req).await?;
+        let reply = handle_login(session, pool, req, &argon2).await?;
+        if reply.header.error == 0 {
+            tracing::info!(%peer, "authenticated");
+        } else {
+            warn!(%peer, "authentication failed");
+        }
         presence_context.transport.send_reply(reply)?;
         let Some(connection_id) = presence_connection_id else {
             return Ok(());

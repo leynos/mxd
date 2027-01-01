@@ -31,6 +31,7 @@ fn runtime() -> Result<Runtime, AnyError> {
 
 fn test_router() -> WireframeRouter {
     WireframeRouter::new(
+        Arc::new(argon2::Argon2::default()),
         Arc::new(XorCompatibility::disabled()),
         Arc::new(ClientCompatibility::from_handshake(
             &HandshakeMetadata::default(),
