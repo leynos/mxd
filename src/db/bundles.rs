@@ -18,7 +18,7 @@ use super::{
     paths::{PathLookupError, normalize_lookup_result, parse_path_segments},
 };
 use crate::{
-    models::{Bundle, Category},
+    db::news_rows::NewBundleRow,
     news_path::{BUNDLE_BODY_SQL, BUNDLE_STEP_SQL, build_path_cte_with_conn},
 };
 
@@ -67,11 +67,9 @@ pub async fn list_names_at_path(
         |q| q.filter(b::parent_bundle_id.is_null()),
     )
     .order(b::name.asc())
-    .load::<Bundle>(conn)
-    .await?
-    .into_iter()
-    .map(|b| b.name)
-    .collect();
+    .select(b::name)
+    .load::<String>(conn)
+    .await?;
     let mut cats: Vec<String> = apply_parent_filter(
         c::news_categories.into_boxed(),
         bundle_id,
@@ -79,11 +77,9 @@ pub async fn list_names_at_path(
         |q| q.filter(c::bundle_id.is_null()),
     )
     .order(c::name.asc())
-    .load::<Category>(conn)
-    .await?
-    .into_iter()
-    .map(|c| c.name)
-    .collect();
+    .select(c::name)
+    .load::<String>(conn)
+    .await?;
     names.append(&mut cats);
     Ok(names)
 }
@@ -118,7 +114,7 @@ cfg_if! {
         ) -> QueryResult<i32> {
             use crate::schema::news_bundles::dsl::{id, news_bundles};
             diesel::insert_into(news_bundles)
-                .values(bun)
+                .values(NewBundleRow::from(bun))
                 .returning(id)
                 .get_result(conn)
                 .await
@@ -135,7 +131,7 @@ cfg_if! {
         ) -> QueryResult<i32> {
             use crate::schema::news_bundles::dsl::news_bundles;
             diesel::insert_into(news_bundles)
-                .values(bun)
+                .values(NewBundleRow::from(bun))
                 .execute(conn)
                 .await?;
             fetch_last_insert_rowid(conn).await

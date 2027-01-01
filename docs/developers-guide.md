@@ -1101,6 +1101,18 @@ the tests are explicitly marked as upstream-only coverage.
 
 ### News model metadata semantics
 
+`models::{Bundle, Category, NewBundle, NewCategory}` carry names and hierarchy
+identifiers. Remove metadata fields from domain struct literals. The
+`create_bundle` and `create_category` helpers translate these inputs to Diesel
+rows that request database defaults. Name listings select only names.
+
+Use `db::news_rows::{BundleRow, CategoryRow}` for full Diesel reads and the
+previous serialized record shape. Convert with `Bundle::from` or
+`Category::from` when only the domain value is needed. Imports that supply
+explicit values use `NewBundleRow` or `NewCategoryRow` with Diesel insert
+operations and can initialize the defaults from a borrowed domain input. Keep
+the row types inside persistence and import adapters.
+
 The aligned news schema adds metadata fields that make legacy rows structurally
 complete after migration:
 

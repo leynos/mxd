@@ -1,6 +1,6 @@
-//! Diesel ORM models for persisted data.
+//! Domain values and Diesel models for persisted data.
 //!
-//! These structs correspond to tables defined in `schema.rs` and are used
+//! News category and bundle metadata lives in `db::news_rows`. Models are used
 //! throughout the application for reading and writing user, news, and file
 //! sharing records.
 
@@ -38,8 +38,8 @@ pub struct NewUser<'a> {
     pub password: &'a str,
 }
 
-/// Represents a news category in the database.
-#[derive(Queryable, Serialize, Deserialize, Debug)]
+/// Represents a news category.
+#[derive(Serialize, Deserialize, Debug)]
 pub struct Category {
     /// Unique category identifier.
     pub id: i32,
@@ -47,36 +47,19 @@ pub struct Category {
     pub bundle_id: Option<i32>,
     /// Category name.
     pub name: String,
-    /// Category GUID.
-    pub guid: Option<String>,
-    /// Add serial number metadata.
-    pub add_sn: Option<i32>,
-    /// Delete serial number metadata.
-    pub delete_sn: Option<i32>,
-    /// Creation timestamp.
-    pub created_at: Option<NaiveDateTime>,
 }
 
 /// Parameters for creating a new news category.
-#[derive(Insertable, Deserialize)]
-#[diesel(table_name = crate::schema::news_categories)]
+#[derive(Deserialize)]
 pub struct NewCategory<'a> {
     /// Category name.
     pub name: &'a str,
     /// Parent bundle identifier, if any.
     pub bundle_id: Option<i32>,
-    /// Category GUID.
-    pub guid: Option<String>,
-    /// Add serial number metadata.
-    pub add_sn: Option<i32>,
-    /// Delete serial number metadata.
-    pub delete_sn: Option<i32>,
-    /// Creation timestamp.
-    pub created_at: Option<NaiveDateTime>,
 }
 
-/// Represents a news bundle (grouping of categories) in the database.
-#[derive(Queryable, Serialize, Deserialize, Debug)]
+/// Represents a news bundle (grouping of categories).
+#[derive(Serialize, Deserialize, Debug)]
 pub struct Bundle {
     /// Unique bundle identifier.
     pub id: i32,
@@ -84,24 +67,15 @@ pub struct Bundle {
     pub parent_bundle_id: Option<i32>,
     /// Bundle name.
     pub name: String,
-    /// Bundle GUID.
-    pub guid: Option<String>,
-    /// Creation timestamp.
-    pub created_at: Option<NaiveDateTime>,
 }
 
 /// Parameters for creating a new news bundle.
-#[derive(Insertable, Deserialize)]
-#[diesel(table_name = crate::schema::news_bundles)]
+#[derive(Deserialize)]
 pub struct NewBundle<'a> {
     /// Parent bundle identifier for nested bundles.
     pub parent_bundle_id: Option<i32>,
     /// Bundle name.
     pub name: &'a str,
-    /// Bundle GUID.
-    pub guid: Option<String>,
-    /// Creation timestamp.
-    pub created_at: Option<NaiveDateTime>,
 }
 
 /// Represents a news article stored in the database.
