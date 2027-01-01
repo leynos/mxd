@@ -103,11 +103,6 @@ pub use fixture_glue::{postgres_db, postgres_db_fast};
 mod fixture_glue {
     //! `rstest` fixture glue for `PostgreSQL` test databases.
 
-    #![expect(
-        unused_braces,
-        reason = "rstest #[fixture] macro expands from normal function bodies"
-    )]
-
     use rstest::fixture;
 
     use super::{PostgresTestDb, PostgresTestDbError};
@@ -117,7 +112,11 @@ mod fixture_glue {
     /// This fixture is for tests that require `PostgreSQL` and should report
     /// setup errors through the test runner.
     #[fixture]
-    pub fn postgres_db() -> Result<PostgresTestDb, PostgresTestDbError> { PostgresTestDb::new() }
+    pub fn postgres_db() -> Result<PostgresTestDb, PostgresTestDbError> {
+        // Keep the body multi-line: rstest re-emits it as a block expression,
+        // so a collapsed one-line body trips `unused_braces`.
+        PostgresTestDb::new()
+    }
 
     /// rstest fixture providing a fast `PostgreSQL` test database via template
     /// cloning.
