@@ -267,8 +267,10 @@ repairs); the original budgets and escalation decisions remain unchanged.
       accepted the recorded D15 breach on `e6df762` (plan blob
       `bd0c1586e36b79758c934e20546c41edc886893b`, assessment comment
       8263705958, not a GitHub approval); the rebase onto `43b9a15` preserved
-      the code and documentation totals and raised configuration churn to 306;
-      no threshold was silently changed.
+      the code and documentation totals and recorded 58 net configuration lines
+      (churn 304) at that point, and the later observability and
+      review-documentation repairs raise the current configuration total to 60
+      net lines (churn 306); no threshold was silently changed.
 - [~] (2026-12-30) Post-delivery CI/review repair: fixed Kani's
       `queries overflow the depth limit` with `#![recursion_limit = "256"]`;
       removed `FieldId::Name` from the XOR text-field set so SynHX display
@@ -698,9 +700,12 @@ repairs); the original budgets and escalation decisions remain unchanged.
   `43b9a15` is 79 files, 5,972 net code lines (churn 9,956), 859 net
   documentation lines (churn 2,405) and 60 net configuration lines (churn 306),
   with `Makefile` counted as code per the plan's classification rule. These
-  expanded totals are disclosed for reconciliation and are not waived by the
-  earlier acceptance; no budget was raised silently. Date/Author: 2026-12-30 /
-  assistant; current-totals reconciliation 2027-01-01.
+  expanded totals were disclosed for reconciliation and are not waived by the
+  earlier acceptance; no budget was raised silently. The reviewer accepted both
+  the expanded D15 breach at these current totals and the D24 dependency
+  deviation for candidate `e164426` (assessment comment 8285502303, not a
+  GitHub approval). Date/Author: 2026-12-30 / assistant; current-totals
+  reconciliation 2027-01-01.
 - D14. Decision: disconnect fan-out and broadcasts use the non-blocking
   `PushHandle::try_push` with `PushPolicy::ReturnErrorIfFull` so a full peer
   lane cannot hold teardown or another peer's notification indefinitely;
@@ -851,15 +856,17 @@ repairs); the original budgets and escalation decisions remain unchanged.
   keeps its push-refusal helpers crate-private, so mxd cannot emit a
   push-refusal counter without using `metrics` directly. Issue #767's
   dependency policy ("declare telemetry crates directly only if used") permits
-  this direct use; `test-util` already declares the same optional crate.
-  `metrics 0.24.2` was already resolved in `Cargo.lock` through `wireframe` and
-  `wireframe_testing` (0.24.6), so the lock change only adds the dependency
-  edge to `mxd` and no new crate version enters the lockfile. This is a
-  tolerance deviation from "no crate beyond the two alpha2 Wireframe crates";
-  configuration lines remain within the 150-net-line budget (60 net lines
-  total), no exporter runtime or subscriber is added, and the observability
-  review is the recorded reviewer requirement motivating the deviation.
-  Date/Author: 2027-01-01 / assistant.
+  this direct use; `test-util` already declares the same optional crate. The
+  manifest requirement is `metrics = "0.24.2"`; the locked version already
+  present in `Cargo.lock` through `wireframe` and `wireframe_testing` is
+  `0.24.6`, so the lock change only adds the dependency edge to `mxd` and no
+  new crate version enters the lockfile. This is a tolerance deviation from "no
+  crate beyond the two alpha2 Wireframe crates"; configuration lines remain
+  within the 150-net-line budget (60 net lines total), no exporter runtime or
+  subscriber is added, and the observability review is the recorded reviewer
+  requirement motivating the deviation. The reviewer accepted this D24
+  deviation for candidate `e164426` (assessment comment 8285502303, not a
+  GitHub approval). Date/Author: 2027-01-01 / assistant.
 
 - D25. Decision: close the CodeRabbit Developer Documentation pre-merge warning
   by documenting the build and tooling facts this repair introduced.
@@ -1593,3 +1600,13 @@ sequential gates, publication, renewed assessments and merge remain.
   `e6df762` acceptance from the current totals against `43b9a15`, scopes the
   acceptance to the assessed revision, and discloses the expanded totals for
   reconciliation.
+
+- (2027-01-01) Follow-up assessment corrections: the ExecPlan follow-up reply
+  on `e164426` accepted both the expanded D15 breach at the current totals and
+  the D24 dependency deviation (assessment comment 8285502303, not a GitHub
+  approval) and noted two documentation inaccuracies. D13 now attributes the 58
+  net configuration lines (churn 304) to the rebase and the current 60 net
+  lines (churn 306) to the later observability and review-documentation
+  repairs. D24 distinguishes the `metrics = "0.24.2"` manifest requirement from
+  the locked `0.24.6` version already present in `Cargo.lock` and records the
+  reviewer's acceptance. D15 records the acceptance of the expanded breach.
