@@ -89,10 +89,22 @@ Use Kani when:
 Harnesses live adjacent to the code they verify and compile only under
 `#[cfg(kani)]`.
 
-Current harnesses cover transaction framing invariants in
-`src/transaction/reader/kani.rs`, `src/wireframe/codec/kani.rs`, and
-`src/header_util/kani.rs`, proving header validation, fragment sizing, and
-transaction ID echoing for bounded payloads.
+The transaction framing harnesses use the following inclusive byte bounds.
+
+- In `src/transaction/reader/kani.rs`, `KANI_MAX_TOTAL` is 64. First-header
+  total and data sizes range up to 65, including the first size over the limit.
+  The continuation check allows up to 64 remaining bytes and a next data size
+  up to 65.
+- In `src/wireframe/codec/kani.rs`, header validation explores total sizes
+  through 1,048,577 and data sizes through 32,769. Each range includes one byte
+  beyond the corresponding production limit.
+- The same codec module bounds fragment sizing to two 32,768-byte frames
+  (`KANI_MAX_FRAGMENTS = 2`) with `#[kani::unwind(3)]`. The symbolic `u16`
+  length reaches 65,535 bytes, so the proof excludes the exact 65,536-byte
+  endpoint and longer sequences.
+- In `src/header_util/kani.rs`, the reply proof checks transaction ID echoing
+  for `usize` payload lengths through `u32::MAX` (4,294,967,295). It makes no
+  claim about larger lengths on wider targets.
 
 Roadmap item 1.5.4 extends Kani coverage to compatibility invariants in
 `src/wireframe/compat/kani.rs` and `src/wireframe/compat_policy/kani.rs`. These
