@@ -79,7 +79,7 @@ fn build_valid_payload(size: usize) -> Vec<u8> {
     }
     let mut payload = vec![0u8; size];
     // Set param-count to 0 (requires at least 2 bytes)
-    if let Some(first) = payload.get_mut(0) {
+    if let Some(first) = payload.first_mut() {
         *first = 0;
     }
     if let Some(second) = payload.get_mut(1) {
