@@ -36,3 +36,6 @@ pub(super) use shared_core::{
 };
 #[cfg(feature = "postgres")]
 pub(super) use sqlite::visible_root_files_merge_body;
+
+#[cfg(feature = "sqlite")]
+mod events;

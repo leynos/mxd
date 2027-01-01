@@ -1131,8 +1131,8 @@ without relying on ad-hoc SQL joins for the common schema edges.
 
 Both binary entry points use `src/bin/support/mod.rs` to install a
 `tracing-subscriber` text formatter before runtime construction. The initial
-target list admits `mxd::server::audit_report` only. Review event fields before
-adding targets. The filter ignores `RUST_LOG` and accepts a single
+target list admits `mxd::server::audit_report` and `mxd::acl`. Review event
+fields before adding targets. The filter ignores `RUST_LOG` and accepts a single
 `MXD_LOG_LEVEL` threshold. Verify the default warning and its bounded
 `capability` label with
 `cargo test --features "sqlite test-support" --test sqlite_audit_rejection`.

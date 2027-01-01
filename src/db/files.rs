@@ -14,7 +14,7 @@ use diesel::{
 use diesel_async::RunQueryDsl;
 use legacy_visibility::list_legacy_visible_root_files_for_user;
 use thiserror::Error;
-use tracing::{debug, info};
+use tracing::info;
 
 #[cfg(all(feature = "sqlite", not(feature = "returning_clauses_for_sqlite_3_35")))]
 use super::insert::fetch_last_insert_rowid;
@@ -184,11 +184,17 @@ pub async fn add_user_to_group(
 pub async fn create_file_node(conn: &mut DbConnection, node: &NewFileNode<'_>) -> QueryResult<i32> {
     use crate::schema::file_nodes::dsl::file_nodes;
 
-    insert_returning_id!(
-        conn = conn,
-        table = file_nodes,
-        values = node,
-        id_col = crate::schema::file_nodes::dsl::id,
+    async {
+        insert_returning_id!(
+            conn = conn,
+            table = file_nodes,
+            values = node,
+            id_col = crate::schema::file_nodes::dsl::id,
+        )
+    }
+    .await
+    .inspect_err(
+        |_| tracing::error!(target:"mxd::acl",operation="create", "file node creation failed"),
     )
 }
 
@@ -203,21 +209,20 @@ pub async fn grant_resource_permission(
 ) -> QueryResult<bool> {
     use crate::schema::resource_permissions::dsl::resource_permissions;
 
-    let inserted = diesel::insert_into(resource_permissions)
+    diesel::insert_into(resource_permissions)
         .values(permission)
         .on_conflict_do_nothing()
         .execute(conn)
         .await
-        .map(|rows| rows > 0)?;
-    if inserted {
-        info!(
-            resource_id = permission.resource_id,
-            principal_type = permission.principal_type,
-            principal_id = permission.principal_id,
-            "resource permission granted"
-        );
-    }
-    Ok(inserted)
+        .map(|rows| rows > 0)
+        .inspect_err(|_| tracing::error!(target: "mxd::acl", operation = "grant", resource_id=permission.resource_id, "permission write failed"))
+        .inspect(|inserted| {
+            if *inserted {
+                info!(target: "mxd::acl", operation="grant",resource_id=permission.resource_id,
+                    principal_id=permission.principal_id, permission_id=permission.permission_id,
+                    "resource permission granted");
+            }
+        })
 }
 
 async fn file_node_id_from_path(
@@ -240,14 +245,6 @@ async fn file_node_id_from_path(
     let query = build_path_cte_with_conn(conn, step, body);
     let result: Option<NodeId> = query.get_result(conn).await.optional()?;
     Ok(result.and_then(|row| row.id))
-}
-
-fn log_file_node_path_resolution(path: &str, node: Option<&FileNode>) {
-    debug!(
-        path,
-        resolved = node.is_some(),
-        "file-node path resolution completed"
-    );
 }
 
 /// Fetch a single file node by identifier.
@@ -280,7 +277,6 @@ pub async fn resolve_file_node_path(
             .map_err(FileNodeLookupError::from)?,
         None => None,
     };
-    log_file_node_path_resolution(path, node.as_ref());
     Ok(node)
 }
 
@@ -390,10 +386,5 @@ pub async fn list_visible_root_file_nodes_for_user(
             .filter(|node| !modern_keys.contains(&(node.name.clone(), node.kind.clone()))),
     );
     merged.sort_by(|left, right| left.name.cmp(&right.name).then(left.kind.cmp(&right.kind)));
-    debug!(
-        user_id,
-        file_count = merged.len(),
-        "visibility query completed"
-    );
     Ok(merged)
 }
