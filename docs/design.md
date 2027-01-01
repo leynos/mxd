@@ -3698,3 +3698,17 @@ that adding those features will require minimal changes to existing components
 
 [^mxd-routing-handlers]:
   [https://github.com/leynos/mxd/blob/88d1cfb3097b2d96f2b7c9d1382f6b374d7eb90c/docs/migration-plan-moving-mxd-protocol-implementation-to-wireframe.md#L140-L148](https://github.com/leynos/mxd/blob/88d1cfb3097b2d96f2b7c9d1382f6b374d7eb90c/docs/migration-plan-moving-mxd-protocol-implementation-to-wireframe.md#L140-L148)
+
+### Visibility snapshots and migration cancellation
+
+One root listing reads modern and legacy grants in one statement. At the
+default isolation levels, a second connection cannot observe uncommitted grants
+or deletions. Separate listings may see different committed sets, including
+phantom rows. The listing interface does not guarantee exactly-once delivery or
+a stable snapshot across calls.
+
+The migration watchdog requests cancellation and waits up to one second for the
+worker. A synchronous step that has passed the token check may continue and
+commit, including after the grace period. The next token check prevents further
+steps once cancellation is observed. Completion during grace still returns the
+original timeout. Check the migration ledger before retrying.

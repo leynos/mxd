@@ -3,6 +3,7 @@
 mod additional;
 mod constraints;
 mod harness;
+mod isolation;
 mod principal_cleanup;
 mod shared;
 mod shared_core;

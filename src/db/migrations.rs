@@ -151,13 +151,17 @@ where
 {
     info!(
         timeout_secs = duration.as_secs(),
-        "migration watchdog fired; cancelling in-progress work"
+        "migration watchdog fired; requesting cancellation between steps"
     );
     token.cancel();
     log_cancellation_grace_result(pending_migration).await;
     Err(wrap_timeout_error(duration))
 }
 
+/// Signal cancellation at the deadline, then poll for one grace period.
+/// An already running synchronous migration can still commit. The token
+/// prevents starting the next step once cancellation is observed. Completion
+/// during grace still reports the original timeout.
 async fn run_with_migration_timeout<F, T>(
     duration: Duration,
     token: CancellationToken,
