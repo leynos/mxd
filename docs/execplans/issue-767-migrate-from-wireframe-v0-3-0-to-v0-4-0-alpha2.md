@@ -436,9 +436,11 @@ escalation decisions remain unchanged.
       1,048,596 bytes plus 64 bytes per active partial, removed the
       second-person pronoun from the Wireframe guide `Ping` boundary sentence,
       switched the telemetry description to `concat!()`, and added custom
-      diagnostic messages to the metrics/tracing helper doc examples.
-      Validation on the repaired tree: `make check-fmt` passes,
-      `make markdownlint` reports 0 issues in 91 files, and the SQLite
+      diagnostic messages to the metrics/tracing helper doc examples, with
+      literal braces in the `counter_entries` message escaped as
+      `{{error=QueueFull}}` after the CodeRabbit confirmation caught the
+      format-string hazard. Validation on the repaired tree: `make check-fmt`
+      passes, `make markdownlint` reports 0 issues in 91 files, and the SQLite
       `test-support` library check passes; the full gate-17 rerun is recorded
       separately.
 
@@ -855,8 +857,10 @@ escalation decisions remain unchanged.
   `mxd_outbound_push_refusals_total` description with `concat!()` instead of an
   escaped newline, and the doc-example assertions in
   `src/wireframe/test_helpers/metrics.rs` and
-  `src/wireframe/test_helpers/tracing.rs` carry custom diagnostic messages.
-  Date/Author: 2027-01-01 / assistant.
+  `src/wireframe/test_helpers/tracing.rs` carry custom diagnostic messages; the
+  `counter_entries` message escapes its literal braces as `{{error=QueueFull}}`
+  so the example remains valid format-string syntax if compiled. Date/Author:
+  2027-01-01 / assistant.
 
 ## Outcomes & retrospective
 

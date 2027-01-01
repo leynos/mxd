@@ -70,7 +70,7 @@ impl RecordingMetrics {
     /// assert_eq!(
     ///     metrics.counter_entries(),
     ///     vec![("demo_total{error=QueueFull}".to_owned(), 2)],
-    ///     "captured sample must be demo_total{error=QueueFull} with value 2"
+    ///     "captured sample must be demo_total{{error=QueueFull}} with value 2"
     /// );
     /// ```
     #[must_use]
