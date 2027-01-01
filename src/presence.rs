@@ -10,7 +10,7 @@ use mxd_concurrency::presence::{PresenceEntry, PresenceTable};
 
 use crate::{
     field_id::FieldId,
-    header_util::reply_header,
+    header_util::checked_reply,
     server::outbound::OutboundConnectionId,
     transaction::{FrameHeader, Transaction, TransactionError, encode_buffered_params},
     transaction_type::TransactionType,
@@ -52,11 +52,14 @@ impl PresenceSnapshot {
     /// display name length cannot be represented in the field-300 wire format.
     #[expect(clippy::big_endian_bytes, reason = "network protocol uses big-endian")]
     pub fn encode_user_name_with_info(&self) -> Result<Vec<u8>, TransactionError> {
-        let mut payload = Vec::with_capacity(8 + self.display_name.len());
-        payload.extend_from_slice(&field_300_user_id(self.user_id)?.to_be_bytes());
+        let user_id = field_300_user_id(self.user_id)?;
+        let name_len = field_300_name_len(self.display_name.len())?;
+        let record_len = name_len.checked_add(8).ok_or_else(invalid_field_300)?;
+        let mut payload = Vec::with_capacity(usize::from(record_len));
+        payload.extend_from_slice(&user_id.to_be_bytes());
         payload.extend_from_slice(&self.icon_id.to_be_bytes());
         payload.extend_from_slice(&self.status_flags.to_be_bytes());
-        payload.extend_from_slice(&field_300_name_len(self.display_name.len())?.to_be_bytes());
+        payload.extend_from_slice(&name_len.to_be_bytes());
         payload.extend_from_slice(self.display_name.as_bytes());
         Ok(payload)
     }
@@ -179,10 +182,7 @@ pub fn build_user_name_list_reply(
         })
         .collect::<Result<_, _>>()?;
     let payload = encode_buffered_params(&params)?;
-    Ok(Transaction {
-        header: reply_header(header, 0, payload.len()),
-        payload,
-    })
+    checked_reply(header, 0, payload)
 }
 
 /// Build a `301` notification transaction.
@@ -194,10 +194,7 @@ pub fn build_notify_change_user(
     snapshot: &PresenceSnapshot,
 ) -> Result<Transaction, TransactionError> {
     let payload = encode_buffered_params(&snapshot.notify_change_fields())?;
-    Ok(server_notification(
-        TransactionType::NotifyChangeUser,
-        payload,
-    ))
+    server_notification(TransactionType::NotifyChangeUser, payload)
 }
 
 /// Build a `302` notification transaction.
@@ -208,10 +205,7 @@ pub fn build_notify_change_user(
 pub fn build_notify_delete_user(user_id: i32) -> Result<Transaction, TransactionError> {
     #[expect(clippy::big_endian_bytes, reason = "network protocol uses big-endian")]
     let payload = encode_buffered_params(&[(FieldId::UserId, user_id.to_be_bytes())])?;
-    Ok(server_notification(
-        TransactionType::NotifyDeleteUser,
-        payload,
-    ))
+    server_notification(TransactionType::NotifyDeleteUser, payload)
 }
 
 /// Build a `303` reply transaction.
@@ -228,15 +222,15 @@ pub fn build_client_info_text_reply(
         (FieldId::Name, display_name.as_bytes()),
         (FieldId::Data, info_text.as_bytes()),
     ])?;
-    Ok(Transaction {
-        header: reply_header(header, 0, payload.len()),
-        payload,
-    })
+    checked_reply(header, 0, payload)
 }
 
-fn server_notification(transaction_type: TransactionType, payload: Vec<u8>) -> Transaction {
-    let payload_len = u32::try_from(payload.len()).unwrap_or(u32::MAX);
-    Transaction {
+fn server_notification(
+    transaction_type: TransactionType,
+    payload: Vec<u8>,
+) -> Result<Transaction, TransactionError> {
+    let payload_len = crate::header_util::payload_size(payload.len())?;
+    Ok(Transaction {
         header: FrameHeader {
             flags: 0,
             is_reply: 0,
@@ -247,7 +241,7 @@ fn server_notification(transaction_type: TransactionType, payload: Vec<u8>) -> T
             data_size: payload_len,
         },
         payload,
-    }
+    })
 }
 
 fn sorted_snapshots(mut snapshots: Vec<PresenceSnapshot>) -> Vec<PresenceSnapshot> {

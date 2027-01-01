@@ -155,6 +155,14 @@ ceiling. Streaming transfers retain their own limits.
 
 ### 4 Reply semantics
 
+The Rust `reply_header` helper accepts a checked `u32` length. Callers with a
+`usize` now pass `payload_size(bytes.len())?` and propagate `PayloadTooLarge`
+on overflow. Buffered replies use `checked_reply` to derive the length from
+their bytes. Notifications apply the same conversion without setting the reply
+flag. A field-300 name may occupy at most 65,527 UTF-8 bytes because its
+eight-byte prefix shares the outer 16-bit value length. These wire limits are
+independent of the buffered transaction ceiling.
+
 - A reply **must** keep the original `ID`, set **Is-reply = 1**, and fill
   `Error code`.
 - If `Error code ≠ 0`, no parameter list is required; many implementations send

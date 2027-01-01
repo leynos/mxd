@@ -140,9 +140,9 @@ impl ClientCompatibility {
             return Ok(false);
         }
 
-        reply.payload = encode_buffered_params(&params)?;
-        let payload_len =
-            u32::try_from(reply.payload.len()).map_err(|_| TransactionError::PayloadTooLarge)?;
+        let payload = encode_buffered_params(&params)?;
+        let payload_len = crate::header_util::payload_size(payload.len())?;
+        reply.payload = payload;
         reply.header.total_size = payload_len;
         reply.header.data_size = payload_len;
         Ok(true)

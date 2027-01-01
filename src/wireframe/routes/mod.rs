@@ -92,7 +92,7 @@ fn transaction_to_bytes(tx: &Transaction) -> Vec<u8> { tx.to_bytes() }
 
 /// Build an error reply transaction from a header and error code.
 #[cfg(test)]
-fn error_transaction(header: &FrameHeader, error_code: u32) -> Transaction {
+const fn error_transaction(header: &FrameHeader, error_code: u32) -> Transaction {
     Transaction {
         header: reply_header(header, error_code, 0),
         payload: Vec::new(),

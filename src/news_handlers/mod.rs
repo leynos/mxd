@@ -27,7 +27,7 @@ use crate::{
     },
     field_id::FieldId,
     handler::Session,
-    header_util::reply_header,
+    header_util::{checked_reply, reply_header},
     models::Article,
     privileges::Privileges,
     transaction::{FrameHeader, Transaction, encode_buffered_params},
@@ -337,11 +337,8 @@ fn pool_error_reply<E: std::fmt::Display>(header: &FrameHeader, err: E) -> Trans
 }
 
 fn encode_reply(header: &FrameHeader, params: &[(FieldId, Vec<u8>)]) -> Transaction {
-    match encode_buffered_params(params) {
-        Ok(payload) => Transaction {
-            header: reply_header(header, 0, payload.len()),
-            payload,
-        },
+    match encode_buffered_params(params).and_then(|bytes| checked_reply(header, 0, bytes)) {
+        Ok(reply) => reply,
         Err(e) => {
             error!(%e, "failed to encode news reply");
             internal_error_reply(header)
@@ -356,7 +353,7 @@ fn news_error_reply(header: &FrameHeader, err: NewsHandlerError) -> Transaction 
     }
 }
 
-fn article_not_found_reply(header: &FrameHeader) -> Transaction {
+const fn article_not_found_reply(header: &FrameHeader) -> Transaction {
     Transaction {
         header: reply_header(header, NEWS_ERR_ARTICLE_NOT_FOUND, 0),
         payload: Vec::new(),
@@ -374,7 +371,7 @@ fn path_error_reply(header: &FrameHeader, err: PathLookupError) -> Transaction {
     }
 }
 
-fn unsupported_path_reply(header: &FrameHeader) -> Transaction {
+const fn unsupported_path_reply(header: &FrameHeader) -> Transaction {
     Transaction {
         header: reply_header(header, NEWS_ERR_PATH_UNSUPPORTED, 0),
         payload: Vec::new(),
@@ -390,7 +387,7 @@ fn logged_internal_error<E: std::fmt::Display>(
     internal_error_reply(header)
 }
 
-fn internal_error_reply(header: &FrameHeader) -> Transaction {
+const fn internal_error_reply(header: &FrameHeader) -> Transaction {
     Transaction {
         header: reply_header(header, ERR_INTERNAL_SERVER, 0),
         payload: Vec::new(),
