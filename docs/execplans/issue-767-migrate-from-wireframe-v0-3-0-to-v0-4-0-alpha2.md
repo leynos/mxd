@@ -6,10 +6,9 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 be kept up to date as work proceeds.
 
 Status: ACTIVE — CodeRabbit/proof and CodeScene advisory repairs applied through
-`7051779`, #843 handoff and #324/#806 evidence posted, all 24 local gates
-passing on the gate-13 rerun (`-13.out` logs), hosted CI green on `e6df762`,
-and D15 reviewer acceptance recorded (comment 8263705958); PR 911 ready/merge
-pending
+`7051779`, rebased onto `origin/main` at `43b9a15` with all 24 local gates
+passing on the gate-14 rerun (`-14.out` logs) at `fe10dff`, D15 reviewer
+acceptance recorded (comment 8263705958); PR 911 ready/merge pending
 
 Branch: `issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2`
 
@@ -350,6 +349,24 @@ files, 5,342 code lines and 708 documentation lines, with configuration churn
       `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-13.out`.
       The earlier `-12.out` run on `c684107` remains the pre-cleanup-repair
       evidence.
+- [x] (2027-01-01) Gate-14 rerun on the rebased tree (`fe10dff` against
+      `43b9a15`): all 24 gates pass. check-fmt, markdownlint (91 files, 0
+      issues), nixie, interrogate (580/580), lint-sqlite, lint-postgres,
+      lint-wireframe-only, test-sqlite (700 passed, 3 skipped),
+      test-wireframe-only (673 passed, 3 skipped), test-postgres (615 mxd + 58
+      test-util passed, 3 skipped), test-rstest-bdd-ui (16 passed),
+      test-verification (69 passed, 1 skipped), test-fuzz-harness (8 passed),
+      test-concurrency (5 + 3 doctests), test-members (28 passed), test-doc
+      (14 passed, 10 ignored across crates), check-loom, test-loom (4 models),
+      test-loom-runner (18 passed), test-spelling-gate (14 passed),
+      test-workflow-contracts (436 passed), audit (the tracked manifests report
+      11 allowed warnings and no vulnerability failure; in this working tree the
+      find also probes the ignored local `.kani-snapshots` Kani cache and
+      reports an unrelated nested-store vulnerability failure there, which the
+      Makefile does not turn into a failure), check-locked and kani (11 harnesses
+      verified, 0 failures). Logs:
+      `/tmp/<gate>-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-14.out`.
+      The `-13.out` run on `7051779` remains the pre-rebase evidence.
 
 ## Surprises & discoveries
 
@@ -1270,6 +1287,11 @@ sequential gates, publication, renewed assessments and merge remain.
   not a GitHub approval). Corrected the configuration churn to 288 (and the
   pre-repair code churn to 7,557) and marked the D13 tolerance-breach progress
   item accepted; PR 911 merge remains the only delivery step.
+- (2027-01-01) Gate-14 evidence: the full 24-gate rerun on the rebased
+  `fe10dff` passed (`-14.out` logs), with test-sqlite at 700 passed, 3 skipped,
+  test-wireframe-only at 673 passed, 3 skipped, and test-postgres at 615 mxd +
+  58 test-util passed, 3 skipped. This supersedes the `-13.out` evidence taken
+  before the rebase onto `43b9a15`.
 - (2026-12-31) Rebased onto `origin/main` at `43b9a15` (PR #907 `diesel-cte-ext`
   0.4.0-beta1 adoption and PR #913) to clear the `Cargo.lock` conflict. The
   lockfile conflict was resolved from the new main side and `wireframe` updated
