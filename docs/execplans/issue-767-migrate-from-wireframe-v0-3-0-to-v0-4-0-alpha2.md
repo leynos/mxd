@@ -257,8 +257,8 @@ repairs); the original budgets and escalation decisions remain unchanged.
 - [x] D13 tolerance breach: after the observability repair, CodeScene test
       refactor and review-documentation repairs, the diff against current
       `origin/main` (`43b9a15`) is 79 non-ExecPlan files, 5,972 net code lines
-      (churn 9,954; budget 2,000), 859 net documentation lines (churn 2,405;
-      budget 600) and 60 net configuration lines (churn 308; within 150). Files
+      (churn 9,956; budget 2,000), 859 net documentation lines (churn 2,405;
+      budget 600) and 60 net configuration lines (churn 306; within 150). Files
       exceed the 43-file budget, code exceeds 2,000 by 3,972 lines, and
       documentation exceeds 600 by 259 lines; the code growth
       includes the new observability/property test files and metrics test
@@ -426,8 +426,8 @@ repairs); the original budgets and escalation decisions remain unchanged.
       `<gate>` template with a `-16` suffix. Counts against `43b9a15` are now
       79 files, 5,964 code lines (churn 9,948), 804 documentation lines and 60
       configuration lines; later developer-guide and review repairs raise the
-      totals to 79 files, 5,972 code lines (churn 9,954), 859 documentation
-      lines (churn 2,405) and 60 configuration lines (churn 308).
+      totals to 79 files, 5,972 code lines (churn 9,956), 859 documentation
+      lines (churn 2,405) and 60 configuration lines (churn 306).
 
 - [x] (2027-01-01) CodeRabbit review repair on `6c19727`: addressed all six
       inline findings (D26). Corrected the fragment-expiry wording in
@@ -1539,10 +1539,19 @@ sequential gates, publication, renewed assessments and merge remain.
 
 - (2027-01-01) Refresh current statistics after review-documentation repairs:
   against `43b9a15` the non-ExecPlan diff is 79 files with 5,972 net code lines
-  (churn 9,954), 859 net documentation lines (churn 2,405) and 60 net
-  configuration lines (churn 308). The Tolerances, D13 breach and gate-16
+  (churn 9,956), 859 net documentation lines (churn 2,405) and 60 net
+  configuration lines (churn 306). The Tolerances, D13 breach and gate-16
   progress passages now carry these totals; the full gate-17 rerun on the final
   tree follows.
+- (2027-01-01) Correct the churn classification of the `Makefile` hunk: the
+  plan's rule counts executable build logic as code, and the independent
+  recount used in the review also leaves `Makefile` out of configuration. The
+  current totals against `43b9a15` are therefore 5,972 net code lines (churn
+  9,956) and 60 net configuration lines (churn 306); net line counts and the
+  documentation totals are unchanged. The D13 breach, the gate-16 progress
+  summary and the statistics revision note now carry the corrected churn
+  figures, and the earlier historical entries remain as recorded for their own
+  revisions.
 
 - (2027-01-01) Record the full gate-17 rerun on the final tree `f42e896`: all
   24 local gates passed, including 707 SQLite tests, 680 wireframe-only tests,
