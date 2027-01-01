@@ -7,9 +7,12 @@ be kept up to date as work proceeds.
 
 Status: ACTIVE — CodeRabbit observability repair, CodeScene test refactor,
 ExecPlan wrapping repair and Developer Documentation repair are committed; all
-24 local gates pass on the gate-17 rerun of the final tree (`f42e896`,
-`-17.out` logs); D15 reviewer acceptance recorded (comment 8263705958) with the
-revised counts disclosed in the PR; PR 911 ready/merge pending
+24 local gates pass on the gate-17 rerun of the code tree at `f42e896`
+(`-17.out` logs), and the final head `6576bd4` differs only by ExecPlan
+commits; D15 expanded-breach and D24 deviation acceptances recorded (comment
+8285502303, not a GitHub approval); renewed ExecPlan, original-issue and proof
+assessments clear within their stated inspection limits; hosted CI green on
+`6576bd4`; CodeRabbit formal review resume queued; PR 911 ready/merge pending
 
 Branch: `issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2`
 
@@ -476,6 +479,43 @@ repairs); the original budgets and escalation decisions remain unchanged.
       (`/tmp/audit-tracked-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-17.out`);
       the `rust-audit` recipe's masking of a later failed batch predates this PR
       and is recorded as an evidence gap, not a vulnerability.
+- [x] (2027-01-01) Review publication and renewed assessments on the final
+      head `6576bd4` (base `43b9a15`, plan blob
+      `943984cdbd30bae8085d55c57aa2982c35fdc0ef`; code tree unchanged from
+      `f42e896`):
+  - Published review index: comment
+    `https://github.com/leynos/mxd/pull/911#issuecomment-8285182660` (24 rows,
+    patched to head `6576bd4` with request and confirmation links).
+  - Top-level reconciliation of review 6581452052, review 6583157450 and the
+    live summary rows: comment
+    `https://github.com/leynos/mxd/pull/911#issuecomment-8285187587`; the
+    reply (comment 8285231463) resolved the scoped code, documentation,
+    telemetry and pre-merge findings and confirmed the current totals, and the
+    Testing (Compile-Time / Ui) row now passes on the live summary; the
+    Linked Issues generated row remains inconclusive per CodeRabbit and cannot
+    be changed from a reply, with the dependency and CI evidence confirmed.
+  - ExecPlan assessment `mxd911-execplan-6576bd4-5` (request 8285679388,
+    reply 8285703647): both documentation corrections clear; no new
+    production defect; the direct audit log was unavailable to CodeRabbit as
+    an inspection limitation. Earlier rounds on `2445255` (reply 8285295127)
+    and `e164426` (reply 8285502303) requested the D15 reconciliation and then
+    accepted the expanded D15 breach and the D24 deviation (not a GitHub
+    approval).
+  - Original-issue assessment `mxd911-issue-6576bd4-6` (request 8285680176,
+    reply 8285782201): no confirmed production defect; the audit log was an
+    inspection limitation; hosted checks green on `6576bd4`.
+  - Proof assessment `mxd911-proof-6576bd4-7` (request 8285680785, reply
+    8285731498): satisfactory within its stated bounds; only the ExecPlan
+    changed since `2445255` (reply 8285379342).
+  - Hosted CI on `6576bd4`: CI 53166476673, Proofs 53166476592 (Kani 11
+    harnesses, 0 failures), Loom check 53166476639, TLA+ Verification
+    53166476602 and Release Dry Run 53166476883 all success; CodeScene
+    approved `6576bd4` (review 6584646829); the direct root `Cargo.lock`
+    audit (exit 0, 596 crates, 11 allowed warnings, no vulnerability) is
+    recorded in the log above.
+  - Formal CodeRabbit review is paused after `6c19727`; `@coderabbitai resume`
+    was queued through `comenq` (entry `89446c4a`, bumped to the queue head)
+    for the ready PR.
 
 ## Surprises & discoveries
 
@@ -1610,3 +1650,12 @@ sequential gates, publication, renewed assessments and merge remain.
   repairs. D24 distinguishes the `metrics = "0.24.2"` manifest requirement from
   the locked `0.24.6` version already present in `Cargo.lock` and records the
   reviewer's acceptance. D15 records the acceptance of the expanded breach.
+
+- (2027-01-01) Publication and assessment record: the review index (comment
+  8285182660), top-level reconciliation (comment 8285187587) and the renewed
+  ExecPlan (reply 8285703647), original-issue (reply 8285782201) and proof
+  (reply 8285731498) assessments are recorded in Progress. The ExecPlan
+  follow-up accepted the expanded D15 breach and the D24 deviation (comment
+  8285502303, not a GitHub approval). The direct root `Cargo.lock` audit
+  evidence and the hosted CI runs on `6576bd4` are recorded. CodeRabbit formal
+  review resume is queued through `comenq`; merge follows its outcome.
