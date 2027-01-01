@@ -294,3 +294,55 @@ fn audit_failure_is_reported_at_the_boundary(
         Some(crate::server::audit_report::SQLITE_AUDIT_CONTEXT)
     );
 }
+
+#[tokio::test]
+async fn idle_drain_releases_finished_clients_and_keeps_live_work() -> Result<()> {
+    use futures_util::FutureExt as _;
+
+    let mut tasks = JoinSet::new();
+    let (release, wait) = tokio::sync::oneshot::channel::<()>();
+    let live = tasks.spawn(async move {
+        drop(wait.await);
+    });
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    for _ in 0..8 {
+        let client = TcpStream::connect(listener.local_addr()?).await?;
+        let (socket, _) = listener.accept().await?;
+        let completed = tasks.spawn(async move {
+            drop(socket);
+        });
+        drop(client);
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            wait_for_completion(&completed),
+        )
+        .await?;
+        anyhow::ensure!(tasks.len() == 2, "completed client must still need joining");
+        anyhow::ensure!(
+            super::accept_while_reaping(&listener, &mut tasks)
+                .now_or_never()
+                .is_none(),
+            "a live handler must keep the drain pending"
+        );
+        anyhow::ensure!(
+            tasks.len() == 1 && !live.is_finished(),
+            "retain only live work"
+        );
+    }
+    release
+        .send(())
+        .map_err(|()| anyhow::anyhow!("handler cancelled before shutdown"))?;
+    super::await_spawned_tasks(&mut tasks).await;
+    anyhow::ensure!(
+        tasks.is_empty() && live.is_finished(),
+        "shutdown must finish live work"
+    );
+    Ok(())
+}
+
+/// Wait for completion without consuming the result that the listener must reap.
+async fn wait_for_completion(task: &tokio::task::AbortHandle) {
+    while !task.is_finished() {
+        tokio::task::yield_now().await;
+    }
+}
