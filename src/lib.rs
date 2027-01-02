@@ -4,6 +4,7 @@
 //! functions used by the server and supporting tools. Only one database
 //! backend (either `sqlite` or `postgres`) should be enabled at a time.
 
+#![recursion_limit = "256"]
 #![cfg_attr(
     test,
     expect(clippy::big_endian_bytes, reason = "network protocol uses big-endian")

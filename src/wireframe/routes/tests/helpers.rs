@@ -1,6 +1,6 @@
 //! Shared helpers for wireframe routing tests.
 
-use std::{net::SocketAddr, sync::Arc};
+use std::net::SocketAddr;
 
 use test_util::AnyError;
 use tokio::runtime::{Builder, Runtime};
@@ -30,11 +30,15 @@ pub(super) struct RouteTestContext {
     pub(super) session: Session,
     /// Peer socket address supplied to routing for auditing and auth checks.
     peer: SocketAddr,
-    /// Wireframe router owning compatibility state.
+    /// Stateless Wireframe router.
     router: WireframeRouter,
     /// Shared presence registry used during routing tests.
     presence: PresenceRegistry,
     presence_connection_id: OutboundConnectionId,
+    /// Per-connection XOR compatibility state.
+    xor: XorCompatibility,
+    /// Per-connection client compatibility policy.
+    client: ClientCompatibility,
 }
 
 impl RouteTestContext {
@@ -49,12 +53,7 @@ impl RouteTestContext {
     /// Returns an error if the fixed peer address literal fails to parse.
     pub(super) fn new(pool: DbPool) -> Result<Self, AnyError> {
         let peer = "127.0.0.1:12345".parse()?;
-        let router = WireframeRouter::new(
-            Arc::new(XorCompatibility::disabled()),
-            Arc::new(ClientCompatibility::from_handshake(
-                &crate::wireframe::connection::HandshakeMetadata::default(),
-            )),
-        );
+        let router = WireframeRouter::new();
         Ok(Self {
             pool,
             session: Session::default(),
@@ -62,6 +61,10 @@ impl RouteTestContext {
             router,
             presence: PresenceRegistry::default(),
             presence_connection_id: OutboundConnectionId::new(1),
+            xor: XorCompatibility::disabled(),
+            client: ClientCompatibility::from_handshake(
+                &crate::wireframe::connection::HandshakeMetadata::default(),
+            ),
         })
     }
 
@@ -129,6 +132,8 @@ impl RouteTestContext {
                     messaging: &messaging,
                     presence: &self.presence,
                     presence_connection_id: self.presence_connection_id,
+                    xor: &self.xor,
+                    client: &self.client,
                 },
             )
             .await;
@@ -136,7 +141,7 @@ impl RouteTestContext {
     }
 
     /// Access the XOR compatibility state for assertions.
-    pub(super) fn xor(&self) -> &XorCompatibility { self.router.xor() }
+    pub(super) fn xor(&self) -> &XorCompatibility { &self.xor }
 }
 
 /// Build a single-threaded Tokio runtime with all features enabled.

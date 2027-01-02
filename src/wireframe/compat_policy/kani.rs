@@ -1,13 +1,13 @@
 //! Kani harnesses for client compatibility policy invariants.
 
-use super::{
-    ClientCompatibility,
-    ClientKind,
-    HOTLINE_19_MIN_VERSION,
-    HOTLINE_85_MIN_VERSION,
-    SYNHX_SUB_VERSION,
-};
+use super::{ClientCompatibility, ClientKind};
 use crate::{protocol::VERSION, wireframe::connection::HandshakeMetadata};
+
+// Independent protocol oracle values: SynHX handshake sub-version and the
+// Hotline 1.8.5 / 1.9 login version thresholds.
+const ORACLE_SYNHX_SUB_VERSION: u16 = 2;
+const ORACLE_HOTLINE_85_MIN_VERSION: u16 = 151;
+const ORACLE_HOTLINE_19_MIN_VERSION: u16 = 190;
 
 fn handshake(sub_version: u16) -> HandshakeMetadata {
     HandshakeMetadata {
@@ -18,13 +18,13 @@ fn handshake(sub_version: u16) -> HandshakeMetadata {
 }
 
 fn expected_kind(sub_version: u16, login_version: u16) -> ClientKind {
-    if sub_version == SYNHX_SUB_VERSION {
+    if sub_version == ORACLE_SYNHX_SUB_VERSION {
         return ClientKind::SynHx;
     }
-    if login_version >= HOTLINE_19_MIN_VERSION {
+    if login_version >= ORACLE_HOTLINE_19_MIN_VERSION {
         return ClientKind::Hotline19;
     }
-    if login_version >= HOTLINE_85_MIN_VERSION {
+    if login_version >= ORACLE_HOTLINE_85_MIN_VERSION {
         return ClientKind::Hotline85;
     }
     ClientKind::Unknown
@@ -41,7 +41,7 @@ fn kani_client_kind_sub_version_precedence() {
 
     kani::assert(
         compat.kind() == expected_kind_value,
-        "client kind classification matches version thresholds and SynHX precedence",
+        "client kind classification matches independent version thresholds and SynHX precedence",
     );
 }
 
@@ -54,7 +54,8 @@ fn kani_login_extras_boundary_gate() {
     compat.record_login_version(login_version);
 
     let should_include = compat.should_include_login_extras();
-    let expected = sub_version != SYNHX_SUB_VERSION && (login_version >= HOTLINE_85_MIN_VERSION);
+    let expected =
+        sub_version != ORACLE_SYNHX_SUB_VERSION && (login_version >= ORACLE_HOTLINE_85_MIN_VERSION);
 
     kani::assert(
         should_include == expected,

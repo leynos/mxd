@@ -22,6 +22,8 @@ use crate::{
 };
 
 #[cfg(test)]
+pub mod metrics;
+#[cfg(test)]
 pub mod tracing;
 
 /// Create a lightweight database pool for tests that don't require real

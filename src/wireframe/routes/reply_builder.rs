@@ -11,9 +11,21 @@ use crate::{
     transaction::{FrameHeader, HEADER_LEN, Transaction},
 };
 
+#[derive(Debug, Clone, Copy)]
+struct PeerLabel(Option<SocketAddr>);
+
+impl Display for PeerLabel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            Some(peer) => write!(f, "{peer}"),
+            None => write!(f, "<unattributed>"),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct ReplyBuilder {
-    peer: SocketAddr,
+    peer: PeerLabel,
     header: Option<FrameHeader>,
 }
 
@@ -47,16 +59,27 @@ macro_rules! log_method {
 
 impl ReplyBuilder {
     pub(crate) fn from_frame(peer: SocketAddr, frame: &[u8]) -> Self {
+        Self::from_frame_peer(Some(peer), frame)
+    }
+
+    pub(crate) fn from_frame_unattributed(frame: &[u8]) -> Self {
+        Self::from_frame_peer(None, frame)
+    }
+
+    fn from_frame_peer(peer: Option<SocketAddr>, frame: &[u8]) -> Self {
         let header = frame
             .get(..HEADER_LEN)
             .and_then(|slice| slice.try_into().ok())
             .map(FrameHeader::from_bytes);
-        Self { peer, header }
+        Self {
+            peer: PeerLabel(peer),
+            header,
+        }
     }
 
     pub(crate) fn from_header(peer: SocketAddr, header: &FrameHeader) -> Self {
         Self {
-            peer,
+            peer: PeerLabel(Some(peer)),
             header: Some(header.clone()),
         }
     }
@@ -97,7 +120,7 @@ impl ReplyBuilder {
     log_method!(log_error_with_error, error, with_error);
     log_method!(log_error_without_error, error, without_error);
 
-    fn header_ids(&self) -> (Option<u16>, Option<u32>) {
+    pub(crate) fn header_ids(&self) -> (Option<u16>, Option<u32>) {
         self.header
             .as_ref()
             .map_or((None, None), |hdr| (Some(hdr.ty), Some(hdr.id)))
@@ -168,7 +191,11 @@ mod tests {
         let expected_id = format!("{:?}", expected.id);
         let expected_error_code = expected.error_code.to_string();
 
-        assert_eq!(event.level(), expected.level);
+        assert_eq!(
+            event.level(),
+            expected.level,
+            "event level must match the expected level"
+        );
         assert_field_value(event, "peer", expected.peer);
         assert_field_value(event, "ty", expected_ty.as_str());
         assert_field_value(event, "id", expected_id.as_str());
@@ -177,7 +204,11 @@ mod tests {
 
     fn assert_event_message(event: &RecordedEvent, expected: Option<&str>) {
         match expected {
-            Some(message) => assert_eq!(event.message(), Some(message)),
+            Some(message) => assert_eq!(
+                event.message(),
+                Some(message),
+                "event message must match the expected message"
+            ),
             None => assert!(event.message().is_none(), "expected no message field"),
         }
     }
@@ -188,14 +219,22 @@ mod tests {
                 let Some(value) = event.field("err") else {
                     panic!("expected err field");
                 };
-                assert_eq!(value.trim_matches('"'), err);
+                assert_eq!(
+                    value.trim_matches('"'),
+                    err,
+                    "recorded error field must match the expected error"
+                );
             }
             None => assert!(event.field("err").is_none(), "expected no err field"),
         }
     }
 
     fn assert_field_value(event: &RecordedEvent, field: &str, expected: &str) {
-        assert_eq!(event.field(field), Some(expected));
+        assert_eq!(
+            event.field(field),
+            Some(expected),
+            "event field '{field}' must match the expected value"
+        );
     }
 
     fn test_header(ty: u16, id: u32) -> FrameHeader {

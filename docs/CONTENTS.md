@@ -109,6 +109,11 @@ Detailed guides for specific development concerns.
   usage guide.
 - [`wireframe-v0-2-0-to-v0-3-0-migration-guide.md`](wireframe-v0-2-0-to-v0-3-0-migration-guide.md)
   — Migrating from Wireframe v0.2.0 to v0.3.0.
+- [`wireframe-v0-3-0-to-v0-4-0-alpha2-migration-guide.md`][wireframe-migration]
+  — Migrating from Wireframe v0.3.0 to v0.4.0-alpha2 with provenance and local
+  mxd adaptations.
+
+[wireframe-migration]: wireframe-v0-3-0-to-v0-4-0-alpha2-migration-guide.md
 
 ## Planning and roadmap
 
@@ -142,6 +147,8 @@ Architectural Decision Records (ADRs) capture significant design decisions.
   — ADR 0003: Split login authentication and reply augmentation (proposed).
 - [`adrs/adr-0004-amend-adr-0002-status-summary.md`](adrs/adr-0004-amend-adr-0002-status-summary.md)
   — ADR 0004: Amendment to the ADR 0002 status summary (accepted).
+- [`adrs/adr-0005-outbound-push-and-broadcast-policy.md`][adr-0005]
+  — ADR 0005: Outbound push and broadcast policy (accepted).
 
 ## Reference
 
@@ -159,6 +166,7 @@ Quick reference and miscellaneous documentation.
   diagrams in documentation.
 - [`codescene-cli.md`](codescene-cli.md) — CodeScene CLI notes.
 
+[adr-0005]: adrs/adr-0005-outbound-push-and-broadcast-policy.md
 [diesel-cte-beta1]: postmortems/diesel-cte-ext-v0-4-0-beta1-adoption.md
 
 ## Document conventions

@@ -20,7 +20,10 @@ use bincode::{
 };
 
 pub(super) use self::physical_frame::take_hotline_frame;
-pub use self::{frame::HotlineFrameCodec, framed::HotlineCodec};
+pub use self::{
+    frame::{HotlineFrame, HotlineFrameCodec},
+    framed::HotlineCodec,
+};
 use crate::{
     field_id::FieldId,
     transaction::{

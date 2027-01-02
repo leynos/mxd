@@ -21,7 +21,7 @@
 //! the `WireframeApp`. The middleware intercepts all frames, processes them
 //! through the domain command dispatcher, and writes the reply bytes.
 
-use std::{convert::Infallible, net::SocketAddr, sync::Arc};
+use std::{convert::Infallible, net::SocketAddr};
 
 use async_trait::async_trait;
 use wireframe::{
@@ -37,10 +37,12 @@ use crate::transaction::Transaction;
 use crate::wireframe::codec::HotlineTransaction;
 use crate::{
     db::DbPool,
-    presence::PresenceRegistry,
-    server::outbound::{OutboundConnectionId, OutboundMessaging},
     transaction::FrameHeader,
-    wireframe::router::{RouteContext as RouterRouteContext, WireframeRouter},
+    wireframe::{
+        context::ConnectionState,
+        router::{RouteContext as RouterRouteContext, WireframeRouter},
+        telemetry,
+    },
 };
 
 pub(crate) mod reply_builder;
@@ -49,6 +51,23 @@ use reply_builder::ReplyBuilder;
 
 /// Error code for internal server failures.
 const ERR_INTERNAL: u32 = 3;
+
+fn log_fail_closed(
+    (ty, id): (Option<u16>, Option<u32>),
+    connection_id: Option<wireframe::session::ConnectionId>,
+    error_category: &'static str,
+) {
+    telemetry::record_route_fail_closed(error_category);
+    let connection_numeric_id = connection_id.map(|connection| connection.as_u64());
+    tracing::warn!(
+        operation = "route_request",
+        connection_id = connection_numeric_id,
+        ty,
+        id,
+        error_category,
+        "transaction routing failed closed"
+    );
+}
 
 #[cfg(test)]
 pub(crate) mod dispatch_spy {
@@ -146,59 +165,32 @@ fn error_reply(
 
 /// Middleware for processing Hotline transactions.
 ///
-/// This middleware intercepts all incoming frames, processes them through the
-/// domain command dispatcher, and writes the reply bytes to the response. It
-/// holds a [`WireframeRouter`] that owns the compatibility state, plus the
-/// database pool, peer address, and session state directly rather than using
-/// thread-local storage.
-///
-/// # Wireframe Integration
-///
-/// Unlike `from_fn` middleware, this struct implements `Transform` with
-/// `Output = HandlerService<E>`, making it compatible with `WireframeApp::wrap()`.
-/// The wrapped service processes transactions and returns the transformed
-/// `HandlerService` expected by the middleware pipeline.
+/// One instance is prepared once and shared by every connection. The
+/// middleware reads the connection's setup value through
+/// [`ServiceRequest::connection`] and routes with that connection's session,
+/// peer, compatibility state and outbound identity. Missing or invalid setup
+/// state fails closed without invoking the inner handler or domain commands.
 #[derive(Clone)]
 pub(crate) struct TransactionMiddleware {
     router: WireframeRouter,
     pool: DbPool,
-    session: Arc<tokio::sync::Mutex<crate::handler::Session>>,
-    peer: SocketAddr,
-    messaging: Arc<dyn OutboundMessaging>,
-    presence: Arc<PresenceRegistry>,
-    presence_connection_id: OutboundConnectionId,
 }
 
 /// Construction parameters for [`TransactionMiddleware`].
 pub(crate) struct TransactionMiddlewareConfig {
-    /// Wireframe router owning compatibility state.
+    /// Stateless Wireframe router shared by all connections.
     pub(crate) router: WireframeRouter,
     /// Database connection pool.
     pub(crate) pool: DbPool,
-    /// Session state for the connection.
-    pub(crate) session: Arc<tokio::sync::Mutex<crate::handler::Session>>,
-    /// Remote peer address.
-    pub(crate) peer: SocketAddr,
-    /// Outbound messaging adapter for push notifications.
-    pub(crate) messaging: Arc<dyn OutboundMessaging>,
-    /// Shared online presence registry.
-    pub(crate) presence: Arc<PresenceRegistry>,
-    /// Adapter-owned connection identifier for presence snapshots.
-    pub(crate) presence_connection_id: OutboundConnectionId,
 }
 
 impl TransactionMiddleware {
-    /// Create a new transaction middleware with the given pool and session.
+    /// Create a new transaction middleware with the given shared dependencies.
     #[must_use]
     pub(crate) fn new(config: TransactionMiddlewareConfig) -> Self {
         Self {
             router: config.router,
             pool: config.pool,
-            session: config.session,
-            peer: config.peer,
-            messaging: config.messaging,
-            presence: config.presence,
-            presence_connection_id: config.presence_connection_id,
         }
     }
 }
@@ -208,33 +200,90 @@ struct TransactionHandler {
     inner: HandlerService<Envelope>,
     router: WireframeRouter,
     pool: DbPool,
-    session: Arc<tokio::sync::Mutex<crate::handler::Session>>,
-    peer: SocketAddr,
-    messaging: Arc<dyn OutboundMessaging>,
-    presence: Arc<PresenceRegistry>,
-    presence_connection_id: OutboundConnectionId,
+}
+
+impl TransactionHandler {
+    async fn route_request(&self, req: &ServiceRequest<'_>) -> Result<Vec<u8>, Vec<u8>> {
+        let connection = req.connection();
+        let peer = connection.peer_addr();
+        let connection_id = connection.connection_id();
+        let Some(state) = connection.state::<ConnectionState>() else {
+            return Err(Self::fail_closed(
+                peer,
+                connection_id,
+                req.frame(),
+                "missing_connection_state",
+            ));
+        };
+        if !state.is_valid() {
+            return Err(Self::fail_closed(
+                peer,
+                connection_id,
+                req.frame(),
+                "invalid_connection_state",
+            ));
+        }
+        let Some(context) = state.context() else {
+            return Err(Self::fail_closed(
+                peer,
+                connection_id,
+                req.frame(),
+                "missing_connection_context",
+            ));
+        };
+        let Some(messaging) = state.messaging() else {
+            return Err(Self::fail_closed(
+                peer,
+                connection_id,
+                req.frame(),
+                "missing_outbound_messaging",
+            ));
+        };
+        let mut session_guard = state.session().lock().await;
+        let reply_bytes = self
+            .router
+            .route(
+                req.frame(),
+                RouterRouteContext {
+                    peer: context.peer,
+                    pool: self.pool.clone(),
+                    session: &mut session_guard,
+                    messaging,
+                    presence: context.presence.as_ref(),
+                    presence_connection_id: state.outbound_id(),
+                    xor: state.xor().as_ref(),
+                    client: state.client().as_ref(),
+                },
+            )
+            .await;
+        Ok(reply_bytes)
+    }
+
+    fn fail_closed(
+        peer: Option<SocketAddr>,
+        connection_id: Option<wireframe::session::ConnectionId>,
+        frame: &[u8],
+        error_category: &'static str,
+    ) -> Vec<u8> {
+        let builder = peer.map_or_else(
+            || ReplyBuilder::from_frame_unattributed(frame),
+            |addr| ReplyBuilder::from_frame(addr, frame),
+        );
+        log_fail_closed(builder.header_ids(), connection_id, error_category);
+        builder.parse_error("missing or invalid connection setup state", ERR_INTERNAL)
+    }
 }
 
 #[async_trait]
 impl Service for TransactionHandler {
     type Error = Infallible;
 
-    async fn call(&self, req: ServiceRequest) -> Result<ServiceResponse, Self::Error> {
-        let reply_bytes = {
-            let mut session_guard = self.session.lock().await;
-            self.router
-                .route(
-                    req.frame(),
-                    RouterRouteContext {
-                        peer: self.peer,
-                        pool: self.pool.clone(),
-                        session: &mut session_guard,
-                        messaging: self.messaging.as_ref(),
-                        presence: self.presence.as_ref(),
-                        presence_connection_id: self.presence_connection_id,
-                    },
-                )
-                .await
+    async fn call(&self, req: ServiceRequest<'_>) -> Result<ServiceResponse, Self::Error> {
+        let reply_bytes = match self.route_request(&req).await {
+            Ok(bytes) => bytes,
+            Err(error_bytes) => {
+                return Ok(ServiceResponse::new(error_bytes, req.correlation_id()));
+            }
         };
 
         // Call inner service to propagate through the chain, then replace the response frame
@@ -253,13 +302,8 @@ impl Transform<HandlerService<Envelope>> for TransactionMiddleware {
         let id = service.id();
         let wrapped = TransactionHandler {
             inner: service,
-            router: self.router.clone(),
+            router: self.router,
             pool: self.pool.clone(),
-            session: Arc::clone(&self.session),
-            peer: self.peer,
-            messaging: Arc::clone(&self.messaging),
-            presence: Arc::clone(&self.presence),
-            presence_connection_id: self.presence_connection_id,
         };
         HandlerService::from_service(id, wrapped)
     }

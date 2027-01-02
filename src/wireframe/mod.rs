@@ -18,6 +18,7 @@
 //! - [`protocol`]: `WireframeProtocol` adapter implementation
 //! - [`routes`]: Transaction route handlers
 //! - [`route_ids`]: Route identifiers for transaction types
+//! - `telemetry`: Bounded adapter metrics with fixed label vocabularies
 
 pub(crate) mod auth_strategy;
 pub mod codec;
@@ -35,6 +36,7 @@ pub mod protocol;
 pub mod route_ids;
 pub mod router;
 pub mod routes;
+pub(crate) mod telemetry;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_helpers;

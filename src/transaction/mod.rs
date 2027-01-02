@@ -58,3 +58,20 @@ pub const MAX_PAYLOAD_SIZE: usize = 1024 * 1024; // 1 MiB
 pub const MAX_FRAME_DATA: usize = 32 * 1024; // 32 KiB
 /// Default I/O timeout when reading or writing transactions.
 pub const IO_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Independent Hotline payload limit (1 MiB) from the framing constraints
+/// recorded in `docs/design.md`.
+///
+/// Kept as a literal so it stays independent of [`MAX_PAYLOAD_SIZE`]; the
+/// assertion block in `oracle_assertions.rs`, included below, fails every
+/// build, not only Kani harnesses, when the production constant drifts from
+/// the documented limit.
+pub(crate) const ORACLE_MAX_PAYLOAD_SIZE: usize = 1_048_576;
+/// Independent Hotline frame limit (32 KiB) from the framing constraints
+/// recorded in `docs/design.md`.
+///
+/// Kept as a literal so it stays independent of [`MAX_FRAME_DATA`] for the
+/// same reason as [`ORACLE_MAX_PAYLOAD_SIZE`].
+pub(crate) const ORACLE_MAX_FRAME_DATA: usize = 32 * 1024;
+
+include!("oracle_assertions.rs");

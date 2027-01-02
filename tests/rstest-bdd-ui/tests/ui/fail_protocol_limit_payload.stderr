@@ -1,0 +1,10 @@
+error[E0080]: evaluation panicked: MAX_PAYLOAD_SIZE must match the independent protocol oracle
+ --> tests/ui/../../../../src/transaction/oracle_assertions.rs
+  |
+  |   const _: () = {
+...
+  | /     assert!(
+  | |         MAX_PAYLOAD_SIZE == ORACLE_MAX_PAYLOAD_SIZE,
+  | |         "MAX_PAYLOAD_SIZE must match the independent protocol oracle"
+  | |     );
+  | |_____^ evaluation of `_` failed here

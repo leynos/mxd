@@ -1,9 +1,7 @@
 //! Unit tests for the wireframe server bootstrap.
 
-use std::{
-    net::{Ipv4Addr, SocketAddr, SocketAddrV4},
-    sync::Arc,
-};
+#[cfg(feature = "sqlite")]
+use std::net::Ipv4Addr;
 
 use argon2::Argon2;
 use rstest::{fixture, rstest};
@@ -13,20 +11,7 @@ use tokio::runtime::Builder;
 use wireframe::WireframeError;
 
 use super::*;
-use crate::{
-    presence::PresenceRegistry,
-    wireframe::{
-        connection::{
-            ConnectionContext,
-            HandshakeMetadata,
-            scope_current_context,
-            store_current_context,
-            take_current_context,
-        },
-        outbound::WireframeOutboundRegistry,
-        test_helpers::dummy_pool,
-    },
-};
+use crate::{presence::PresenceRegistry, wireframe::test_helpers::dummy_pool};
 
 #[fixture]
 fn bound_config() -> AppConfig {
@@ -41,7 +26,11 @@ fn bound_config() -> AppConfig {
 #[case("[::1]:7000")]
 fn parses_socket_addrs(#[case] bind: &str) {
     let addr = parse_bind_addr(bind).expect("bind");
-    assert_eq!(addr.to_string(), bind);
+    assert_eq!(
+        addr.to_string(),
+        bind,
+        "parsed bind address must round-trip through display"
+    );
 }
 
 #[rstest]
@@ -49,14 +38,20 @@ fn parses_socket_addrs(#[case] bind: &str) {
 #[case("127.0.0.1")]
 fn rejects_invalid_addrs(#[case] bind: &str) {
     let err = parse_bind_addr(bind).expect_err("must fail");
-    assert!(err.to_string().contains("invalid bind address"));
+    assert!(
+        err.to_string().contains("invalid bind address"),
+        "invalid bind input must report the parse context, got {err}"
+    );
 }
 
 #[rstest]
 fn resolves_hostnames() {
     let addr = parse_bind_addr("localhost:6010").expect("bind");
-    assert!(addr.ip().is_loopback());
-    assert_eq!(addr.port(), 6010);
+    assert!(
+        addr.ip().is_loopback(),
+        "localhost must resolve to a loopback address"
+    );
+    assert_eq!(addr.port(), 6010, "hostname resolution must keep the port");
 }
 
 #[rstest]
@@ -64,76 +59,13 @@ fn bootstrap_captures_bind(bound_config: AppConfig) {
     let bootstrap = WireframeBootstrap::prepare(bound_config).expect("bootstrap");
     assert_eq!(
         bootstrap.bind_addr,
-        "127.0.0.1:7777".parse().expect("valid socket address")
+        "127.0.0.1:7777".parse().expect("valid socket address"),
+        "bootstrap must capture the parsed bind address"
     );
-    assert_eq!(bootstrap.config.bind, "127.0.0.1:7777");
-}
-
-fn run_factory_with_stored_context(
-    stored: Option<ConnectionContext>,
-) -> std::result::Result<HotlineApp, AppFactoryError> {
-    run_factory_with_stored_context_and_assertions(stored, || {})
-}
-fn run_factory_with_stored_context_and_assertions<F>(
-    stored: Option<ConnectionContext>,
-    assertions: F,
-) -> std::result::Result<HotlineApp, AppFactoryError>
-where
-    F: FnOnce(),
-{
-    let pool = dummy_pool();
-    let argon2 = Arc::new(Argon2::default());
-    let outbound_registry = Arc::new(WireframeOutboundRegistry::default());
-    let presence = Arc::new(PresenceRegistry::default());
-    let runtime = match Builder::new_current_thread().enable_all().build() {
-        Ok(runtime) => runtime,
-        Err(err) => return Err(AppFactoryError::BuildApplication(err.into())),
-    };
-
-    runtime.block_on(scope_current_context(None, async {
-        match stored {
-            Some(ctx) => store_current_context(ctx),
-            None => {
-                let _ = take_current_context();
-            }
-        }
-        let app = build_app_for_connection(&pool, &argon2, &outbound_registry, &presence);
-        assertions();
-        app
-    }))
-}
-
-#[rstest]
-fn app_factory_rejects_missing_handshake_context() {
-    let Err(AppFactoryError::MissingHandshakeContext) = run_factory_with_stored_context(None)
-    else {
-        panic!("missing context must fail closed with the proper error variant");
-    };
-}
-
-#[rstest]
-fn app_factory_builds_when_handshake_context_is_present() {
-    let peer = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 5500));
-    let context = ConnectionContext::new(HandshakeMetadata::default()).with_peer(peer);
-
-    let app = run_factory_with_stored_context_and_assertions(Some(context), || {
-        assert!(
-            take_current_context().is_none(),
-            "per-connection context must be consumed by the app factory"
-        );
-    });
-
-    let app = app.expect("app factory should succeed when handshake context is present");
-    assert!(app.message_assembler().is_some());
-}
-
-#[rstest]
-fn app_factory_rejects_missing_peer_address() {
-    let context = ConnectionContext::new(HandshakeMetadata::default());
-    let Err(AppFactoryError::MissingPeerAddress) = run_factory_with_stored_context(Some(context))
-    else {
-        panic!("missing peer address must fail closed with the proper error variant");
-    };
+    assert_eq!(
+        bootstrap.config.bind, "127.0.0.1:7777",
+        "bootstrap must retain the configured bind string"
+    );
 }
 
 /// A Wireframe start-up audit failure must beat the listener bind.
@@ -208,23 +140,89 @@ async fn run_audits_before_binding_the_listener() {
 
 #[rstest]
 fn app_factory_wraps_build_application_errors() {
-    let duplicate_route = FALLBACK_ROUTE_ID;
-    let result = map_build_application_result(Err(WireframeError::DuplicateRoute(duplicate_route)));
-
-    let Err(AppFactoryError::BuildApplication(error)) = result else {
-        panic!("wireframe builder errors must be wrapped in AppFactoryError::BuildApplication");
-    };
-
-    let message = error.to_string();
-    assert!(
-        message.contains("wireframe error:"),
-        "wrapped error should include the wireframe prefix"
+    let duplicate_route = crate::wireframe::route_ids::FALLBACK_ROUTE_ID;
+    let error = anyhow::anyhow!(
+        "wireframe error: {}",
+        WireframeError::<wireframe::NoProtocolError>::DuplicateRoute(duplicate_route)
     );
+    let wrapped = AppFactoryError::BuildApplication(error);
+
+    let message = wrapped.to_string();
     assert!(
-        message.contains(&format!(
+        message.contains("failed to build wireframe application"),
+        "wrapped error should name the build failure, got {message}"
+    );
+    let source = std::error::Error::source(&wrapped)
+        .map(ToString::to_string)
+        .unwrap_or_default();
+    assert!(
+        source.contains(&format!(
             "route id {duplicate_route} was already registered"
         )),
-        "wrapped error should preserve the wireframe failure details"
+        "wrapped source should preserve the wireframe failure details, got {source}"
+    );
+}
+
+#[rstest]
+fn builder_produces_one_shared_application_with_memory_budgets() {
+    let runtime = Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("current-thread runtime");
+    let pool = dummy_pool();
+    let argon2 = Arc::new(Argon2::default());
+    let builder = ApplicationBuilder {
+        pool,
+        argon2,
+        presence: Arc::new(PresenceRegistry::default()),
+    };
+    let app = runtime
+        .block_on(async { builder.build_app() })
+        .expect("application builds");
+    assert!(
+        app.message_assembler().is_some(),
+        "production application must install the Hotline message assembler"
+    );
+    assert!(
+        app.session_registry().active_handles().is_empty(),
+        "a freshly built application must have no active sessions"
+    );
+}
+
+#[rstest]
+fn builder_shares_session_registry_with_connection_state_factory() {
+    use wireframe::session::SessionRegistry;
+
+    let runtime = Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("current-thread runtime");
+    let pool = dummy_pool();
+    let sessions = Arc::new(SessionRegistry::<crate::wireframe::codec::HotlineFrame>::new());
+    let compat_bridge = Arc::new(crate::wireframe::protocol::ConnectionCompatBridge::new());
+    let factory = crate::wireframe::context::ConnectionStateFactory::new(
+        pool.clone(),
+        Arc::new(Argon2::default()),
+        Arc::new(PresenceRegistry::default()),
+        crate::wireframe::context::ConnectionRegistries::new(
+            Arc::clone(&sessions),
+            compat_bridge.clone(),
+        ),
+    );
+    let protocol = crate::wireframe::protocol::HotlineProtocol::new(compat_bridge);
+    let app = runtime
+        .block_on(async {
+            ApplicationBuilder::build_app_with_state_factory(
+                factory,
+                protocol,
+                pool,
+                Arc::clone(&sessions),
+            )
+        })
+        .expect("application builds");
+    assert!(
+        Arc::ptr_eq(&app.session_registry(), &sessions),
+        "application must use the same session registry as outbound lookup"
     );
 }
 
@@ -300,6 +298,7 @@ fn audit_failure_is_reported_at_the_boundary(
     );
     assert_eq!(
         warning.message(),
-        Some(crate::server::audit_report::SQLITE_AUDIT_CONTEXT)
+        Some(crate::server::audit_report::SQLITE_AUDIT_CONTEXT),
+        "the warning must carry the audit context message"
     );
 }

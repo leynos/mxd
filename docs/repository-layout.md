@@ -79,6 +79,7 @@ Documentation is organized by purpose and audience.
   - `adrs/adr-0001-separate-login-authentication-and-reply-augmentation.md`
   - `adrs/adr-0002-compatibility-guardrails-and-augmentation.md`
   - `adrs/adr-0003-split-login-authentication-and-reply-augmentation.md`
+  - `adrs/adr-0005-outbound-push-and-broadcast-policy.md`
 
 ### Feature-specific documentation
 
@@ -130,6 +131,8 @@ Documentation is organized by purpose and audience.
 - `whitaker-users-guide.md` — Whitaker component guide.
 - `wireframe-users-guide.md` — Wireframe library guide.
 - `wireframe-v0-2-0-to-v0-3-0-migration-guide.md` — Wireframe v0.3.0 migration.
+- `wireframe-v0-3-0-to-v0-4-0-alpha2-migration-guide.md` — Wireframe alpha2
+  migration and provenance.
 
 ### Planning and process
 

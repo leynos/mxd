@@ -1,6 +1,6 @@
 //! Tests for wireframe router compatibility hook ordering and strategy dispatch.
 
-use std::{net::SocketAddr, sync::Arc};
+use std::net::SocketAddr;
 
 use anyhow::anyhow;
 use rstest::{fixture, rstest};
@@ -29,14 +29,7 @@ fn runtime() -> Result<Runtime, AnyError> {
     Ok(Builder::new_current_thread().enable_all().build()?)
 }
 
-fn test_router() -> WireframeRouter {
-    WireframeRouter::new(
-        Arc::new(XorCompatibility::disabled()),
-        Arc::new(ClientCompatibility::from_handshake(
-            &HandshakeMetadata::default(),
-        )),
-    )
-}
+fn test_router() -> WireframeRouter { WireframeRouter::new() }
 
 fn tx_id(tx_type: TransactionType) -> u16 { u16::from(tx_type) }
 
@@ -62,6 +55,8 @@ struct RouterTestSetup {
     peer: SocketAddr,
     messaging: NoopOutboundMessaging,
     presence: PresenceRegistry,
+    xor: XorCompatibility,
+    client: ClientCompatibility,
 }
 
 struct MinimalRouterTestSetup {
@@ -72,6 +67,8 @@ struct MinimalRouterTestSetup {
     messaging: NoopOutboundMessaging,
     pool: DbPool,
     presence: PresenceRegistry,
+    xor: XorCompatibility,
+    client: ClientCompatibility,
 }
 
 #[fixture]
@@ -91,6 +88,8 @@ fn router_test_setup() -> Result<Option<RouterTestSetup>, AnyError> {
         peer,
         messaging: NoopOutboundMessaging,
         presence: PresenceRegistry::default(),
+        xor: XorCompatibility::disabled(),
+        client: ClientCompatibility::from_handshake(&HandshakeMetadata::default()),
     }))
 }
 
@@ -106,6 +105,8 @@ fn minimal_router_setup() -> Result<MinimalRouterTestSetup, AnyError> {
         messaging: NoopOutboundMessaging,
         pool: dummy_pool(),
         presence: PresenceRegistry::default(),
+        xor: XorCompatibility::disabled(),
+        client: ClientCompatibility::from_handshake(&HandshakeMetadata::default()),
     })
 }
 
@@ -118,6 +119,30 @@ fn run_login_test(
     let _ = execute_login(login_version, setup)?;
     let events = compat_spy::take();
     assert_hook_events(&events, expected_auth_strategy)
+}
+
+fn route_frame(setup: &mut RouterTestSetup, frame: &[u8]) -> Result<Vec<u8>, AnyError> {
+    let reply = setup.rt.block_on(setup.router.route(
+        frame,
+        RouteContext {
+            peer: setup.peer,
+            pool: setup.test_db.pool(),
+            session: &mut setup.session,
+            messaging: &setup.messaging,
+            presence: &setup.presence,
+            presence_connection_id: OutboundConnectionId::new(1),
+            xor: &setup.xor,
+            client: &setup.client,
+        },
+    ));
+    let tx = parse_transaction(&reply)?;
+    if tx.header.error != 0 {
+        return Err(anyhow!(
+            "routed transaction should succeed, got error {}",
+            tx.header.error
+        ));
+    }
+    Ok(reply)
 }
 
 fn execute_login(
@@ -134,25 +159,33 @@ fn execute_login(
     }
 
     let frame = build_frame(TransactionType::Login, 1, &fields)?;
-    let reply = setup.rt.block_on(setup.router.route(
-        &frame,
-        RouteContext {
-            peer: setup.peer,
-            pool: setup.test_db.pool(),
-            session: &mut setup.session,
-            messaging: &setup.messaging,
-            presence: &setup.presence,
-            presence_connection_id: OutboundConnectionId::new(1),
+    route_frame(setup, &frame)
+}
+
+fn login_for_non_login_hook_test(setup: &mut RouterTestSetup) -> Result<(), AnyError> {
+    let login_frame = build_frame(
+        TransactionType::Login,
+        1,
+        &[(FieldId::Login, b"alice"), (FieldId::Password, b"secret")],
+    )?;
+    let _ = route_frame(setup, &login_frame)?;
+    compat_spy::clear();
+    Ok(())
+}
+
+fn expected_non_login_events() -> Vec<compat_spy::HookEvent> {
+    vec![
+        compat_spy::HookEvent::OnRequest {
+            tx_type: tx_id(TransactionType::GetFileNameList),
         },
-    ));
-    let tx = parse_transaction(&reply)?;
-    if tx.header.error != 0 {
-        return Err(anyhow!(
-            "login should succeed, got error {}",
-            tx.header.error
-        ));
-    }
-    Ok(reply)
+        compat_spy::HookEvent::Dispatch {
+            tx_type: tx_id(TransactionType::GetFileNameList),
+            auth_strategy: AUTH_STRATEGY_UNKNOWN_DEFAULT,
+        },
+        compat_spy::HookEvent::OnReply {
+            tx_type: tx_id(TransactionType::GetFileNameList),
+        },
+    ]
 }
 
 fn assert_hook_events(
@@ -228,67 +261,12 @@ fn non_login_hooks_fire_in_order(
         return Ok(());
     };
 
-    // Log in first.
-    let login_frame = build_frame(
-        TransactionType::Login,
-        1,
-        &[(FieldId::Login, b"alice"), (FieldId::Password, b"secret")],
-    )?;
-    let login_reply = setup.rt.block_on(setup.router.route(
-        &login_frame,
-        RouteContext {
-            peer: setup.peer,
-            pool: setup.test_db.pool(),
-            session: &mut setup.session,
-            messaging: &setup.messaging,
-            presence: &setup.presence,
-            presence_connection_id: OutboundConnectionId::new(1),
-        },
-    ));
-    let login_tx = parse_transaction(&login_reply)?;
-    if login_tx.header.error != 0 {
-        return Err(anyhow!(
-            "login should succeed, got error {}",
-            login_tx.header.error
-        ));
-    }
-
-    // Clear spy after login, then send file list request.
-    compat_spy::clear();
-
+    login_for_non_login_hook_test(&mut setup)?;
     let frame = build_frame(TransactionType::GetFileNameList, 2, &[])?;
-    let reply = setup.rt.block_on(setup.router.route(
-        &frame,
-        RouteContext {
-            peer: setup.peer,
-            pool: setup.test_db.pool(),
-            session: &mut setup.session,
-            messaging: &setup.messaging,
-            presence: &setup.presence,
-            presence_connection_id: OutboundConnectionId::new(1),
-        },
-    ));
-    let tx = parse_transaction(&reply)?;
-    if tx.header.error != 0 {
-        return Err(anyhow!(
-            "file list should succeed, got error {}",
-            tx.header.error
-        ));
-    }
+    let _ = route_frame(&mut setup, &frame)?;
 
     let events = compat_spy::take();
-    let expected_events = vec![
-        compat_spy::HookEvent::OnRequest {
-            tx_type: tx_id(TransactionType::GetFileNameList),
-        },
-        compat_spy::HookEvent::Dispatch {
-            tx_type: tx_id(TransactionType::GetFileNameList),
-            auth_strategy: AUTH_STRATEGY_UNKNOWN_DEFAULT,
-        },
-        compat_spy::HookEvent::OnReply {
-            tx_type: tx_id(TransactionType::GetFileNameList),
-        },
-    ];
+    let expected_events = expected_non_login_events();
     if events != expected_events {
         return Err(anyhow!(
             "unexpected non-login compatibility hook events: got {events:?}, expected \
@@ -318,6 +296,8 @@ fn parse_failure_does_not_trigger_hooks(
             messaging: &setup.messaging,
             presence: &setup.presence,
             presence_connection_id: OutboundConnectionId::new(1),
+            xor: &setup.xor,
+            client: &setup.client,
         },
     ));
 

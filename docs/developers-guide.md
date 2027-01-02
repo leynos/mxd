@@ -6,11 +6,21 @@ codebase, plus the PostgreSQL helper needed for integration coverage.
 
 ## Prerequisites
 
-- Rust toolchain pinned by `rust-toolchain.toml`.
-- The application and shared CLI definitions require Rust 1.94.0 or newer;
-  CI checks the supported feature lanes on that stable compiler.
+- Rust toolchain pinned by `rust-toolchain.toml` (`nightly-2026-12-01`,
+  rustc 1.102 nightly).
+- The application requires Rust 1.95 or newer: `wireframe` and
+  `wireframe_testing` 0.4.0-alpha2 declare `rust-version = "1.95"`. The
+  supported feature lanes were checked on stable 1.95 with
+  `cargo +1.95 check --offline --locked --features "sqlite test-support"` for
+  `--lib` and `--tests`. CI no longer runs a separate stable-floor step (see
+  "Dependabot and the Cargo toolchain floor").
+- `clippy.toml` keeps `msrv = "1.94.0"` as its suggestion floor rather than
+  raising it to 1.95. The workspace declares no `rust-version`; the setting
+  only limits Clippy's API suggestions to what the older nightly that Whitaker
+  lints on can compile, and a lower floor is the conservative choice. It does
+  not change the compiler the build uses.
 - `diesel-cte-ext` 0.4.0-beta1 declares a Rust 1.88 minimum. The pinned nightly
-  and the 1.94.0 application floor both satisfy it. See
+  and the 1.95 application floor both satisfy it. See
   [`diesel-cte-ext` contract](#diesel-cte-ext-dependency-and-feature-contract).
 - `cargo` and `make` available on your `PATH`.
 - `cargo-audit` available for `make audit`; CI installs it with
@@ -640,10 +650,10 @@ The behavioural suite uses `rstest-bdd` v0.6.1 in both the root crate and
 
 The non-published `tests/rstest-bdd-ui` workspace package uses `trybuild` to
 check named `TokioHarness` selection (including a suspending async step over a
-borrowed mutable world), the external mutable-world async step pattern, and the
-diagnostic for an unknown scenario title. Run it directly with
-`make test-rstest-bdd-ui`; the aggregate `make test` target and the CI test
-lane include this package.
+borrowed mutable world), the external mutable-world async step pattern, the
+diagnostic for an unknown scenario title, and the compile-time protocol-limit
+oracle assertions. Run it directly with `make test-rstest-bdd-ui`; the aggregate
+`make test` target and the CI test lane include this package.
 
 The trybuild fixtures and their contracts are:
 
@@ -657,6 +667,37 @@ The trybuild fixtures and their contracts are:
 - `tests/ui/fail_missing_scenario.rs` must fail to compile with the recorded
   `fail_missing_scenario.stderr` diagnostic. It is the control that proves the
   harness really inspects compilation output instead of always passing.
+- `tests/ui/pass_protocol_limit_assertions.rs` must compile: its constants match
+  the independent protocol oracle, and it includes the production assertion
+  source shared with `src/transaction/mod.rs`.
+- `tests/ui/fail_protocol_limit_payload.rs` must fail to compile with the
+  recorded `fail_protocol_limit_payload.stderr` diagnostic. Its
+  `MAX_PAYLOAD_SIZE` drifts one byte above the 1 MiB oracle and the included
+  production assertion block rejects it with `E0080` naming the payload limit.
+- `tests/ui/fail_protocol_limit_frame_data.rs` must fail to compile with the
+  recorded `fail_protocol_limit_frame_data.stderr` diagnostic. Its
+  `MAX_FRAME_DATA` drifts one byte above the 32 KiB oracle and the included
+  production assertion block rejects it with `E0080` naming the frame-data
+  limit.
+
+The protocol-limit fixtures do not duplicate the production check; they prove
+the compiled assertion block still rejects drift. `src/transaction/mod.rs`
+includes the assertion block from `src/transaction/oracle_assertions.rs` rather
+than spelling it inline, and each fixture defines its own `const` values and
+includes that same source file. The pass fixture is the matching-limit control,
+and the two fail fixtures are reproducible negative controls: each drifts one
+production limit and the recorded `.stderr` shows the expected `E0080`
+evaluation failure with the protocol oracle message.
+
+Trybuild compiles every fixture in one run with the invoking package's feature
+selection, so the harness cannot contrast "compiles with `test-support`"
+against "absent without it". That `test-support` feature gate on
+`mxd::server::wireframe::HotlineServer` and
+`mxd::server::wireframe::test_support` is therefore a feature-set contract
+exercised positively by the integration targets that declare
+`required-features = ["test-support"]` (the `wireframe_production_lifecycle`
+suites, `wireframe_memory_budgets` and the other `test-support` integration
+targets); the `tests/rstest-bdd-ui` package does not depend on `mxd`.
 
 `trybuild` builds pass fixtures with `cargo build --bin`, which type-checks the
 binary target only. The bodies of `#[test]` functions are not type-checked in
@@ -1127,101 +1168,136 @@ Diesel joinables are defined for bundle, category, and article relationships so
 query code can traverse `news_bundles`, `news_categories`, and `news_articles`
 without relying on ad-hoc SQL joins for the common schema edges.
 
-## Wireframe adapter context handoff
+## Wireframe adapter connection state
 
-The Wireframe adapter carries Hotline handshake metadata from the asynchronous
-handshake hook into the synchronous app factory through task-local state plus a
-task-ID keyed registry in `src/wireframe/connection.rs`.
+Wireframe 0.4.0 alpha2 prepares one immutable `PreparedApp` per server from the
+shared dependencies and lends each accepted connection a `ConnectionView`
+carrying its server-allocated `ConnectionId`, real peer address and decoded
+`HotlinePreamble`. The adapter builds one [`HotlineApp`] through
+`ApplicationBuilder::build_app` in `src/server/wireframe/builder.rs` and
+attaches a single `on_connection_setup` callback:
 
-- `scope_current_context(...)` seeds the per-task context for a future and
-  mirrors any initial context into the registry so post-handshake app-factory
-  code can retrieve it after the scoped future exits.
-- `store_current_context(...)` updates both the task-local slot and the
-  registry for the current Tokio task.
-- `take_current_context()` consumes the context for the current task. The app
-  factory uses this to fail closed once the per-connection state has been
-  handed off.
-- `has_current_context()` is the public visibility probe for code that needs
-  to ask whether the current Tokio task can see stored context.
+- `ConnectionStateFactory::new` receives the database pool, Argon2, presence
+  registry and a `ConnectionRegistries` value holding the shared
+  `SessionRegistry` and `ConnectionCompatBridge`. Its `build` reads the typed
+  preamble, peer address and connection identifier from the view. Missing or
+  unusable inputs produce a fail-closed `ConnectionState` with no
+  compatibility, presence or outbound registration, so middleware refuses
+  routing and `before_send` rejects outbound frames.
+- Valid setup creates the domain `Context` with the real peer and
+  server-allocated outbound identifier, the receiver's `XorCompatibility` and
+  `ClientCompatibility`, an unauthenticated `Session`, and the
+  `WireframeOutboundConnection`/`WireframeOutboundMessaging` pair over the
+  application's shared `SessionRegistry`.
+- `ConnectionState` is lent to every handler and middleware call through
+  `ConnectionView::state::<ConnectionState>()` (or
+  `request.connection().state::<ConnectionState>()` inside middleware).
+  Teardown receives it by value and calls `ConnectionState::cleanup`. `Drop`
+  runs the synchronous cleanup path when a connection is dropped or aborted
+  before teardown, removing the compatibility bridge entry and presence
+  snapshot and synchronously performing at-most-once best-effort disconnect
+  fan-out.
 
-The Wireframe server bootstrap converts app-factory failures into the internal
-`AppFactoryError` enum in `src/server/wireframe/mod.rs`. Current variants are:
+There is no task-local slot, task-ID lookup or per-connection application
+factory: connection identity and handshake metadata arrive through
+`ConnectionView`, and the shared application holds only server-wide state.
+Alpha2 still supports `WireframeServer::new` as a startup-only factory that is
+evaluated once per server run; mxd uses `WireframeServer::from_app` because its
+application builder already constructs the shared graph. `ApplicationBuilder`
+returns an internal `AppFactoryError::BuildApplication` only when the
+application graph itself cannot be built; per-connection setup failures are
+represented by the fail-closed state rather than by panicking.
 
-- `MissingHandshakeContext` when no handshake metadata was stored for the
-  current task.
-- `MissingPeerAddress` when the handshake metadata exists, but no peer address
-  was attached.
-- `BuildApplication` when the underlying `WireframeApp` builder returns an
-  error while registering middleware or routes.
+The production adapter uses these Wireframe 0.4.0 alpha2 interfaces:
 
-Use the fallible app-factory pattern when per-connection setup can fail:
+- `wireframe::app::{ConnectionView, Envelope, Handler, WireframeApp}` with
+  `WireframeApp::on_connection_setup` and `on_connection_teardown`, and
+  `WireframeServer::from_app` for the prebuilt application.
+- `wireframe::codec::FrameCodec` with a `'static` `Frame` type and
+  `frame_payload(&Frame) -> &[u8]`; `HotlineFrameCodec` uses the `HotlineFrame`
+  enum for inbound envelopes, outbound transactions and rejected frames.
+- `wireframe::hooks::WireframeProtocol` for receiver-specific `before_send`
+  XOR compatibility, backed by a weak `ConnectionCompatBridge` keyed by
+  `ConnectionId`.
+- `wireframe::message_assembler::MessageAssemblyConfig` and
+  `wireframe::app::MemoryBudgets` configured explicitly by
+  `src/server/wireframe/builder.rs`.
 
-```rust,no_run
-fn app_factory() -> Result<HotlineApp, AppFactoryError> {
-    build_app_for_connection(&pool, &argon2, &outbound_registry)
-}
-```
+`wireframe_testing` 0.4.0 alpha2 drives the production builder through
+`spawn_wireframe_server_on` and `RunningWireframeServer` in focused lifecycle
+tests on the SQLite and PostgreSQL feature sets; subprocess `TestServer` checks
+keep the end-to-end Hotline wire contracts.
 
-Returning `Result` allows the adapter to preserve typed failure information and
-propagate setup errors without panicking. Keep these failures explicit in tests
-so missing handshake metadata, missing peer metadata, and builder failures all
-remain covered.
+### Adapter telemetry
 
-WireframeServer construction now relies on the `AppFactory` trait rather than a
-plain `Fn() -> WireframeApp` assumption. Closures still work through blanket
-implementations, but migration work should make the return type explicit:
+The adapter declares the `metrics` facade directly (`metrics = "0.24.2"` in
+`Cargo.toml`; the version was already resolved through `wireframe`, so no new
+crate version enters `Cargo.lock`). `src/wireframe/telemetry.rs` emits two
+counters through that facade with fixed, bounded labels only:
 
-```rust,no_run
-let server = WireframeServer::new(|| WireframeApp::default());
-```
+- `mxd_outbound_push_refusals_total{error}` counts refused outbound pushes.
+  The single `error` label is the fixed `OutboundError` variant name
+  (`QueueFull`, `RateLimited`, `FrameTooLarge`, `QueueClosed`,
+  `TargetUnavailable`, plus `ReplyAlreadySent`, `ReplyMissing` and
+  `MessagingUnavailable` from the exhaustive mapping). Refused broadcast and
+  disconnect fan-out pushes also emit a `tracing` warning
+  (`outbound push refused`, or
+  `outbound broadcast refused: no active connections` for an empty registry)
+  carrying only the fixed error variant and the numeric `target`, never a
+  payload. Awaited push refusals increment the counter and are logged by the
+  retrying caller.
+- `mxd_route_fail_closed_total{error_category}` counts requests rejected by
+  fail-closed connection-state checks. The single `error_category` label is one
+  of the fixed routing categories (`missing_connection_state`,
+  `invalid_connection_state`, `missing_connection_context`,
+  `missing_outbound_messaging`), matching the `warn!` event
+  (`transaction routing failed closed`) emitted by `log_fail_closed` in
+  `src/wireframe/routes/mod.rs`.
 
-becomes:
+Like Wireframe's own counters, both are no-ops, and the structured logs are
+discarded, until the embedding process installs a `metrics` recorder and a
+`tracing` subscriber. The shipped `mxd` and `mxd-wireframe-server` binaries
+install neither; production subscriber initialization is tracked by issue
+`#683`. Operator-visible behaviour is described in
+[`docs/users-guide.md`](users-guide.md).
 
-```rust,no_run
-let server = WireframeServer::new(|| -> Result<HotlineApp, AppFactoryError> {
-    build_app_for_connection(&pool, &argon2, &outbound_registry)
-});
-```
+### Outbound error variants and test-support tooling
 
-Treat this as the preferred migration pattern whenever the adapter needs
-connection-scoped handshake state or any other fallible setup at factory time.
+The outbound messaging adapter maps Wireframe's `PushError` values to the public
+`OutboundError` in `src/server/outbound.rs`. `OutboundError::RateLimited`
+represents a rate-limiter refusal, while
+`OutboundError::FrameTooLarge { size, max }` represents a frame rejected by the
+receiver codec's frame limit. mxd is unpublished (`publish = false`, version
+0.1.0), so all in-repository exhaustive matches were updated in the same
+change; any external exhaustive match must handle these variants. The outbound
+push and broadcast policy is recorded in
+[ADR-0005](adrs/adr-0005-outbound-push-and-broadcast-policy.md).
 
-Wireframe v0.3.0 also changed the codec and import surface that this adapter
-uses:
+Focused lifecycle coverage is split into three real-socket suites, each
+declared in `Cargo.toml` with `required-features = ["test-support"]`:
 
-- Add `wireframe = "0.3.0"` to `Cargo.toml`, enabling feature flags such as
-  `testkit` explicitly when the main crate APIs are needed during tests or
-  harness setup.
-- `FrameCodec::wrap_payload` now takes `Bytes` rather than `Vec<u8>`. Codecs
-  that still materialize owned frames can convert with `.to_vec()`, while
-  zero-copy codecs should store the `Bytes` directly and optionally override
-  `frame_payload_bytes(...)`.
-- Root-level re-exports are no longer the stable import path for most adapter
-  integrations. Prefer module paths such as `wireframe::app::WireframeApp`,
-  `wireframe::codec::FrameCodec`, `wireframe::server::WireframeServer`,
-  `wireframe::hooks::ConnectionContext`, and `wireframe::testkit::...`.
-- Migration from older imports is mostly mechanical:
+- `wireframe_production_lifecycle`: the unmodified production builder and
+  observed-hook setup with two overlapping clients, preamble rejection,
+  stalled/aborted preambles, receiver-specific XOR replies, and clean teardown.
+- `wireframe_production_lifecycle_life`: failed success callbacks, full setup
+  queues, invalid fail-closed setup, setup preemption, idle-bounded shutdown,
+  handler-panic teardown, preparation failure without readiness, and
+  malformed-frame teardown.
+- `wireframe_production_lifecycle_abort`: runtime-drop cleanup of owned
+  registrations without asynchronous teardown.
 
-```rust,no_run
-use bytes::Bytes;
-use wireframe::{
-    app::{Envelope, WireframeApp},
-    codec::FrameCodec,
-    hooks::ConnectionContext,
-    server::WireframeServer,
-};
-
-impl FrameCodec for HotlineFrameCodec {
-    type Frame = Vec<u8>;
-    // ...
-
-    fn wrap_payload(&self, payload: Bytes) -> Self::Frame { payload.to_vec() }
-}
-```
-
-Keep these import-path changes explicit in migration patches so reviews can
-confirm whether a call site still depends on a compatibility re-export or has
-been moved onto the intended v0.3.0 module path.
+`tests/lifecycle_common/` is shared through explicit `#[path]` declarations:
+`mod.rs` supplies the database fixture, preamble/transaction helpers, socket
+read/write helpers, and `Fixture`; `life.rs` holds only the `_life` target's
+handshake gating, setup-queue outcome, and teardown-hook helpers;
+`production.rs` holds production-target constants, XOR login construction,
+field lookup, and the `ProductionServer` wrapper; `production_login.rs`
+contains login and presence helpers; `production_scenario.rs` contains the
+two-client scenario context and reply/presence assertions; and `started.rs`
+supplies bounded polling, the `Started` wrapper, and registry-observation
+waits. The memory-budget suite `wireframe_memory_budgets` also uses
+`required-features = ["test-support"]` and shares its limit oracle with
+`src/server/wireframe/budgets.rs`.
 
 ## Database module
 
@@ -1484,8 +1560,10 @@ every source, so each place that assigns it restates both flags:
   `CARGO_BUILD_TARGET` because the linker flag is chosen from the host;
 - the `build-test` job's `setup-rust` step installs `mold` and exports the same
   flags through its `rustflags` input;
-- the Rust 1.94 compatibility step clears `RUSTFLAGS`, because a stable
-  toolchain rejects `-Z` flags;
+- a local stable-toolchain compatibility check clears `RUSTFLAGS`, because a
+  stable toolchain rejects `-Z` flags; the Rust 1.95 floor is verified that way
+  with `cargo +1.95 check --offline --locked --features "sqlite test-support"`
+  for `--lib` and `--tests`;
 - the Whitaker recipes and steps keep a bare `-D warnings`, because Whitaker
   builds its lint driver on another toolchain, which must not inherit
   development flags.
@@ -2287,9 +2365,8 @@ ignore together. It also ignores `bincode` at `>= 3`, because bincode 3.0.0 is a
 
 ## Loom models
 
-The Loom models check the shared-state kernels in `crates/mxd-concurrency`,
-which `mxd::presence::PresenceRegistry` and the Wireframe adapter's
-connection-context registry are built on. `docs/verification-strategy.md`
+The Loom models check the shared-state kernel in `crates/mxd-concurrency`, which
+`mxd::presence::PresenceRegistry` is built on. `docs/verification-strategy.md`
 states what they assert and what stays outside them.
 
 | Target                  | What it runs                                                                |
@@ -2328,7 +2405,7 @@ the model targets with `--test` and never runs the doctests under Loom.
 ## Kani proofs
 
 The `kani.rs` modules under `src/` (header validation, transaction reading, the
-Wireframe codec, compatibility and compatibility policy) hold nine
+Wireframe codec, compatibility and compatibility policy) hold eleven
 `#[kani::proof]` harnesses, compiled only under `cfg(kani)`. `make kani` runs
 them with `cargo-kani -p mxd`, through `prover-tools kani run`, and fails if
 any harness does not verify. `.github/workflows/proofs.yml` runs the same
@@ -2348,8 +2425,9 @@ replace the pin with the new release's identity and its manifest digest, which
 the release's `SHA256SUMS` also lists. Kani compiles the crate with the
 snapshot's own toolchain, which can differ from the repository's nightly, so
 the workspace declares no `rust-version`: Cargo would otherwise refuse the
-package before Kani compiled anything. Verification takes about ten seconds;
-most of a run is the compile.
+package before Kani compiled anything. Verification takes seconds for most
+harnesses and roughly two minutes for the bounded XOR byte harness; a cold run
+is dominated by the compile.
 
 ## Spelling policy
 

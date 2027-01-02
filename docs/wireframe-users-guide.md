@@ -42,45 +42,45 @@ For invariants and naming rules used across internal modules, see the
 
 ## Quick start: building an application
 
-A `WireframeApp` collects route handlers and middleware. Each handler is stored
-as an `Arc` pointing to an async function that receives a packet reference and
-returns `()`. The builder caches these registrations until `handle_connection`
-constructs the middleware chain for an accepted stream.[^2]
+A `WireframeApp` collects route handlers, middleware, and connection settings
+into one immutable graph. The server prepares that graph once per run and
+shares it across every accepted connection, so registrations are made before
+the server starts rather than once per connection.[^2]
 
 ```no_run
 use std::sync::Arc;
+
 use wireframe::app::{Envelope, Handler, WireframeApp};
 
-async fn ping(_env: &Envelope) {}
-
 fn build_app() -> wireframe::Result<WireframeApp> {
-    let handler: Handler<Envelope> = Arc::new(|env: &Envelope| {
+    let handler: Handler<Envelope> = Arc::new(|env: &Envelope, _connection| {
         let _ = env; // inspect payload here
-        Box::pin(ping(env))
+        Box::pin(async {})
     });
 
-    WireframeApp::new()?
-        .route(1, handler)?
-        .wrap(wireframe::middleware::from_fn(|req, next| async move {
-            let mut response = next.call(req).await?;
-            response.frame_mut().extend_from_slice(b" pong");
-            Ok(response)
-        }))
+    WireframeApp::new()?.route(1, handler)
 }
 ```
 
+A `Handler<E>` receives the request by reference and the `ConnectionView` of
+the connection it arrived on, and returns a boxed future of `()`. The handler
+does not produce the reply: a plain `route` answers with the request payload
+unless middleware replaces it. To build the reply inside the handler, register a
+`ResponseHandler<E>` with `route_response` instead.
+
 The snippet below wires the builder into a Tokio runtime, decodes inbound
-payloads, and emits a serialized response. It showcases the typical `main`
-function for a microservice that listens on localhost and responds to a `Ping`
-message with a `Pong` payload.[^2][^10][^15]
+payloads in a `Transform`, and emits a serialized response. It shows a typical
+`main` function for a microservice that listens on localhost and answers a
+`Ping` message with a `Pong` payload.[^2][^10][^15]
 
 ```rust,no_run
-use std::{net::SocketAddr, sync::Arc};
+use std::{convert::Infallible, net::SocketAddr, sync::Arc};
 
+use async_trait::async_trait;
 use wireframe::{
-    app::{Envelope, Handler, WireframeApp},
-    middleware,
+    app::{Envelope, Handler, Packet, WireframeApp},
     message::Message,
+    middleware::{HandlerService, Service, ServiceRequest, ServiceResponse, Transform},
     server::{ServerError, WireframeServer},
 };
 
@@ -94,44 +94,74 @@ struct Pong {
     body: String,
 }
 
-async fn ping(env: &Envelope) {
-    log::info!("received correlation id: {:?}", env.clone().into_parts().correlation_id());
+/// Service that turns a `Ping` request into a `Pong` reply.
+struct PongService<S> {
+    inner: S,
+}
+
+#[async_trait]
+impl<S> Service for PongService<S>
+where
+    S: Service<Error = Infallible> + Send + Sync + 'static,
+{
+    type Error = Infallible;
+
+    async fn call(&self, request: ServiceRequest<'_>) -> Result<ServiceResponse, Infallible> {
+        let ping = Ping::from_bytes(request.frame()).map(|(msg, _)| msg).ok();
+        let mut response = self.inner.call(request).await?;
+
+        if let Some(ping) = ping {
+            let payload = Pong {
+                body: format!("pong {}", ping.body),
+            }
+            .to_bytes()
+            .expect("encode Pong message");
+            response.frame_mut().clear();
+            response.frame_mut().extend_from_slice(&payload);
+        }
+
+        Ok(response)
+    }
+}
+
+/// Middleware that installs `PongService` around every route.
+struct Pong;
+
+#[async_trait]
+impl Transform<HandlerService<Envelope>> for Pong {
+    type Output = HandlerService<Envelope>;
+
+    async fn transform(&self, service: HandlerService<Envelope>) -> Self::Output {
+        let id = service.id();
+        HandlerService::from_service(id, PongService { inner: service })
+    }
 }
 
 fn build_app() -> wireframe::Result<WireframeApp> {
-    let handler: Handler<Envelope> = Arc::new(|env: &Envelope| Box::pin(ping(env)));
+    let handler: Handler<Envelope> = Arc::new(|env: &Envelope, _connection| {
+        Box::pin(async move {
+            log::info!(
+                "received correlation id: {:?}",
+                env.clone().into_parts().correlation_id()
+            );
+        })
+    });
 
-    WireframeApp::new()?
-        .route(1, handler)?
-        .wrap(middleware::from_fn(|req, next| async move {
-            let ping = Ping::from_bytes(req.frame()).map(|(msg, _)| msg).ok();
-            let mut response = next.call(req).await?;
-
-            if let Some(ping) = ping {
-                let payload = Pong {
-                    body: format!("pong {}", ping.body),
-                }
-                .to_bytes()
-                .expect("encode Pong message");
-                response.frame_mut().clear();
-                response.frame_mut().extend_from_slice(&payload);
-            }
-
-            Ok(response)
-        }))
-}
-
-fn app_factory() -> WireframeApp {
-    build_app().expect("configure Wireframe application")
+    WireframeApp::new()?.route(1, handler)?.wrap(Pong)
 }
 
 #[tokio::main]
 async fn main() -> Result<(), ServerError> {
     let addr: SocketAddr = "127.0.0.1:4000".parse().expect("valid socket address");
-    let server = WireframeServer::new(app_factory).bind(addr)?;
+    let app = build_app().expect("configure Wireframe application");
+    let server = WireframeServer::from_app(app).bind(addr)?;
     server.run().await
 }
 ```
+
+`wrap` accepts only a `Transform` whose output is a `HandlerService`; see
+[Working with requests and middleware](#working-with-requests-and-middleware)
+for why `middleware::from_fn` and `from_fn_boxed` are used outside `wrap`.
 
 Route identifiers must be unique; the builder returns
 `wireframe::WireframeError::DuplicateRoute` when a handler is registered twice,
@@ -148,108 +178,122 @@ buffering caps for inbound assembly paths. Custom protocols implement
 `FrameCodec` to describe their framing rules. Changing frame budgets with
 `buffer_capacity` or swapping codecs with `with_codec` clears fragmentation
 settings, so call `enable_fragmentation()` (or `fragmentation(Some(cfg))`)
-again when transport fragmentation is required.
+again when transport fragmentation is required. Because the frame type may
+change, `with_codec` also resets the installed protocol, the push-queue
+template, and the session registry, so re-apply those after a codec swap; it
+keeps the message assembler, memory budgets, and message-assembly limits.
 
 Once a stream is accepted—either from a manual accept loop or via
-`WireframeServer`—`handle_connection(stream)` builds (or reuses) the middleware
-chain, wraps the transport in the configured frame codec (length-delimited by
-default), enforces per-frame read timeouts, and writes responses. Serialization
-helpers `send_response` and `send_response_framed` (or
-`send_response_framed_with_codec` for custom codecs) return typed `SendError`
-variants when encoding or I/O fails, and the connection closes after ten
-consecutive deserialization errors.[^6][^7]
+`WireframeServer`—the prepared application wraps the transport in the
+configured frame codec (length-delimited by default), enforces per-frame read
+timeouts, dispatches to the prepared middleware chain and route table, and
+writes responses. Serialization helpers `send_response` and
+`send_response_framed` (or `send_response_framed_with_codec` for custom codecs)
+return typed `SendError` variants when encoding or I/O fails. These helpers
+write directly to the stream and bypass the protocol hooks, including
+`before_send`. The connection closes after ten consecutive deserialization
+errors.[^6][^7]
 
-### App factories
+### App factories and immutable servers
 
-`WireframeServer::new` accepts an app factory rather than a pre-built
-`WireframeApp`. The server calls that factory for each accepted connection so
-handlers, middleware state, and connection-scoped resources can be assembled at
-connection start.
-
-Wireframe models this through two traits:
-
-- `AppFactory<Ser, Ctx, E, Codec>` describes the callable factory.
-- `FactoryResult<App>` marks valid return types from the factory.
-
-An infallible factory returns a `WireframeApp` directly:
+Wireframe v0.4.0-alpha2 prepares the application once per server run and shares
+that immutable graph across every worker and accepted connection. There are two
+startup paths. `WireframeServer::from_app` takes an application built in
+advance; `WireframeServer::new` takes a factory that is evaluated once per
+server run, not once per connection. Prefer `from_app` when the graph already
+exists:
 
 ```rust,no_run
-use wireframe::app::{Envelope, WireframeApp};
+use wireframe::app::WireframeApp;
 use wireframe::server::WireframeServer;
 
-fn app_factory() -> WireframeApp<(), (), Envelope> {
-    WireframeApp::default()
-}
-
-let server = WireframeServer::new(app_factory);
+let app: WireframeApp = WireframeApp::default();
+let server = WireframeServer::from_app(app);
 ```
 
-A fallible factory returns `Result<WireframeApp, E>`, allowing setup failures
-to propagate without panicking:
-
 ```rust,no_run
-use std::sync::Arc;
-
-use argon2::Argon2;
-use wireframe::app::{Envelope, WireframeApp};
+use wireframe::app::WireframeApp;
 use wireframe::server::WireframeServer;
 
-#[derive(Debug, thiserror::Error)]
-enum AppFactoryError {
-    #[error("missing connection metadata")]
-    MissingMetadata,
-}
-
-fn app_factory(
-    argon2: Arc<Argon2<'static>>,
-) -> impl Fn() -> Result<WireframeApp<(), (), Envelope>, AppFactoryError> {
-    move || {
-        let _shared_hasher = Arc::clone(&argon2);
-        Ok(WireframeApp::default())
-    }
-}
-
-let server = WireframeServer::new(app_factory(Arc::new(Argon2::default())));
+let server = WireframeServer::new(|| {
+    let app: WireframeApp = WireframeApp::default();
+    app
+});
 ```
 
-When a fallible factory returns `Err`, Wireframe surfaces that error through
-the server runtime instead of aborting via `panic!`. Use this pattern when app
-construction depends on connection metadata, negotiated protocol state, or
-other per-connection prerequisites that can legitimately fail.
+Application preparation (route middleware transforms, push templates and
+budgets) happens before any worker accepts connections, so preparation failures
+are reported by `spawn`, `run`, and `run_with_shutdown` before readiness is
+announced. Put request-scoped state in `on_connection_setup` rather than in the
+factory.
 
-#### Accessing handshake context inside a factory
+A prepared application can also be driven directly. `WireframeApp::prepare`
+returns a `PreparedApp` whose infallible `handle_connection(stream)` runs one
+accepted stream without a server and logs any processing failure rather than
+returning it; `handle_connection_result` is the fallible form. In-process
+harnesses exercise the same path. The `WireframeApp::handle_connection` method
+of earlier versions remains only as a deprecated compatibility wrapper.
 
-Adapters that negotiate connection metadata before app construction can fetch
-that state from the current task inside a fallible factory. In mxd, the Hotline
-handshake stores a `ConnectionContext` that the app factory retrieves with
-`take_current_context()`, failing closed when the handshake did not provide the
-expected metadata.
+#### Connection setup and teardown
+
+Per-connection state belongs in `on_connection_setup`. It receives a
+`ConnectionView<'static>` carrying the published `ConnectionId`, the accepted
+socket's real `peer_addr`, and the decoded preamble (all three optional,
+because a manually driven connection may lack them). Return a single
+`Send + Sync` state value from setup; the runtime lends it to middleware and
+handlers through `request.connection().state::<T>()`. The view lends nothing
+during setup itself.
 
 ```rust,no_run
-use wireframe::app::{Envelope, WireframeApp};
+use wireframe::{
+    app::{ConnectionView, WireframeApp},
+    server::WireframeServer,
+};
 
-use mxd::wireframe::connection::take_current_context;
-
-#[derive(Debug, thiserror::Error)]
-enum AppFactoryError {
-    #[error("missing handshake context")]
-    MissingHandshakeContext,
-    #[error("missing peer address")]
-    MissingPeerAddress,
+struct SessionState {
+    peer: Option<std::net::SocketAddr>,
 }
 
-fn app_factory() -> Result<WireframeApp<(), (), Envelope>, AppFactoryError> {
-    let context = take_current_context().ok_or(AppFactoryError::MissingHandshakeContext)?;
-    let (_handshake, peer) = context.into_parts();
-    let _peer = peer.ok_or(AppFactoryError::MissingPeerAddress)?;
-
-    Ok(WireframeApp::default())
-}
+let app: WireframeApp = WireframeApp::new()?;
+let app = app
+    .on_connection_setup(|connection: ConnectionView<'static>| async move {
+        SessionState {
+            peer: connection.peer_addr(),
+        }
+    })?
+    .on_connection_teardown(|state: SessionState| async move {
+        // Release external registrations for `state.peer` here.
+        let _ = state.peer;
+    })?;
+let _server = WireframeServer::from_app(app);
 ```
 
-This pattern keeps connection-specific validation at the factory boundary and
-lets setup errors propagate through the server runtime as typed failures rather
-than panics.
+Setup changes the application's connection-state type parameter, and that
+transition clears any teardown registered for the previous type, so register
+teardown after setup. The connection is published before setup runs, so its
+push handle is already in the `SessionRegistry` and a push during setup is
+accepted if the queue has room; a full queue refuses immediately with
+`PushError::QueueFull` rather than waiting, because only the end of setup lets
+the connection drain.
+
+Teardown receives the state by value after the connection stops processing and
+after the transport is released, so it may wait for the peer to observe
+closure. It runs once for clean completion, processing errors, decode
+rejections, caught handler panics, and cooperative shutdown. It is skipped when
+setup was absent, failed, or never completed, and when the connection future is
+dropped or aborted. A panic during either hook is not retried, and
+`panic = "abort"` builds run no destructors.
+
+Because teardown cannot run for an aborted connection, keep any external
+registration (session registry, presence, compatibility bridge, outbound
+identity) behind a connection-owned RAII guard that cleans up at most once. In
+this repository, `ConnectionState` in `src/wireframe/context.rs` owns such a
+guard, and `src/server/wireframe/builder.rs` registers the setup and teardown
+pair together with the service's `TransactionMiddleware` and `HotlineProtocol`.
+
+There is no task-local or ambient handshake context in alpha2. Do not use
+`take_current_context()` or cross-connection registries keyed by Tokio task
+IDs; derive everything from the setup view and the connection-owned state.
 
 ### Custom frame codecs
 
@@ -290,15 +334,15 @@ use wireframe::app::{Envelope, Handler, WireframeApp};
 
 struct MyCodec;
 
-let handler: Handler<Envelope> = Arc::new(|_: &Envelope| Box::pin(async {}));
+let handler: Handler<Envelope> = Arc::new(|_: &Envelope, _connection| Box::pin(async {}));
 
 let app = WireframeApp::new()?
     .with_codec(MyCodec)
     .route(1, handler)?;
 ```
 
-See `examples/hotline_codec.rs` and `examples/mysql_codec.rs` for complete
-implementations.
+See `examples/hotline_codec.rs` and `examples/mysql_codec.rs` in the upstream
+`wireframe` repository for complete implementations.
 
 #### Codec accessor
 
@@ -306,12 +350,23 @@ Retrieve the configured codec from a `WireframeApp` instance:
 
 ```rust,no_run
 use wireframe::app::WireframeApp;
-use wireframe::codec::examples::HotlineFrameCodec;
+use wireframe::codec::examples::FixedHeaderFrameCodec;
 
-let codec = HotlineFrameCodec::new(4096);
+let codec = FixedHeaderFrameCodec::new(4096);
 let app = WireframeApp::new()?.with_codec(codec);
-let codec_ref = app.codec(); // &HotlineFrameCodec
+let codec_ref = app.codec(); // &FixedHeaderFrameCodec
 ```
+
+`FixedHeaderFrameCodec` and `FixedHeaderFrame` live in
+`wireframe::codec::examples` and are the renamed upstream test codec used
+throughout this guide. The previous `HotlineFrameCodec` and `HotlineFrame`
+names remain as deprecated aliases in the same module, and `wireframe_testing`
+re-exports them under `#[expect(deprecated)]`; user code that names the aliases
+fails under `-D warnings`. They are not the Hotline protocol: field order and
+field meaning differ, so Hotline bytes can be misinterpreted. This repository's
+own Hotline codec is `src/wireframe/codec/frame.rs`, which defines
+`HotlineFrame` (inbound envelope, outbound transaction, or invalid reject) and
+`HotlineFrameCodec`.
 
 #### Testing custom codecs with `wireframe_testing`
 
@@ -320,10 +375,10 @@ frame encoding and decoding transparently:
 
 ```rust,no_run
 use wireframe::app::WireframeApp;
-use wireframe::codec::examples::HotlineFrameCodec;
+use wireframe::codec::examples::FixedHeaderFrameCodec;
 use wireframe_testing::{drive_with_codec_payloads, drive_with_codec_frames};
 
-let codec = HotlineFrameCodec::new(4096);
+let codec = FixedHeaderFrameCodec::new(4096);
 let payload: Vec<u8> = vec![0x01, 0x02, 0x03];
 
 // Payload-level: returns decoded response payloads as byte vectors.
@@ -356,53 +411,62 @@ Supporting helpers for composing custom test patterns:
 #### Codec test fixtures
 
 The `wireframe_testing` crate provides fixture functions for generating
-Hotline-framed wire bytes covering common test scenarios — valid frames,
+fixed-header-framed wire bytes covering common test scenarios — valid frames,
 invalid frames, incomplete (truncated) frames, and frames with correlation
 metadata. These fixtures construct raw bytes directly, so they can represent
 malformed data that the encoder would reject:
 
 ```rust,no_run
-use wireframe::codec::examples::HotlineFrameCodec;
+use wireframe::codec::examples::FixedHeaderFrameCodec;
 use wireframe_testing::{
-    valid_hotline_wire, oversized_hotline_wire,
-    truncated_hotline_header, correlated_hotline_wire,
-    decode_frames_with_codec,
+    correlated_fixed_header_wire, decode_frames_with_codec,
+    oversized_fixed_header_wire, truncated_fixed_header,
+    valid_fixed_header_wire,
 };
 
-let codec = HotlineFrameCodec::new(4096);
+let codec = FixedHeaderFrameCodec::new(4096);
 
 // Valid frame — decodes cleanly.
-let wire = valid_hotline_wire(b"hello", 7);
-let frames = decode_frames_with_codec(&codec, wire).unwrap();
+let wire = valid_fixed_header_wire(b"hello", 7);
+let frames = decode_frames_with_codec(&codec, &wire).unwrap();
 
 // Oversized frame — rejected with "payload too large".
-let wire = oversized_hotline_wire(4096);
-assert!(decode_frames_with_codec(&codec, wire).is_err());
+let wire = oversized_fixed_header_wire(4096);
+assert!(decode_frames_with_codec(&codec, &wire).is_err());
 
 // Truncated header — rejected with "bytes remaining on stream".
-let wire = truncated_hotline_header();
-assert!(decode_frames_with_codec(&codec, wire).is_err());
+let wire = truncated_fixed_header();
+assert!(decode_frames_with_codec(&codec, &wire).is_err());
 
 // Correlated frames — all share the same transaction ID.
-let wire = correlated_hotline_wire(42, &[b"a", b"b"]);
-let frames = decode_frames_with_codec(&codec, wire).unwrap();
+let wire = correlated_fixed_header_wire(42, &[b"a", b"b"]);
+let frames = decode_frames_with_codec(&codec, &wire).unwrap();
 ```
 
 Available fixture functions:
 
-- `valid_hotline_wire` / `valid_hotline_frame` — well-formed frames.
-- `oversized_hotline_wire` — payload exceeds `max_frame_length`.
+- `valid_fixed_header_wire` / `valid_fixed_header_frame` — well-formed frames.
+- `oversized_fixed_header_wire` — payload exceeds `max_frame_length`.
 - `mismatched_total_size_wire` — header with incorrect `total_size`.
-- `truncated_hotline_header` / `truncated_hotline_payload` — incomplete data.
-- `correlated_hotline_wire` — frames sharing a transaction ID.
-- `sequential_hotline_wire` — frames with incrementing transaction IDs.
+- `truncated_fixed_header` / `truncated_fixed_header_payload` — incomplete
+  data.
+- `correlated_fixed_header_wire` — frames sharing a transaction ID.
+- `sequential_fixed_header_wire` — frames with incrementing transaction IDs.
+
+The deprecated `*_hotline_*` fixture aliases still compile, but they are
+re-exported under `#[expect(deprecated)]`, so code that names them fails the
+repository's `-D warnings` gate.
 
 #### Feeding partial frames and fragments
 
 Real networks rarely deliver a complete codec frame in a single TCP read. The
-main crate now exposes these drivers through `wireframe::testkit` behind the
-opt-in `testkit` feature, while `wireframe_testing` keeps source-compatible
-re-exports for existing callers.
+driver functions are provided by the published `wireframe_testing` crate. Add
+`wireframe_testing = "0.4.0-alpha2"` as a dev-dependency and import them from
+there. The same drivers are available behind the `testkit` feature as
+`wireframe::testkit` for downstream protocol crates that already depend on
+`wireframe`, but `wireframe_testing` is the surface this guide uses: it
+re-exports the drivers, the assertion helpers, and the server lifecycle
+harness, so one dev-dependency covers them all.
 
 **Chunked-write drivers** encode payloads via a codec, concatenate the wire
 bytes, and write them in configurable chunk sizes (including one byte at a
@@ -411,10 +475,10 @@ time):
 ```rust,no_run
 use std::num::NonZeroUsize;
 use wireframe::app::WireframeApp;
-use wireframe::codec::examples::HotlineFrameCodec;
-use wireframe::testkit::drive_with_partial_frames;
+use wireframe::codec::examples::FixedHeaderFrameCodec;
+use wireframe_testing::drive_with_partial_frames;
 
-let codec = HotlineFrameCodec::new(4096);
+let codec = FixedHeaderFrameCodec::new(4096);
 let app = WireframeApp::new()?.with_codec(codec.clone());
 let chunk = NonZeroUsize::new(1).expect("non-zero");
 let payloads =
@@ -438,11 +502,11 @@ through the app:
 ```rust,no_run
 use std::num::NonZeroUsize;
 use wireframe::app::WireframeApp;
-use wireframe::codec::examples::HotlineFrameCodec;
+use wireframe::codec::examples::FixedHeaderFrameCodec;
 use wireframe::fragment::Fragmenter;
-use wireframe::testkit::drive_with_fragments;
+use wireframe_testing::drive_with_fragments;
 
-let codec = HotlineFrameCodec::new(4096);
+let codec = FixedHeaderFrameCodec::new(4096);
 let app = WireframeApp::new()?.with_codec(codec.clone());
 let fragmenter = Fragmenter::new(NonZeroUsize::new(20).unwrap());
 let payloads =
@@ -462,18 +526,16 @@ Available fragment-feeding driver functions:
 
 #### Asserting reassembly outcomes
 
-The `wireframe::testkit::reassembly` module provides non-panicking assertion
+The `wireframe_testing::reassembly` module provides non-panicking assertion
 helpers for both transport fragment reassembly and protocol message assembly.
 The API is built around lightweight snapshot structs, so the same helper can be
-used from `rstest` tests and `rstest-bdd` step definitions. Existing
-`wireframe_testing::reassembly` imports remain valid as compatibility
-re-exports.
+used from `rstest` tests and `rstest-bdd` step definitions.
 
 ```rust,no_run
 use wireframe::message_assembler::MessageKey;
-use wireframe::testkit::{
+use wireframe_testing::TestResult;
+use wireframe_testing::reassembly::{
     MessageAssemblySnapshot,
-    TestResult,
     assert_message_assembly_completed_for_key,
 };
 
@@ -573,24 +635,20 @@ write side, the client read side, or both directions at once.
 Use `SlowIoPacing` to define a chunk size and inter-chunk delay, then apply it
 through `SlowIoConfig`:
 
-Enable the feature in `Cargo.toml` when importing from the main crate:
-
-```toml
-wireframe = { version = "0.3.0", features = ["testkit"] }
-```
+Add `wireframe_testing = "0.4.0-alpha2"` as a dev-dependency for these helpers:
 
 ```rust,no_run
 use std::{num::NonZeroUsize, time::Duration};
 use wireframe::{
     app::{Envelope, WireframeApp},
-    codec::examples::HotlineFrameCodec,
+    codec::examples::FixedHeaderFrameCodec,
     serializer::{BincodeSerializer, Serializer},
 };
-use wireframe::testkit::{
+use wireframe_testing::{
     SlowIoConfig, SlowIoPacing, drive_with_slow_codec_payloads,
 };
 
-let codec = HotlineFrameCodec::new(4096);
+let codec = FixedHeaderFrameCodec::new(4096);
 let app = WireframeApp::new()?.with_codec(codec.clone());
 let config = SlowIoConfig::new()
     .with_writer_pacing(SlowIoPacing::new(
@@ -627,54 +685,17 @@ These helpers are designed for deterministic tests under paused Tokio time.
 Small duplex capacities should be used together with reader pacing when the
 app's outbound writes must hit back-pressure quickly.
 
-#### In-process server/client pair harness
+#### In-process server/client pair harness and lifecycle harness
 
-The `wireframe_testing::client_pair` module provides a harness for starting a
-real `WireframeServer` and a connected `WireframeClient` inside one test
-process. Unlike the `drive_with_*` helpers, which exercise server-side
-behaviour over in-memory `tokio::io::duplex` streams, the pair harness
-communicates over a real loopback TCP socket so compatibility assertions
-exercise the full client/server network path.
-
-Use the pair harness when a downstream crate needs to verify that its protocol
-implementation works end-to-end through a real Wireframe server. A shared
-`echo_app_factory` provides a ready-made app factory with invocation counting:
-
-```rust,no_run
-use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-use wireframe_testing::{
-    TestResult,
-    echo_app_factory,
-    spawn_wireframe_pair,
-};
-
-async fn example() -> TestResult<()> {
-    let counter = Arc::new(AtomicUsize::new(0));
-    let mut pair = spawn_wireframe_pair(
-        echo_app_factory(&counter),
-        |builder| builder.max_frame_length(2048),
-    )
-    .await?;
-
-    // pair.client_mut()? returns &mut WireframeClient for
-    // request/response operations. Streaming responses borrow the
-    // client exclusively, keeping that constraint visible.
-    let addr = pair.local_addr();
-
-    pair.shutdown().await?;
-    Ok(())
-}
-```
-
-`spawn_wireframe_pair_default` is a convenience wrapper that connects with
-default client settings when no builder customization is needed. If the client
-connection fails, the server task is torn down automatically so no orphaned
-tasks leak into subsequent tests.
-
-The harness depends on the `wireframe_testing` dev-dependency crate. It does
-not require the main-crate `testkit` feature unless the test also uses
-`wireframe::testkit` helpers directly.
+`wireframe_testing` provides `spawn_wireframe_server`,
+`spawn_wireframe_server_on`, and `spawn_wireframe_server_with_options` for
+starting a real `WireframeServer` on a reserved loopback listener and waiting
+for its readiness signal. They return a non-generic `RunningWireframeServer`
+handle with `local_addr()`, `shutdown_outcome()`, and an idempotent bounded
+`shutdown()`. `ServerHarnessOptions` configures the readiness and shutdown
+timeouts; dropping the handle requests shutdown without blocking in `Drop`. See
+[Running servers](#running-servers)
+for the shutdown outcomes and when to bind the server manually instead.
 
 #### Zero-copy payload extraction
 
@@ -846,12 +867,13 @@ logging the discrepancy.[^8] Serializers plug into the `Serializer` trait;
 `WireframeApp` defaults to `BincodeSerializer` but can run any implementation
 that meets the trait bounds.[^4]
 
-When `FrameMetadata::parse` succeeds, the framework extracts identifiers from
-metadata without deserializing the payload. If parsing fails, it falls back to
-full deserialization.[^9][^6] Serializer integration now uses adapter traits:
-`EncodeWith<S>` for encoding and `DecodeWith<S>` for decoding. Existing bincode
-message types remain compatible through `Message`, which still provides
-`to_bytes` and `from_bytes` helpers.[^10]
+When `FrameMetadata::parse` succeeds, the framework can extract identifiers
+from metadata without deserializing the payload; it still deserializes fully
+unless the serializer's `should_deserialize_after_parse` returns `false`. If
+parsing fails, it falls back to full deserialization.[^9][^6] Serializer
+integration uses adapter traits: `EncodeWith<S>` for encoding and
+`DecodeWith<S>` for decoding. Existing bincode message types remain compatible
+through `Message`, which provides `to_bytes` and `from_bytes` helpers.[^10]
 
 ### Migration from `Message`-only bounds
 
@@ -945,8 +967,14 @@ use wireframe::fragment::{
     Reassembler,
 };
 
-let mut reassembler =
-    Reassembler::new(NonZeroUsize::new(512).expect("non-zero capacity"), Duration::from_secs(30));
+// The last two arguments cap concurrent partials and buffered bytes; `None`
+// leaves each unbounded.
+let mut reassembler = Reassembler::new(
+    NonZeroUsize::new(512).expect("non-zero capacity"),
+    Duration::from_secs(30),
+    NonZeroUsize::new(4),
+    NonZeroUsize::new(4096),
+);
 
 let header = FragmentHeader::new(MessageId::new(9), FragmentIndex::zero(), true);
 let complete = reassembler
@@ -968,8 +996,9 @@ streaming request payloads.[^45]
 - `RequestParts::metadata()` returns protocol-defined header bytes.
 
 This type pairs with `RequestBodyStream` for incremental consumption of large
-request payloads. Handlers can choose between buffered (existing) and streaming
-consumption; the streaming path is opt-in.
+request payloads. Handlers can choose between buffered and streaming
+consumption; the streaming path is opt-in and requires registering the
+identifier with `streaming_route`.
 
 ```rust
 use wireframe::request::RequestParts;
@@ -985,8 +1014,8 @@ reconstruction), `RequestParts` carries only protocol-defined metadata required
 to interpret the streaming body. The body itself is consumed through a separate
 stream, enabling back-pressure and incremental processing.[^46] When
 `MessageAssembler` is configured, this split happens after any transport
-fragment reassembly, so handlers and protocol extractors see protocol-level
-metadata rather than lower-level fragment state.
+fragment reassembly, so streaming handlers see protocol-level metadata rather
+than lower-level fragment state.
 
 ### Message assembler hook
 
@@ -1029,26 +1058,70 @@ impl MessageAssembler for DemoAssembler {
     }
 }
 
-let _app = WireframeApp::new()
-    .expect("builder")
-    .with_message_assembler(DemoAssembler);
+let app: WireframeApp = WireframeApp::new().expect("builder");
+let _app = app.with_message_assembler(DemoAssembler);
 ```
 
-When configured, this hook now runs on the inbound connection path after
-transport fragmentation reassembly and before handler dispatch. Incomplete
-assemblies remain buffered per message key until completion or timeout eviction.
+When configured, this hook runs on the inbound connection path after transport
+fragmentation reassembly and before handler dispatch. Incomplete assemblies
+remain buffered per message key until completion or expiry. An incomplete
+assembly is evicted at its expiry, measured from its first frame, and the
+eviction releases the budget it held.
 
 The assembler's output drives the handler-facing request shape:
 
-- fully assembled messages continue through the buffered request path; and
-- streaming-capable messages surface as `RequestParts` plus
-  `RequestBodyStream` / `StreamingBody`.
+- a message for a `route` or `route_response` identifier is assembled fully and
+  then dispatched as one buffered `Envelope`; and
+- a message for a `streaming_route` identifier is delivered to that handler as
+  `RequestParts` plus a `RequestBodyStream`, chunk by chunk while another
+  streaming body is not live, or as one pre-filled body when it completed while
+  the slot was busy.
 
 Message-assembly parsing and continuity failures are treated as inbound
-deserialization failures and follow the existing failure threshold policy.
+deserialization failures and follow the consecutive-failure threshold policy,
+which closes the connection after ten failures.
 
 `WireframeApp::message_assembler` returns the configured hook as an
-`Option<&Arc<dyn MessageAssembler>>` if direct access is required.
+`Option<&dyn MessageAssembler>` if direct access is required.
+
+The size and expiry limits for assembled messages are set separately from
+transport fragmentation with `MessageAssemblyConfig`, through the
+`message_assembly(...)` builder method:
+
+```rust,no_run
+use std::{num::NonZeroUsize, time::Duration};
+
+use wireframe::app::{MessageAssemblyConfig, WireframeApp};
+
+let config = MessageAssemblyConfig::new()
+    .with_max_message_size(NonZeroUsize::new(1024 * 1024).expect("non-zero"))
+    .with_expiry(Duration::from_secs(5))
+    .with_max_concurrent_assemblies(NonZeroUsize::new(1).expect("non-zero"));
+let app: WireframeApp = WireframeApp::new().expect("builder");
+let _app = app.message_assembly(config);
+```
+
+- `with_max_message_size` counts the first frame's metadata plus the assembled
+  body. It replaces the derived cap, which is sixteen times the codec's frame
+  length clamped to 16 MiB; an explicit `MemoryBudgets::bytes_per_message`
+  still bounds it, and the stricter of the two applies.
+- `with_expiry` is clamped to between 1 ms and 24 hours and cannot be disabled.
+- `with_max_concurrent_assemblies` caps assemblies in flight per connection. The
+  derived default is 64.
+
+A setting left unset stays derived. `message_assembly(...)` replaces the whole
+configuration, including a cap set earlier with
+`max_concurrent_assemblies(...)`, so call it last. The codec's
+`max_frame_length` is unaffected: a logical message may still span several wire
+frames.
+
+In this repository, `src/server/wireframe/builder.rs` configures the production
+graph with one concurrent assembly, `HOTLINE_LOGICAL_MESSAGE_BYTES` (1,048,596
+bytes: the 20-byte header plus a 1 MiB payload) as the per-message cap, and the
+transaction `IO_TIMEOUT` as the expiry. Each physical Hotline frame still
+carries at most `MAX_FRAME_DATA` (32 KiB) of data, so a logical request travels
+as normalized fragments; the 1 MiB cap bounds the assembled message, not an
+individual wire frame.
 
 ### Per-connection memory budgets
 
@@ -1071,30 +1144,49 @@ let budgets = MemoryBudgets::new(
     BudgetBytes::new(NonZeroUsize::new(48 * 1024).expect("non-zero")),
 );
 
-let _app = WireframeApp::new()
-    .expect("builder creation should not fail")
-    .memory_budgets(budgets)
-    .read_timeout_ms(250);
+let app: WireframeApp = WireframeApp::new().expect("builder creation should not fail");
+let _app = app.memory_budgets(budgets).read_timeout_ms(250);
 ```
 
-When budgets are configured, the message assembly subsystem enforces them at
-frame acceptance time. Frames that would cause the total buffered bytes to
-exceed the per-connection or in-flight budget are rejected, the offending
-partial assembly is freed, and the failure is surfaced through the existing
-deserialization-failure policy (`InvalidData`). The effective per-message limit
-is the minimum of the fragmentation `max_message_size` and the configured
-`bytes_per_message`. Single-frame messages that complete immediately are never
-counted against aggregate budgets, since they do not buffer.
+The message assembly subsystem enforces these budgets at frame acceptance time.
+The effective per-message limit is the stricter of the assembly
+`max_message_size` and `bytes_per_message`. A frame that would exceed it is
+rejected with `MessageTooLarge`.
+
+Alpha2 charges a fixed 64-byte entry overhead
+(`MESSAGE_ASSEMBLY_ENTRY_OVERHEAD_BYTES`) against both aggregate budgets for
+every buffered partial assembly, even one whose body is still empty. When the
+per-message cap is close to the aggregate cap, the aggregate budgets must
+therefore be at least the cap plus 64 bytes per concurrent partial, or an
+exact-limit message can never be admitted. A frame is admitted when it brings
+the charge exactly to a cap; one byte more is rejected. Admission arithmetic is
+checked, so a total that `usize` cannot represent is refused rather than
+saturated to a limit that would admit it. When both aggregate budgets apply,
+the connection budget is reported first.
+
+A rejected frame that removes the offending partial assembly releases its entry
+charge and surfaces the failure through the deserialization-failure policy
+(`InvalidData`). A duplicate first frame keeps the original partial and its
+charge, and a continuation-length mismatch retains the charged partial until
+expiry. An expired or abandoned partial likewise releases its charge, and
+expired assemblies are purged proactively at the earliest live deadline.
+Single-frame messages complete without buffering and bypass the assembly
+budgets entirely; only fragmented multi-frame messages consume them.
 
 If `memory_budgets(...)` is not configured explicitly, Wireframe derives the
 same three fields from `buffer_capacity`, so the protection model remains
-active even on the default path.
+active on the default path. When an assembler is installed and
+`MessageAssemblyConfig` sets an explicit `max_message_size`, the derived
+per-message budget rises to that cap and the derived aggregate budgets rise to
+four times it, so the defaults never contradict a configured assembly size; a
+smaller cap leaves the derived budgets alone. An explicit `MemoryBudgets` is
+honoured as written, and the stricter of it and the assembly cap applies.
 
 Wireframe provides a three-tier protection model for inbound memory budgets:
 
-1. **Per-frame enforcement** — frames that would cause total buffered bytes to
-   exceed the per-connection or in-flight budget are rejected, the offending
-   partial assembly is freed, and the failure is surfaced through the existing
+1. **Per-frame enforcement** — frames that would exceed the per-message,
+   per-connection, or in-flight budget are rejected, the offending partial
+   assembly is freed, and the failure is surfaced through the existing
    deserialization-failure policy (`InvalidData`).
 2. **Soft-limit read pacing** — when buffered assembly bytes reach the
    soft-pressure threshold (80% of the smaller aggregate cap from
@@ -1111,8 +1203,8 @@ Wireframe provides a three-tier protection model for inbound memory budgets:
 
 When `memory_budgets(...)` is not called on the builder, Wireframe derives
 sensible defaults automatically from `buffer_capacity` (the codec's
-`max_frame_length()`). The derived values use the same multiplier pattern as
-fragmentation defaults:
+`max_frame_length()`, clamped to the supported range). The derived values use
+the same multiplier pattern as fragmentation defaults:
 
 | Budget field           | Multiplier          | Default (1024-byte frame) |
 | ---------------------- | ------------------- | ------------------------- |
@@ -1124,6 +1216,11 @@ All three protection tiers (per-frame enforcement, soft-limit read pacing, and
 hard-cap connection abort) are active with derived defaults. Changing
 `buffer_capacity` adjusts derived budgets proportionally. Calling
 `.memory_budgets(...)` overrides the derived defaults entirely.
+
+The soft-pressure and hard-cap checks count everything the connection retains:
+charged assembly partials, retained fragment bytes, and queued streaming body
+bytes. They therefore share one aggregate budget rather than three independent
+ones.
 
 #### Message key multiplexing (8.2.3)
 
@@ -1285,36 +1382,53 @@ assert!(matches!(
 
 ### Streaming request body consumption
 
-Handlers can opt into streaming request bodies using the `StreamingBody`
-extractor or by accepting a `RequestBodyStream` directly. The framework creates
-a bounded channel and forwards body chunks as they arrive; back-pressure
-propagates automatically when the handler consumes slower than the network
-delivers. Routing and correlation metadata stay available immediately through
-`RequestParts`, so handlers can begin work before the full body is assembled.
+Streaming bodies are opt-in and reach a handler registered with
+`streaming_route`. The handler receives `RequestParts`, a `RequestBodyStream`,
+and the connection's `ConnectionView`; it returns an optional `Bytes` payload
+(`None` suppresses the reply frame). The framework forwards body chunks as they
+arrive, and back-pressure propagates when the handler consumes slower than the
+network delivers. Routing and correlation metadata stay available immediately
+through `RequestParts`, so the handler can begin work before the full body is
+assembled.
 
 ```rust,no_run
+use std::sync::Arc;
+
 use tokio::io::AsyncReadExt;
-use wireframe::request::{RequestBodyReader, RequestBodyStream, RequestParts};
+use wireframe::{
+    app::{ConnectionView, StreamingHandler},
+    request::{RequestBodyReader, RequestBodyStream, RequestParts},
+};
 
-async fn handle_upload(parts: RequestParts, body: RequestBodyStream) {
-    let mut reader = RequestBodyReader::new(body);
-    let mut buf = Vec::new();
-    reader.read_to_end(&mut buf).await.expect("read body");
-
-    log::info!(
-        "received {} bytes for request {}",
-        buf.len(),
-        parts.id()
-    );
-}
+let upload: StreamingHandler = Arc::new(
+    |parts: RequestParts, body: RequestBodyStream, _connection: ConnectionView<'_>| {
+        Box::pin(async move {
+            let mut reader = RequestBodyReader::new(body);
+            let mut chunk = [0u8; 8 * 1024];
+            let mut received = 0usize;
+            loop {
+                let read = reader.read(&mut chunk).await.ok()?;
+                if read == 0 {
+                    break;
+                }
+                received += read;
+                // Process chunk[..read] incrementally before pulling more.
+                log::debug!("chunk of {read} bytes for request {}", parts.id());
+            }
+            log::info!("received {received} bytes for request {}", parts.id());
+            None
+        })
+    },
+);
 ```
 
-The `RequestBodyReader` adapter implements `AsyncRead`, allowing protocol
-crates to reuse existing parsers. For raw stream access, use the
-`RequestBodyStream` directly with `StreamExt` methods:
+Consume the body in bounded chunks and handle each chunk before reading the
+next, so memory stays bounded and back-pressure reaches the transport. The
+`RequestBodyReader` adapter implements `AsyncRead`, allowing protocol crates to
+reuse existing parsers. For raw stream access, use the `RequestBodyStream`
+directly with `StreamExt` methods:
 
 ```rust,no_run
-use bytes::Bytes;
 use futures::StreamExt;
 use wireframe::request::{RequestBodyStream, RequestParts};
 
@@ -1328,25 +1442,19 @@ async fn handle_stream(parts: RequestParts, mut body: RequestBodyStream) {
 }
 ```
 
-The `StreamingBody` extractor wraps the stream with convenience methods:
+Streaming handlers do not run the middleware chain, and a fallback registered
+with `fallback` handles only buffered requests. A connection has at most one
+live streaming exchange at a time. Messages for a streaming route that complete
+while it is live wait in completion order, up to 64 of them; a further
+completion while that queue is full closes the connection with `InvalidData`. A
+waiting request is assembled and later delivered to its handler as a single
+pre-filled body. A streaming handler returns `Option<Bytes>`; the body receives
+`Bytes` chunks, so the zero-copy container remains the stable public payload
+type.
 
-```rust,no_run
-use wireframe::{
-    extractor::StreamingBody,
-    request::RequestParts,
-};
-
-async fn with_extractor(parts: RequestParts, body: StreamingBody) {
-    // Convert to AsyncRead
-    let reader = body.into_reader();
-
-    // Or access the raw stream
-    // let stream = body.into_stream();
-}
-```
-
-Back-pressure is enforced via bounded channels: when the internal buffer fills,
-the framework pauses reading from the socket until the handler drains pending
+The framework creates a bounded channel for each streaming body, so
+back-pressure is enforced there as well: when the internal buffer fills, the
+framework pauses reading from the socket until the handler drains pending
 chunks. This prevents memory exhaustion under slow consumer conditions. When
 the request arrived through `MessageAssembler`, the same per-connection memory
 budgets continue to govern partial buffered state before chunks reach the
@@ -1372,14 +1480,27 @@ identifiers, or wrap the remainder of the pipeline using `Transform`. The
 `Next` continuation calls the inner service, returning a `ServiceResponse`
 containing the frame that will be serialized back to the client.[^11]
 
-The `middleware::from_fn` helper adapts async functions into middleware
-components, enabling payload decoding, invocation of the inner service, and
-response editing before the response is serialized. `HandlerService` rebuilds a
-packet from the request bytes, invokes the registered handler, and by default
-returns the original payload; replies are crafted in middleware (or custom
-packet types with interior mutability). Decode typed payloads via the `Message`
-helpers, then write the encoded response into
-`ServiceResponse::frame_mut()`[^10][^12].
+`wrap` requires a `Transform` whose output is a `HandlerService<E>`; the
+`Transform` runs once when the application is prepared and wraps the route's
+service, which then runs for every request. `HandlerService` invokes the
+registered handler and, by default, answers with the original payload; replies
+are crafted in middleware. Decode typed payloads via the `Message` helpers,
+then write the encoded response into `ServiceResponse::frame_mut()`[^10][^12].
+
+A response installed by `route_response` travels in a deferred slot on that same
+`ServiceResponse`. Building a fresh `ServiceResponse` discards the slot, so
+the handler's `Response` is dropped and the route emits a single frame carrying
+the new bytes instead; mutate the forwarded response when the handler's own
+response must survive.
+
+`middleware::from_fn` and `middleware::from_fn_boxed` also build a `Transform`,
+but their output is a different service type from the `HandlerService` that
+`wrap` requires, so neither can be passed to `wrap`. They compose services of
+application-defined services and are useful in tests. A callback that does not
+forward can use `from_fn`. One that forwards with `Next::call` must use
+`from_fn_boxed`, because awaiting the continuation borrows it and the
+callback's future type then varies with the request's lifetime, so a boxed
+future is what keeps one signature for every call:
 
 ```rust
 use std::convert::Infallible;
@@ -1387,7 +1508,10 @@ use std::convert::Infallible;
 use wireframe::{
     app::Envelope,
     message::Message,
-    middleware::{from_fn, HandlerService, Next, ServiceRequest, ServiceResponse},
+    middleware::{
+        BoxedMiddlewareFuture, HandlerService, Next, ServiceRequest, ServiceResponse,
+        from_fn_boxed,
+    },
 };
 
 #[derive(bincode::Encode, bincode::BorrowDecode)]
@@ -1396,46 +1520,58 @@ struct Ping(u8);
 #[derive(bincode::Encode, bincode::BorrowDecode)]
 struct Pong(u8);
 
-async fn decode_and_respond(
-    mut req: ServiceRequest,
-    next: Next<'_, HandlerService<Envelope>>,
-) -> Result<ServiceResponse, Infallible> {
-    let ping = Ping::from_bytes(req.frame()).map(|(msg, _)| msg).ok();
-    let mut response = next.call(req).await?;
+fn decode_and_respond<'a>(
+    request: ServiceRequest<'static>,
+    next: Next<'a, HandlerService<Envelope>>,
+) -> BoxedMiddlewareFuture<'a, Infallible> {
+    Box::pin(async move {
+        let ping = Ping::from_bytes(request.frame()).map(|(msg, _)| msg).ok();
+        let mut response = next.call(request).await?;
 
-    if let Some(Ping(value)) = ping {
-        let bytes = Pong(value + 1)
-            .to_bytes()
-            .expect("encode Pong");
-        response.frame_mut().clear();
-        response.frame_mut().extend_from_slice(&bytes);
-    }
+        if let Some(Ping(value)) = ping {
+            // Ping(255) wraps to Pong(0); the counter is an 8-bit value.
+            let bytes = Pong(value.wrapping_add(1)).to_bytes().expect("encode Pong");
+            response.frame_mut().clear();
+            response.frame_mut().extend_from_slice(&bytes);
+        }
 
-    Ok(response)
+        Ok(response)
+    })
 }
 
-let middleware = from_fn(decode_and_respond);
+let middleware = from_fn_boxed(decode_and_respond);
 ```
 
-Advanced integrations can adopt the `wireframe::extractor` module, which defines
-`MessageRequest`, `Payload`, and `FromMessageRequest` for building Actix-style
-extractors in custom middleware or services. These types expose shared state,
-peer addresses, and payload cursors for frameworks that want to layer
-additional ergonomics on top of the core primitives.[^13]
+The `Ping` value is an 8-bit counter, so `Ping(255)` wraps to `Pong(0)`; change
+this branch if the protocol defines a different response at the boundary.
+
+The callback receives the request detached from its connection. The
+`ConnectionView` travels on the `Next` continuation and is read with
+`Next::connection`; forwarding re-attaches it. `ServiceRequest` exposes `frame`,
+`frame_mut`, `correlation_id`, and `connection`; `ServiceResponse` exposes
+`frame`, `frame_mut`, `correlation_id`, and `new`.
 
 ## Connection lifecycle
 
 `WireframeApp` supports optional setup and teardown callbacks that run once per
-connection. Setup can return arbitrary state retained until teardown executes
-after the stream finishes processing.[^2] During `handle_connection` the
-framework caches middleware chains, enforces read timeouts, and records metrics
-for inbound frames, serialization failures, and handler errors before logging
-warnings.[^6][^7] `PacketParts::inherit_correlation` ensures response packets
-carry the correct correlation identifier even when middleware omits it.[^8]
+connection. Setup returns the connection-owned state that middleware and
+handlers read through `request.connection().state::<T>()`, and teardown
+receives that state by value after processing stops.[^2] The prepared
+application enforces read timeouts and records metrics for inbound frames,
+serialization failures, and handler errors before logging warnings.[^6][^7]
+`PacketParts::inherit_correlation` ensures response packets carry the correct
+correlation identifier even when middleware omits it.[^8]
 
-Immediate responses are available through `send_response` and
-`send_response_framed`, both of which report serialization or I/O problems via
-`SendError`.[^6][^5]
+Immediate responses are available through `send_response`,
+`send_response_framed`, and `send_response_framed_with_codec`; each reports
+serialization, codec, or I/O problems as a `SendError` variant.[^6][^5]
+`send_response` writes through the configured codec, so the default codec
+prepends a four-byte big-endian length; strip it before decoding the payload.
+All three helpers bypass the protocol hooks, including `before_send`.
+`send_response_framed` also skips the application frame and sends the raw
+serialized message through the `LengthDelimitedCodec` of an existing framed
+stream, so the codec's `wrap_payload` is not applied there; use
+`send_response_framed_with_codec` when the frame must pass through it.
 
 ```rust,no_run
 use tokio::io::{self, AsyncReadExt, AsyncWriteExt};
@@ -1459,7 +1595,10 @@ async fn main() -> Result<(), SendError> {
 
     let mut buffer = Vec::new();
     client.read_to_end(&mut buffer).await?;
-    let (decoded, _) = Ready::from_bytes(&buffer).expect("decode Ready frame");
+    let payload = buffer
+        .get(4..)
+        .expect("length-delimited frame has a four-byte prefix");
+    let (decoded, _) = Ready::from_bytes(payload).expect("decode Ready frame");
     assert_eq!(decoded, ready);
 
     Ok(())
@@ -1480,9 +1619,12 @@ Layering order is fixed. Outbound processing runs serializer → fragmentation �
 codec wrapping. Inbound processing runs codec decode → fragment reassembly →
 deserialization.
 
-Fragmented messages enforce two guards: `max_message_size` caps the total
-reassembled payload, and `reassembly_timeout` evicts stale partial messages.
-Customize or disable fragmentation via the builder:
+Fragmented messages enforce several guards: `max_message_size` caps the total
+reassembled payload, `reassembly_timeout` evicts stale partial messages,
+`max_concurrent_partials` bounds partial messages in flight, and
+`max_buffered_bytes` bounds aggregate retained bytes. Customize or disable
+fragmentation via the builder; `FragmentationConfig::for_frame_budget` returns
+`None` when the frame budget cannot accommodate the fixed fragment overhead:
 
 ```rust
 use std::{num::NonZeroUsize, time::Duration};
@@ -1517,37 +1659,55 @@ outbound fragmentation and inbound reassembly.
 
 ## Protocol hooks
 
-Install a custom protocol with `with_protocol`. `protocol_hooks()` converts the
-stored implementation into `ProtocolHooks`, which the connection actor consumes
-when draining responses and push queues.[^2][^7] `WireframeProtocol` exposes
-callbacks for connection setup, per-frame mutation, command completion,
-protocol errors, and optional end-of-stream frames. The connection actor
-invokes these hooks around every outbound frame and when response streams end
-or emit errors.[^14]
+Install a custom protocol with `with_protocol`. The builder stores it behind an
+erased protocol adapter, and each connection dispatches its hook calls through
+`ProtocolHooks`: one value covers connection setup, per-frame mutation, command
+completion, protocol errors, EOF, inactivity expiry, and the optional
+end-of-stream frame.[^2][^7] The connection actor invokes these hooks around
+every outbound frame and when response streams end or emit errors.[^14]
+
+The protocol object may be shared by independent connections, so it cannot hold
+per-connection state in its own fields. Its callbacks share one
+`ConnectionContext` per connection, which carries the connection's identity and
+inactivity handle. In this repository, `src/wireframe/protocol.rs` implements
+`HotlineProtocol`, which keeps receiver-specific XOR state in an
+application-owned weak bridge keyed by Wireframe `ConnectionId` and marks
+frames without valid connection state invalid, rather than emitting a reply.
+`before_send` observes already-serialized, codec-wrapped outbound frames,
+including pushes and multi-packet frames, and must respect
+`FrameCodec::max_frame_length`; the direct `send_response*` helpers bypass it.
 
 ## Running servers
 
-`WireframeServer::new` clones the application factory per worker, defaults the
-worker count to the host CPU total (never below one), supports a readiness
-signal, and normalizes accept-loop backoff settings through
-`accept_backoff`[^15][^16]. Servers start in an unbound state; call `bind` or
-`bind_existing_listener` to transition into the `Bound` typestate, inspect the
-bound address, or rebind later.[^17]
+`WireframeServer::from_app` prepares one immutable application for the server
+instead of rebuilding the graph per connection. The worker count defaults to
+the host CPU total (never below one), a readiness signal can be installed with
+`ready_signal`, and accept-loop backoff is normalized through `accept_backoff`.
+Servers start in an unbound state; call `bind` or `bind_existing_listener` to
+transition into the `Bound` typestate, inspect the bound address, or rebind
+later. For startup-only construction use a factory that runs once;
+request-scoped state belongs in `on_connection_setup`.
 
-`run` awaits Ctrl+C, while `run_with_shutdown` cancels all worker tasks when
-the supplied future resolves.[^18] Each worker runs `accept_loop`, which clones
-the factory, rewinds leftover preamble bytes, and hands the stream to the
-application. Transient accept failures trigger exponential backoff capped by
-the configured maximum delay.[^18][^19] Preamble hooks support asynchronous
-success handlers and asynchronous failure callbacks that receive the stream,
-enabling replies or decode-error logging before the application runs. An
-optional `preamble_timeout` caps how long `read_preamble` waits; timeouts use
-the failure callback path.[^20]
+`run` awaits Ctrl+C, while `run_with_shutdown` stops the accept loops when the
+supplied future resolves, leaving established connections to their graceful
+drain, and `spawn` returns a `ServerShutdown` handle whose `stop` and `drained`
+methods allow a controlled shutdown in tests.[^18] The factory is evaluated
+once during preparation, before any worker accepts connections; workers share
+the prepared application rather than cloning a factory. Transient accept
+failures trigger exponential backoff capped by the configured maximum
+delay.[^18][^19] Preamble hooks support asynchronous success handlers and
+asynchronous failure callbacks that receive the stream, enabling replies or
+decode-error logging before the application runs. An optional
+`preamble_timeout` caps how long `read_preamble` waits; timeouts use the
+failure callback path.[^20]
 
-`spawn_connection_task` wraps each accepted stream in `read_preamble` and
-`RewindStream`, records connection panics, and logs failures without crashing
-worker tasks.[^20][^37][^38] `ServerError` surfaces bind and accept failures as
-typed errors so callers can react appropriately.[^21]
+Internally, the connection spawner wraps each accepted stream in
+`read_preamble` and `RewindStream`, records connection panics, and logs
+failures without crashing worker tasks.[^20][^37][^38] `ServerError` surfaces
+bind, accept, factory-build, prepare, and abnormal-termination failures as
+typed errors so callers can react appropriately.[^21] A preparation failure,
+such as a middleware transform error or an invalid push configuration, is
+therefore reported before readiness, never after the first connection.
 
 ## Client runtime
 
@@ -1566,7 +1726,7 @@ as `TCP_NODELAY` or buffer size adjustments.
 | Frame codec settings | `codec_config(ClientCodecConfig)`            | 4-byte big-endian prefix and 1024-byte max frame length | Server `buffer_capacity` or protocol limits differ from defaults.   |
 | Socket tuning        | `socket_options(SocketOptions)`              | OS defaults                                             | Low-latency tuning (`TCP_NODELAY`) or keepalive policy is required. |
 | Preamble payload     | `with_preamble(T)`                           | Disabled                                                | Protocol negotiation must happen before framed payload traffic.     |
-| Preamble timeout     | `preamble_timeout(Duration)`                 | Disabled unless configured                              | Connection setup should fail fast on stalled preamble exchange.     |
+| Preamble timeout     | `preamble_timeout(Duration)`                 | `10s` (default)                                         | Connection setup should fail fast on stalled preamble exchange.     |
 | Setup hook           | `on_connection_setup(...)`                   | Disabled                                                | Per-connection state is needed for metrics or lifecycle coupling.   |
 | Teardown hook        | `on_connection_teardown(...)`                | Disabled                                                | Close should flush counters or release stateful resources.          |
 | Error hook           | `on_error(...)`                              | Disabled                                                | Transport and decode failures must be routed to observability.      |
@@ -1815,13 +1975,23 @@ The success callback receives the sent preamble and a mutable reference to the
 TCP stream, enabling bidirectional preamble negotiation. Any bytes read beyond
 the server's response must be returned as "leftover" bytes so they can be
 replayed before the framing layer begins. The failure callback runs when the
-preamble exchange fails (timeout, I/O error, or encode error) and can log
-diagnostics or send an error response before the connection closes. In the
-current implementation, callback read failures surface as
-`ClientError::PreambleRead`, timeout expiry surfaces as
-`ClientError::PreambleTimeout`, and write-side failures from
-`write_preamble(...)` are wrapped by `ClientError::PreambleEncode` because the
-helper returns `bincode::EncodeError`.
+preamble exchange fails and can log diagnostics or send an error response
+before the connection closes. Its error is a `ClientError`, so a callback read
+failure appears as `ClientError::PreambleRead` and a timeout as
+`ClientError::PreambleTimeout`. The exchange itself is bounded by
+`DEFAULT_PREAMBLE_TIMEOUT` (10 seconds) unless `preamble_timeout` or
+`disable_preamble_timeout` changes it. Write-side failures are split: an
+encoding failure surfaces as `ClientError::PreambleEncode`, while a socket
+failure surfaces as `ClientError::PreambleWrite`.
+
+`on_preamble_reply` occupies the same slot as `on_preamble_success` and has the
+same read contract, but returns `PreambleExchangeError`. An I/O failure there
+still surfaces as `ClientError::PreambleRead`, while
+`PreambleExchangeError::Rejected` surfaces as `ClientError::PreambleRejected`
+carrying the protocol-defined error, so a protocol refusal can be matched
+without downcasting an I/O error. Calling `with_preamble` afterwards clears the
+registered reply handler, and the failure callback runs outside the preamble
+deadline.
 
 ### Client lifecycle hooks
 
@@ -1895,6 +2065,11 @@ Multiple hooks of the same kind may be registered; they execute in registration
 order. Hooks are synchronous `Fn` closures—users who need mutable state should
 capture an `Arc<AtomicUsize>` or `Arc<Mutex<_>>` in the closure.
 
+`before_send` and `after_receive` are the legacy forms: they cannot fail and
+cannot see the connection state. Use `try_before_send` or `try_after_receive`
+when a hook must reject a frame with `ClientHookError` or read the state
+produced by `on_connection_setup`.
+
 ```rust
 use std::{net::SocketAddr, sync::Arc};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1955,11 +2130,16 @@ println!("sent {} frames", outcome.frames_sent());
 `SendStreamingConfig` controls chunking and timeout behaviour:
 
 - `with_chunk_size(usize)` — maximum body bytes per frame. When not set, the
-  chunk size is derived as `max_frame_length - header.len()`.
+  chunk size is derived from the codec's `max_payload_length` less the header
+  length, and a configured value above the available capacity is silently
+  clamped.
 - `with_timeout(Duration)` — timeout for the entire operation. If the timeout
   elapses, `std::io::ErrorKind::TimedOut` is returned and no further frames are
   emitted. Any frames already sent remain sent; callers must assume the
   operation may have been partially successful.
+- `with_max_header_len(usize)` — declares the largest per-chunk header that
+  `send_streaming_with_header` will produce, so a reserved payload budget is
+  kept for it. The static `send_streaming` form does not use this setting.
 
 `SendStreamingOutcome` reports the number of frames emitted via
 `frames_sent()`. The error hook is invoked on all failure paths, consistent
@@ -2017,13 +2197,14 @@ next ID, which is useful when managing correlation manually.
 
 **Envelope-aware methods**:
 
-- `send_envelope<P: Packet>(envelope: P)` — Sends an envelope, auto-generating
-  a correlation ID if not present. Returns the correlation ID used.
-- `receive_envelope<P: Packet>()` — Receives and deserializes the next frame as
-  the specified packet type.
-- `call_correlated<P: Packet>(request: P)` — Sends a request with auto-
-  generated correlation ID, receives the response, and validates that the
-  response's correlation ID matches the request. Returns
+- `send_envelope<P>(envelope: P)` — Sends an envelope, auto-generating a
+  correlation ID if not present. Returns the correlation ID used. `P` must also
+  implement `EncodeWith<S>` for the client's serializer.
+- `receive_envelope<P>()` — Receives and deserializes the next frame as the
+  specified packet type; `P` must implement `DecodeWith<S>`.
+- `call_correlated<P>(request: P)` — Sends a request with an auto-generated
+  correlation ID, receives the response, and validates that the response's
+  correlation ID matches the request. Returns
   `ClientError::CorrelationMismatch` if the IDs differ.
 
 ```rust,no_run
@@ -2108,8 +2289,7 @@ variants exposed through `ClientError::Wireframe`:
 
 ```rust,ignore
 use wireframe::{
-    ClientError,
-    ClientProtocolError,
+    client::{ClientError, ClientProtocolError},
     WireframeError,
 };
 
@@ -2142,7 +2322,12 @@ to the supported range.[^24] `PushHandle` exposes async `push_high_priority` and
 `push_low_priority` helpers that honour the rate limiter before awaiting
 channel capacity, while `try_push` implements policy-controlled drops with
 optional warnings and dead-letter forwarding.[^26] Cloneable handles downgrade
-to `Weak` references for registration in a session registry.[^25]
+to `Weak` references for registration in a session registry.[^25] A push reports
+`PushError::Closed` when the connection has stopped, `QueueFull` when the lane
+has no room, `RateLimited` when the limiter refuses the frame, and
+`FrameTooLarge` when it exceeds the encoded frame limit.
+`PushHandle::close(mode)` asks the connection to stop and waits until the
+transport is released; do not await it from a handler on that same connection.
 
 `PushQueues::recv` prefers high-priority frames but eventually drains the
 low-priority queue; `close` lets tests release resources when no actor is
@@ -2171,15 +2356,28 @@ entries during lookups. Helpers insert and remove handles, bulk-prune stale
 entries, or return live handle/identifier pairs for background tasks that need
 to enumerate active sessions.[^40]
 
+The registry can also close a session. `request_close(id, mode)` asks the
+connection to stop without waiting, and `async close(id, mode)` waits until the
+transport has been released. A request for an unknown or already-ended
+identifier is a reported no-op (`CloseRequest::AlreadyClosed` or
+`CloseOutcome::AlreadyClosed`) rather than an error. Do not await `close` from
+a handler on the connection being closed: it would wait on itself.
+
 ## Streaming responses
 
 The `Response` enum models several reply styles: a single frame, a vector of
-frames, a streamed response, a channel-backed multi-packet response, or an
-empty reply. `into_stream` converts any variant into a boxed `FrameStream`,
+frames, a streamed response, a channel-backed multi-packet response, an empty
+reply, a reply followed by `follow_ups` (for one correlated answer and then
+uncorrelated notifications), and a reply that requests the connection close
+(`CloseAfter`). `into_stream` converts any variant into a boxed `FrameStream`,
 ready to install on a connection actor with `set_response` so streaming output
-can be interleaved with push traffic. `WireframeError` distinguishes transport
-failures from protocol-level errors emitted by streaming responses[^34][^35]
-[^31].
+can be interleaved with push traffic; `set_response` fails with
+`ConnectionStateError::MultiPacketActive` while a multi-packet channel is live,
+and the response installer uses a separate call to carry `follow_ups`.
+Flattening `WithFollowUps` with `into_stream` loses the reply/follow-up
+distinction, so install the composition itself when the follow-ups must keep
+their own identifiers. `WireframeError` distinguishes transport failures from
+protocol-level errors emitted by streaming responses[^34][^35][^31].
 
 When constructing imperative streams, the `async-stream` crate integrates
 smoothly. The example below yields five frames and converts them into a
@@ -2213,10 +2411,11 @@ producers can rely on the `send().await` future to coordinate flow control with
 the peer.
 
 ```rust
+use bytes::Bytes;
 use tokio::spawn;
-use wireframe::response::{Frame, Response};
+use wireframe::response::Response;
 
-async fn multi_packet() -> (tokio::sync::mpsc::Sender<Frame>, Response<Frame>) {
+async fn multi_packet() -> (tokio::sync::mpsc::Sender<Bytes>, Response<Bytes>) {
     let (sender, response) = Response::with_channel(16);
 
     spawn({
@@ -2224,7 +2423,7 @@ async fn multi_packet() -> (tokio::sync::mpsc::Sender<Frame>, Response<Frame>) {
         async move {
             // Back-pressure: `send` awaits whenever the channel is full.
             for chunk in [b"alpha".as_slice(), b"beta".as_slice()] {
-                let frame = Frame::from(chunk);
+                let frame = Bytes::from_static(chunk);
                 if producer.send(frame).await.is_err() {
                     return; // connection dropped; stop producing
                 }
@@ -2492,9 +2691,9 @@ decode failures are surfaced through `ClientError::Wireframe`.[^51]
   to align both ends to the same maximum frame length.
 - Preamble timeout:
   `ClientError::PreambleTimeout` means the handshake stalled before framed
-  traffic began. Reduce ambiguity by setting an explicit
-  `preamble_timeout(Duration)` and verify that the server actually reads or
-  replies during the preamble phase.
+  traffic began. The exchange is bounded by `DEFAULT_PREAMBLE_TIMEOUT` (10 s);
+  set an explicit `preamble_timeout(Duration)` to change it, or verify that the
+  server actually reads or replies during the preamble phase.
 - Preamble read or decode failure:
   `ClientError::PreambleRead(_)` means the success callback could not read or
   decode the server's acknowledgement bytes. This usually indicates the wrong
@@ -2502,10 +2701,11 @@ decode failures are surfaced through `ClientError::Wireframe`.[^51]
   response incorrectly. Confirm both sides use the same preamble schema and that
   `on_preamble_success` returns any leftover bytes it consumed.
 - Preamble encode or write failure:
-  `ClientError::PreambleEncode(_)` means the client failed before handshake
-  completion while serializing or writing the preamble. In the current client
-  flow, `write_preamble(...)` wraps write-side I/O in `bincode::EncodeError`,
-  so there is no separate user-visible `PreambleWrite` branch to match against.
+  `ClientError::PreambleEncode(_)` means the preamble could not be serialized,
+  and `ClientError::PreambleWrite(_)` means the encoded bytes could not be
+  written to the socket. The two are distinct in the current client flow, so
+  match whichever one the failure actually produced rather than assuming a
+  single error.
 - TLS or wrong-protocol port mismatch:
   pointing a plain `WireframeClient` at a port that expects Transport Layer
   Security (TLS), Hypertext Transfer Protocol (HTTP), or another protocol
@@ -2537,11 +2737,13 @@ Phase out older message versions without breaking clients:
 - Remove adapters once the sunset window ends.
 
 ```rust
-use std::sync::Arc;
+use std::{convert::Infallible, sync::Arc};
+
+use async_trait::async_trait;
 use wireframe::{
     app::{Envelope, Handler, WireframeApp},
-    middleware,
     message::Message,
+    middleware::{HandlerService, Service, ServiceRequest, ServiceResponse, Transform},
     Result,
 };
 
@@ -2557,6 +2759,16 @@ struct MsgV2 {
     display_name: String,
 }
 
+const MSG_VERSION_V1: u8 = 1;
+const MSG_VERSION_V2: u8 = 2;
+
+/// Envelope carrying an explicit version tag ahead of the encoded body.
+#[derive(bincode::Encode, bincode::BorrowDecode)]
+struct VersionedMessage {
+    version: u8,
+    body: Vec<u8>,
+}
+
 impl From<MsgV1> for MsgV2 {
     fn from(v1: MsgV1) -> Self {
         Self {
@@ -2566,33 +2778,73 @@ impl From<MsgV1> for MsgV2 {
     }
 }
 
-async fn handle_v2(_env: &Envelope) {}
+/// Rewrites a version 1 envelope to version 2 on either side.
+fn upgrade(frame: &mut Vec<u8>) {
+    let Ok((envelope, _)) = VersionedMessage::from_bytes(frame) else {
+        return;
+    };
+    if envelope.version != MSG_VERSION_V1 {
+        return;
+    }
+    let Ok((legacy, _)) = MsgV1::from_bytes(&envelope.body) else {
+        return;
+    };
+    let upgraded = VersionedMessage {
+        version: MSG_VERSION_V2,
+        body: MsgV2::from(legacy).to_bytes().expect("encode MsgV2 body"),
+    };
+    let bytes = upgraded.to_bytes().expect("encode VersionedMessage");
+    frame.clear();
+    frame.extend_from_slice(&bytes);
+}
+
+struct UpgradeService<S> {
+    inner: S,
+}
+
+#[async_trait]
+impl<S> Service for UpgradeService<S>
+where
+    S: Service<Error = Infallible> + Send + Sync + 'static,
+{
+    type Error = Infallible;
+
+    async fn call(
+        &self,
+        mut request: ServiceRequest<'_>,
+    ) -> std::result::Result<ServiceResponse, Infallible> {
+        upgrade(request.frame_mut());
+        let mut response = self.inner.call(request).await?;
+        upgrade(response.frame_mut());
+        Ok(response)
+    }
+}
+
+struct UpgradeVersions;
+
+#[async_trait]
+impl Transform<HandlerService<Envelope>> for UpgradeVersions {
+    type Output = HandlerService<Envelope>;
+
+    async fn transform(&self, service: HandlerService<Envelope>) -> Self::Output {
+        let id = service.id();
+        HandlerService::from_service(id, UpgradeService { inner: service })
+    }
+}
 
 fn build_app() -> Result<WireframeApp> {
-    let handler: Handler<Envelope> = Arc::new(|env: &Envelope| Box::pin(handle_v2(env)));
+    let handler: Handler<Envelope> = Arc::new(|_env: &Envelope, _connection| Box::pin(async {}));
 
     WireframeApp::new()?
         .route(42, handler)?
-        .wrap(middleware::from_fn(|mut req, next| async move {
-            if let Ok((legacy, _)) = MsgV1::from_bytes(req.frame()) {
-                let upgraded = MsgV2::from(legacy);
-                let bytes = upgraded.to_bytes().expect("encode MsgV2");
-                req.frame_mut().clear();
-                req.frame_mut().extend_from_slice(&bytes);
-            }
-
-            let mut response = next.call(req).await?;
-            if let Ok((legacy, _)) = MsgV1::from_bytes(response.frame()) {
-                let upgraded = MsgV2::from(legacy);
-                let bytes = upgraded.to_bytes().expect("encode MsgV2");
-                response.frame_mut().clear();
-                response.frame_mut().extend_from_slice(&bytes);
-            }
-
-            Ok(response)
-        }))
+        .wrap(UpgradeVersions)
 }
 ```
+
+The envelope carries an explicit version tag, and dispatch reads that tag
+before decoding the body. Do not use prefix-decoding success to distinguish
+versions: bincode can decode a prefix of a newer payload as an older struct, so
+a newer message could be misread as a legacy one.
 
 ## Metrics and observability
 
@@ -2600,8 +2852,46 @@ When the optional `metrics` feature is enabled, Wireframe updates the
 `wireframe_connections_active` gauge, frame counters tagged by direction, error
 counters tagged by kind, and a counter for panicking connection tasks. All
 helpers become no-ops when the feature is disabled so instrumentation can stay
-in place.[^33] `handle_connection`, the connection actor, and the panic wrapper
-call these helpers to maintain consistent telemetry.[^6][^7][^31][^20]
+in place.[^33] The prepared application's connection path, the connection
+actor, and the panic wrapper call these helpers to maintain consistent
+telemetry.[^6][^7][^31][^20]
+
+Alongside those, alpha2 records `wireframe_application_preparations_total` and
+`wireframe_prepared_connection_uses_total` (one preparation shared by every
+connection), `wireframe_server_accept_loops_exited_total`, and
+`wireframe_message_assemblies_expired_total` for evicted partial assemblies,
+labelled `kind="buffered"` or `kind="streaming"`. These counters make it
+visible that preparation happens once per server run rather than once per
+connection.
+
+### Race, resource, and connection diagnostics
+
+The default `wireframe` feature set includes `metrics`; with it enabled, alpha2
+records `wireframe_errors_total{kind="deserialization"}` for malformed or
+rejected frames and message-assembly failures, and
+`wireframe_codec_errors_total{error_type,recovery_policy}` for codec failures.
+Message-assembly rejections log through `log`/`tracing` at warning level with
+the fixed contexts `message assembly first frame rejected`,
+`message assembly first frame malformed`,
+`message assembly continuation frame rejected`, and
+`message assembly continuation frame length mismatch`, with
+`streaming message assembly first frame rejected` and streaming continuation
+equivalents for streaming routes. These rejection paths include budget,
+declared-total, size and concurrent-assembly refusals; `correlation_id` and the
+upstream error value are included for diagnosis. Expiry is counted by
+`wireframe_message_assemblies_expired_total` with the fixed `kind` labels and
+logged at debug (`purged expired message assemblies: ...` for buffered
+partials, and deferred/newly evicted counts for streaming partials).
+Memory-pressure handling warns on a hard cap and logs a debug pause under soft
+pressure. Preamble decode failures emit `operation="preamble_decode"` with
+`rejection_category`, and count in `wireframe_preamble_rejections_total`
+(semantic callback rejections) and
+`wireframe_decode_rejections_total{path="preamble",reason=...}` (bounded decode
+rejections). Connection actors log openings, closes, and aborted connections;
+teardown finalization logs debug completion and error on panic. When no
+recorder or subscriber is installed, these metrics and logs are no-ops or are
+discarded; install a `tracing` subscriber (with its `log` bridge) and a
+`metrics` recorder early in startup to observe them.
 
 ## Additional utilities
 
@@ -2613,78 +2903,78 @@ call these helpers to maintain consistent telemetry.[^6][^7][^31][^20]
 - `panic::format_panic` renders panic payloads for consistent logging across
   `log` and `tracing` consumers.[^39]
 
-[^1]: Implemented in `src/lib.rs` (lines 2-33).
-[^2]: Implemented in `src/app/builder.rs` (lines 66-209).
-[^3]: Implemented in `src/app/builder.rs` (lines 100-121, 347-360).
-[^4]: Implemented in `src/app/builder.rs` (lines 326-344).
-[^5]: Implemented in `src/error.rs` (lines 1-68).
-[^6]: Implemented in `src/app/inbound_handler.rs` (lines 41-205).
-[^7]: Implemented in `src/app/inbound_handler.rs` (lines 207-289).
-[^8]: Implemented in `src/app/envelope.rs` (lines 11-172).
-[^9]: Implemented in `src/frame/metadata.rs` (lines 1-40).
-[^10]: Implemented in `src/message.rs` (lines 4-41).
-[^11]: Implemented in `src/middleware.rs` (lines 13-206).
-[^12]: Implemented in `src/middleware.rs` (lines 252-347).
-[^13]: Implemented in `src/extractor.rs` (lines 1-236).
-[^14]: Implemented in `src/hooks.rs` (lines 18-175).
-[^15]: Implemented in `src/server/config/mod.rs` (lines 47-152).
-[^16]: Implemented in `src/server/runtime.rs` (lines 46-83).
-[^17]: Implemented in `src/server/config/binding.rs` (lines 68-214).
-[^18]: Implemented in `src/server/runtime.rs` (lines 90-233).
-[^19]: Implemented in `src/server/runtime.rs` (lines 240-333).
-[^20]: Implemented in `src/server/config/preamble.rs` (lines 14-135) and
-    `src/server/connection_spawner.rs` (lines 1-222).
-[^21]: Implemented in `src/server/error.rs` (lines 7-18).
-[^23]: Implemented in `src/push/queues/mod.rs` (lines 41-190).
-[^24]: Implemented in `src/push/queues/errors.rs` (lines 7-28).
-[^25]: Implemented in `src/push/queues/handle.rs` (lines 84-225).
-[^26]: Implemented in `src/push/queues/handle.rs` (lines 198-295).
-[^27]: Implemented in `src/push/queues/mod.rs` (lines 255-318).
-[^28]: Implemented in `src/connection.rs` (lines 69-205).
-[^29]: Implemented in `src/fairness.rs` (lines 1-79).
-[^30]: Implemented in `src/connection.rs` (lines 240-441).
-[^31]: Implemented in `src/connection.rs` (lines 22-46).
-[^33]: Implemented in `src/metrics.rs` (lines 21-111).
-[^34]: Implemented in `src/response.rs` (lines 46-151).
-[^35]: Implemented in `src/response.rs` (lines 156-209).
-[^36]: Demonstrated in `examples/async_stream.rs` (lines 1-23).
-[^37]: Implemented in `src/preamble.rs` (lines 1-128).
-[^38]: Implemented in `src/rewind_stream.rs` (lines 14-76).
-[^39]: Implemented in `src/panic.rs` (lines 1-18).
-[^40]: Implemented in `src/session.rs` (lines 13-255).
-[^41]: Implemented in `src/fragment/mod.rs` and supporting submodules.
-[^42]: Exercised in `tests/features/fragment.feature`.
-[^43]: Step definitions in `tests/steps/fragment_steps.rs`.
-[^44]: Implemented in `src/client/runtime.rs`, `src/client/builder.rs`,
-    `src/client/config.rs`, and `src/client/error.rs`.
-[^45]: Implemented in `src/request.rs`.
+[^1]: Implemented in `wireframe/src/lib.rs`.
+[^2]: Implemented in `wireframe/src/app/builder/` (`core.rs`, `routing.rs`,
+    `lifecycle.rs`, `protocol.rs`, `config.rs`, `codec.rs`).
+[^3]: Implemented in `wireframe/src/app/builder/codec.rs` and
+    `wireframe/src/app/builder_defaults.rs`.
+[^4]: Implemented in `wireframe/src/app/builder/core.rs`.
+[^5]: Implemented in `wireframe/src/error.rs`.
+[^6]: Implemented in `wireframe/src/app/inbound_handler/` and
+    `wireframe/src/app/frame_handling/`.
+[^7]: Implemented in `wireframe/src/app/inbound_handler/recovery.rs`.
+[^8]: Implemented in `wireframe/src/app/envelope.rs`.
+[^9]: Implemented in `wireframe/src/frame/metadata.rs`.
+[^10]: Implemented in `wireframe/src/message.rs`.
+[^11]: Implemented in `wireframe/src/middleware/`.
+[^12]: Implemented in `wireframe/src/middleware/` and
+    `wireframe/src/app/middleware_types.rs`.
+[^14]: Implemented in `wireframe/src/hooks/` (`protocol.rs`, `custom.rs`,
+    `connection_context.rs`).
+[^15]: Implemented in `wireframe/src/server/config/`.
+[^18]: Implemented in `wireframe/src/server/runtime/`.
+[^19]: Implemented in `wireframe/src/server/runtime/backoff.rs`.
+[^20]: Implemented in `wireframe/src/server/config/preamble.rs` and
+    `wireframe/src/server/connection_spawner.rs`.
+[^21]: Implemented in `wireframe/src/server/error.rs`.
+[^23]: Implemented in `wireframe/src/push/queues/`.
+[^24]: Implemented in `wireframe/src/push/queues/errors.rs`.
+[^25]: Implemented in `wireframe/src/push/queues/handle/`.
+[^26]: Implemented in `wireframe/src/push/queues/handle/`.
+[^27]: Implemented in `wireframe/src/push/queues/`.
+[^28]: Implemented in `wireframe/src/connection/`.
+[^29]: Implemented in `wireframe/src/fairness.rs`.
+[^30]: Implemented in `wireframe/src/connection/`.
+[^31]: Implemented in `wireframe/src/connection/counter.rs`.
+[^33]: Implemented in `wireframe/src/metrics/`.
+[^34]: Implemented in `wireframe/src/response.rs`.
+[^35]: Implemented in `wireframe/src/response.rs`.
+[^36]: Demonstrated in `wireframe/examples/async_stream.rs`.
+[^37]: Implemented in `wireframe/src/preamble/`.
+[^38]: Implemented in `wireframe/src/rewind_stream.rs`.
+[^39]: Implemented in `wireframe/src/panic.rs`.
+[^40]: Implemented in `wireframe/src/session.rs`.
+[^41]: Implemented in `wireframe/src/fragment/` and supporting submodules.
+[^42]: Exercised in `wireframe/tests/features/fragment.feature`.
+[^43]: Step definitions in `wireframe/tests/steps/fragment_steps.rs`.
+[^44]: Implemented in `wireframe/src/client/runtime.rs`,
+    `wireframe/src/client/builder/`, `wireframe/src/client/codec_config.rs`,
+    and `wireframe/src/client/error.rs`.
+[^45]: Implemented in `wireframe/src/request/`.
 [^46]: See [Wireframe ADR 0002][wireframe-streaming-requests-adr] for design
     rationale.
-[^47]: Client preamble support implemented in `src/client/builder.rs`
-    (lines 288-566) and `src/client/mod.rs` (callback types).
-[^48]: Client lifecycle hooks implemented in `src/client/hooks.rs`,
-    `src/client/builder.rs` (lifecycle methods), and `src/client/runtime.rs`
-    (hook invocation). Behaviour-driven development (BDD) tests in
-    `tests/features/client_lifecycle.feature`.
-
-[^49]: Implemented in `src/app/envelope.rs` (`Packet::is_stream_terminator`)
-    and `src/client/response_stream.rs` (terminator detection in
+[^47]: Client preamble support implemented in
+    `wireframe/src/client/builder/preamble.rs`,
+    `wireframe/src/client/preamble_builder.rs`, and
+    `wireframe/src/client/mod.rs` (callback types).
+[^48]: Client lifecycle hooks implemented in `wireframe/src/client/hooks.rs`,
+    `wireframe/src/client/builder/lifecycle.rs`, and
+    `wireframe/src/client/runtime.rs` (hook invocation).
+[^49]: Implemented in `wireframe/src/app/envelope.rs`
+    (`Packet::is_stream_terminator`) and
+    `wireframe/src/client/response_stream.rs` (terminator detection in
     `ResponseStream::poll_next`).
 [^50]: See Section 3.1 of the
     [Wireframe streaming design][wireframe-streaming-design] for back-pressure
     architecture.
-[^51]: Implemented in `src/client/response_stream.rs` (correlation
-    validation) and `src/client/error.rs`
+[^51]: Implemented in `wireframe/src/client/response_stream.rs` (correlation
+    validation) and `wireframe/src/client/error.rs`
     (`ClientError::StreamCorrelationMismatch`). Once terminated, the stream
     returns `None` per the fused-stream convention.
-
-[^52]: Client request hooks implemented in `src/client/hooks.rs`
-    (`BeforeSendHook`, `AfterReceiveHook`, `RequestHooks`),
-    `src/client/builder/request_hooks.rs` (builder methods), and
-    `src/client/messaging.rs` (hook invocation). BDD tests in
-    `tests/features/client_request_hooks.feature`.
-
-[^53]: Implemented in `src/client/send_streaming.rs`. See
+[^52]: Client request hooks implemented in `wireframe/src/client/hooks.rs`
+    (`BeforeSendHook`, `AfterReceiveHook`) and
+    `wireframe/src/client/builder/request_hooks.rs`.
+[^53]: Implemented in `wireframe/src/client/send_streaming/`. See
     [Wireframe ADR 0002][wireframe-streaming-requests-adr], Section 4, for
     design rationale.
 

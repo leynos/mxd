@@ -14,7 +14,11 @@ use rstest::rstest;
 use serial_test::serial;
 use test_util::{AnyError, DatabaseUrl, build_test_db, setup_files_db, setup_news_db};
 use tokio::runtime::Runtime;
-use wireframe::middleware::{HandlerService, Service, ServiceRequest, ServiceResponse, Transform};
+use wireframe::{
+    app::ConnectionView,
+    middleware::{HandlerService, Service, ServiceRequest, ServiceResponse, Transform},
+    session::{ConnectionId, SessionRegistry},
+};
 
 use super::{
     super::{TransactionMiddleware, TransactionMiddlewareConfig, dispatch_spy},
@@ -23,16 +27,16 @@ use super::{
 use crate::{
     db::DbPool,
     field_id::FieldId,
-    handler::Session,
     presence::PresenceRegistry,
-    server::outbound::{NoopOutboundMessaging, OutboundConnectionId},
     transaction::parse_transaction,
     transaction_type::TransactionType,
     wireframe::{
-        compat::XorCompatibility,
-        compat_policy::ClientCompatibility,
-        connection::HandshakeMetadata,
+        codec::HotlineFrame,
+        context::{ConnectionRegistries, ConnectionState, ConnectionStateFactory},
+        preamble::HotlinePreamble,
+        protocol::ConnectionCompatBridge,
         router::WireframeRouter,
+        test_helpers::preamble_bytes,
     },
 };
 
@@ -44,35 +48,45 @@ fn setup_middleware_test(
     impl Service<Error: Into<AnyError>>,
     SocketAddr,
     Arc<AtomicUsize>,
+    ConnectionState,
 ) {
-    let session = Arc::new(tokio::sync::Mutex::new(Session::default()));
     let peer: SocketAddr = match "127.0.0.1:12345".parse() {
         Ok(peer) => peer,
         Err(err) => panic!("failed to parse fixture peer address: {err}"),
     };
-    let messaging = Arc::new(NoopOutboundMessaging);
     let presence = Arc::new(PresenceRegistry::default());
-    let router = WireframeRouter::new(
-        Arc::new(XorCompatibility::disabled()),
-        Arc::new(ClientCompatibility::from_handshake(
-            &HandshakeMetadata::default(),
-        )),
-    );
+    let router = WireframeRouter::new();
     let middleware = TransactionMiddleware::new(TransactionMiddlewareConfig {
         router,
-        pool,
-        session,
-        peer,
-        messaging,
-        presence,
-        presence_connection_id: OutboundConnectionId::new(1),
+        pool: pool.clone(),
     });
+    let factory = ConnectionStateFactory::new(
+        pool,
+        Arc::new(argon2::Argon2::default()),
+        presence,
+        ConnectionRegistries::new(
+            Arc::new(SessionRegistry::<HotlineFrame>::new()),
+            Arc::new(ConnectionCompatBridge::new()),
+        ),
+    );
+    let preamble = HotlinePreamble::try_from(preamble_bytes(
+        *crate::protocol::PROTOCOL_ID,
+        *b"CHAT",
+        crate::protocol::VERSION,
+        0,
+    ))
+    .expect("valid preamble");
+    let view = ConnectionView::detached()
+        .with_connection_id(ConnectionId::new(1))
+        .with_peer_addr(Some(peer))
+        .with_preamble(preamble);
+    let state = factory.build(&view);
 
     let calls = Arc::new(AtomicUsize::new(0));
     let spy = SpyService::new(Arc::clone(&calls));
     let service = HandlerService::from_service(0, spy);
     let wrapped = rt.block_on(middleware.transform(service));
-    (wrapped, peer, calls)
+    (wrapped, peer, calls, state)
 }
 
 /// Route each test case through the middleware and assert success.
@@ -80,6 +94,7 @@ fn setup_middleware_test(
 fn execute_test_cases(
     rt: &Runtime,
     wrapped: &impl Service<Error: Into<AnyError>>,
+    state: &ConnectionState,
 ) -> Result<(), AnyError> {
     dispatch_spy::clear();
     let cases = build_middleware_cases();
@@ -90,7 +105,9 @@ fn execute_test_cases(
             .map(|(field_id, data)| (*field_id, data.as_slice()))
             .collect();
         let frame = build_frame(case.ty, case.id, &params)?;
-        let response = rt.block_on(wrapped.call(ServiceRequest::new(frame, None)))?;
+        let view = ConnectionView::detached().with_state(state);
+        let request = ServiceRequest::new(frame, None).with_connection(view);
+        let response = rt.block_on(wrapped.call(request)).map_err(Into::into)?;
         let reply = parse_transaction(response.frame())?;
         assert_eq!(reply.header.error, 0, "case {} failed", case.label);
         assert_eq!(
@@ -119,7 +136,11 @@ fn verify_dispatch_records(peer: SocketAddr, calls: &Arc<AtomicUsize>) {
         };
         assert_record_matches_case(record, case, peer);
     }
-    assert_eq!(calls.load(Ordering::SeqCst), cases.len());
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        cases.len(),
+        "dispatch spy must record one call per case"
+    );
 }
 
 fn records_by_id(
@@ -140,7 +161,11 @@ fn records_by_id(
             "duplicate dispatch record for id {record_id}"
         );
     }
-    assert_eq!(records_by_id.len(), expected_count);
+    assert_eq!(
+        records_by_id.len(),
+        expected_count,
+        "deduplicated dispatch records must match the expected count"
+    );
     records_by_id
 }
 
@@ -167,8 +192,8 @@ fn transaction_middleware_routes_known_types() -> Result<(), AnyError> {
         return Ok(());
     };
 
-    let (wrapped, peer, calls) = setup_middleware_test(&rt, test_db.pool());
-    execute_test_cases(&rt, &wrapped)?;
+    let (wrapped, peer, calls, state) = setup_middleware_test(&rt, test_db.pool());
+    execute_test_cases(&rt, &wrapped, &state)?;
     verify_dispatch_records(peer, &calls);
     Ok(())
 }
@@ -241,23 +266,86 @@ fn setup_full_db(db: DatabaseUrl) -> Result<(), AnyError> {
     Ok(())
 }
 
-struct SpyService {
+pub(super) struct SpyService {
     calls: Arc<AtomicUsize>,
 }
 
 impl SpyService {
-    fn new(calls: Arc<AtomicUsize>) -> Self { Self { calls } }
+    pub(super) fn new(calls: Arc<AtomicUsize>) -> Self { Self { calls } }
 }
 
 #[async_trait]
 impl Service for SpyService {
     type Error = std::convert::Infallible;
 
-    async fn call(&self, req: ServiceRequest) -> Result<ServiceResponse, Self::Error> {
+    async fn call(&self, req: ServiceRequest<'_>) -> Result<ServiceResponse, Self::Error> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         Ok(ServiceResponse::new(
             req.frame().to_vec(),
             req.correlation_id(),
         ))
     }
+}
+
+#[rstest]
+#[case::missing_state(4242, false)]
+#[case::invalid_state(4343, true)]
+fn transaction_middleware_fails_closed_for_missing_or_invalid_state(
+    #[case] request_id: u32,
+    #[case] include_invalid_state: bool,
+) {
+    let rt = runtime().expect("runtime");
+    let middleware = TransactionMiddleware::new(TransactionMiddlewareConfig {
+        router: WireframeRouter::new(),
+        pool: crate::wireframe::test_helpers::dummy_pool(),
+    });
+    let calls = Arc::new(AtomicUsize::new(0));
+    let service = HandlerService::from_service(0, SpyService::new(Arc::clone(&calls)));
+    let wrapped = rt.block_on(middleware.transform(service));
+    dispatch_spy::clear();
+    let frame = build_frame(
+        TransactionType::Login,
+        request_id,
+        &[(FieldId::Login, b"alice"), (FieldId::Password, b"secret")],
+    )
+    .expect("login frame encodes");
+    let state = ConnectionState::invalid();
+    let view = ConnectionView::detached()
+        .with_connection_id(ConnectionId::new(77))
+        .with_peer_addr(Some(
+            "127.0.0.1:12345".parse().expect("fixture peer address"),
+        ))
+        .with_state(&state);
+    let request = if include_invalid_state {
+        ServiceRequest::new(frame, None).with_connection(view)
+    } else {
+        ServiceRequest::new(frame, None)
+    };
+    let response = rt
+        .block_on(wrapped.call(request))
+        .expect("fail-closed middleware call must succeed");
+    let reply = parse_transaction(response.frame()).expect("reply parses");
+    let reason = if include_invalid_state {
+        "invalid connection state"
+    } else {
+        "missing setup state"
+    };
+
+    assert_eq!(
+        reply.header.error, 3,
+        "{reason} must return the internal error code"
+    );
+    assert_eq!(
+        reply.header.id, request_id,
+        "{reason} reply must preserve the request transaction id"
+    );
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "{reason} must not invoke the inner route handler"
+    );
+    assert!(
+        dispatch_spy::take().is_empty(),
+        "{reason} must not record a domain dispatch"
+    );
 }

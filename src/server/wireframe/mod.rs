@@ -12,75 +12,39 @@
 //! 1. Establishes a database connection pool
 //! 2. Audits the linked `SQLite` library, when that feature is enabled
 //! 3. Creates a shared Argon2 instance for password hashing
-//! 4. Builds a `WireframeServer` with Hotline preamble hooks
-//! 5. Registers the Hotline frame codec and routes
-//! 6. Binds and runs the server
+//! 4. Builds one immutable Wireframe application from the shared dependencies
+//! 5. Binds and starts the server, announcing readiness only after it succeeds
+//! 6. Drains gracefully on Ctrl+C
 //!
 //! [`HotlineFrameCodec`]: crate::wireframe::codec::HotlineFrameCodec
 
-#![expect(
-    clippy::shadow_reuse,
-    reason = "intentional shadowing for server building"
-)]
 #![expect(
     clippy::print_stdout,
     reason = "intentional console output for server status"
 )]
 
-mod budgets;
+mod builder;
 
 use std::{
     io::{self, Write},
-    net::{Ipv4Addr, SocketAddr, SocketAddrV4, ToSocketAddrs},
+    net::{SocketAddr, ToSocketAddrs},
     sync::Arc,
+    time::Duration,
 };
 
 use anyhow::{Context, Result, anyhow};
-use argon2::Argon2;
+pub(crate) use builder::ApplicationBuilder;
 use thiserror::Error;
-use tokio::sync::Mutex as TokioMutex;
 use tracing::warn;
-use wireframe::{
-    app::{Envelope, Handler, WireframeApp},
-    serializer::BincodeSerializer,
-    server::WireframeServer,
-};
 
 use super::{AppConfig, ResolvedCli, load_cli};
-use crate::{
-    db::{DbPool, establish_pool},
-    handler::Session,
-    presence::PresenceRegistry,
-    protocol,
-    server::admin,
-    wireframe::{
-        codec::HotlineFrameCodec,
-        compat::XorCompatibility,
-        compat_policy::ClientCompatibility,
-        connection::{HandshakeMetadata, take_current_context},
-        handshake,
-        message_assembly::HotlineMessageAssembler,
-        outbound::{
-            WireframeOutboundConnection,
-            WireframeOutboundMessaging,
-            WireframeOutboundRegistry,
-        },
-        preamble::HotlinePreamble,
-        protocol::HotlineProtocol,
-        route_ids::{FALLBACK_ROUTE_ID, ROUTE_IDS},
-        router::WireframeRouter,
-        routes::{TransactionMiddleware, TransactionMiddlewareConfig},
-    },
-};
+use crate::{db::establish_pool, presence::PresenceRegistry, server::admin};
 
-type HotlineApp = WireframeApp<BincodeSerializer, (), Envelope, HotlineFrameCodec>;
+/// Maximum graceful drain time when the server receives a stop signal.
+const SHUTDOWN_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Error)]
-enum AppFactoryError {
-    #[error("missing handshake context in app factory")]
-    MissingHandshakeContext,
-    #[error("peer address missing in app factory")]
-    MissingPeerAddress,
+pub(crate) enum AppFactoryError {
     #[error("failed to build wireframe application")]
     BuildApplication(#[source] anyhow::Error),
 }
@@ -103,8 +67,8 @@ pub async fn run() -> Result<()> {
 /// the Wireframe listener.
 pub async fn run_with_cli(cli: ResolvedCli) -> Result<()> {
     let ResolvedCli { config, command } = cli;
-    if let Some(command) = command {
-        admin::run_command(command, &config).await
+    if let Some(resolved_command) = command {
+        admin::run_command(resolved_command, &config).await
     } else {
         run_daemon(config).await
     }
@@ -139,7 +103,8 @@ impl WireframeBootstrap {
     /// # Errors
     ///
     /// Returns an error if the pool cannot be established, if the `SQLite`
-    /// capability audit fails, or if binding or serving fails.
+    /// capability audit fails, if application preparation fails, or if
+    /// binding or serving fails.
     async fn run(self) -> Result<()> {
         let Self { bind_addr, config } = self;
         println!("mxd-wireframe-server using database {}", config.database);
@@ -163,31 +128,36 @@ impl WireframeBootstrap {
             }
         }
         let argon2 = Arc::new(admin::argon2_from_config(&config)?);
-
-        let outbound_registry = Arc::new(WireframeOutboundRegistry::default());
         let presence = Arc::new(PresenceRegistry::default());
-        validate_app_factory(&pool, &argon2, &outbound_registry, &presence)
-            .context("failed to validate wireframe app factory")?;
-        let app_factory = {
-            let pool = pool.clone();
-            let argon2 = Arc::clone(&argon2);
-            let outbound_registry = Arc::clone(&outbound_registry);
-            let presence = Arc::clone(&presence);
-            move || build_app_for_connection(&pool, &argon2, &outbound_registry, &presence)
+        let builder = ApplicationBuilder {
+            pool,
+            argon2,
+            presence,
         };
-
-        let server = WireframeServer::new(app_factory).with_preamble::<HotlinePreamble>();
-        let server = handshake::install(server, protocol::HANDSHAKE_TIMEOUT);
-        let server = server
-            .bind(bind_addr)
-            .context("failed to bind wireframe server")?;
-        let addr = server
-            .local_addr()
-            .ok_or_else(|| anyhow!("failed to get local address"))?;
+        let server = builder.build_server()?;
+        let (bound, _) = ApplicationBuilder::bind(server, bind_addr)?;
+        let (addr, shutdown, ready_rx) = ApplicationBuilder::spawn_bound(bound).await?;
+        if ready_rx.await.is_err() {
+            shutdown.stop_with_drain(SHUTDOWN_DRAIN_TIMEOUT);
+            if let Err(error) = shutdown.drained().await {
+                warn!(%error, "wireframe server failed to drain after readiness failure");
+            }
+            return Err(anyhow!(
+                "wireframe server exited before signalling readiness"
+            ));
+        }
 
         announce_listening(addr);
 
-        server.run().await.context("wireframe server terminated")?;
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {
+                shutdown.stop_with_drain(SHUTDOWN_DRAIN_TIMEOUT);
+                shutdown.drained().await.context("wireframe server terminated")?;
+            }
+            result = shutdown.drained() => {
+                result.context("wireframe server terminated")?;
+            }
+        }
         Ok(())
     }
 }
@@ -199,144 +169,6 @@ fn announce_listening(addr: SocketAddr) {
     if let Err(error) = io::stdout().flush() {
         warn!(%error, "failed to flush stdout");
     }
-}
-
-fn build_app_for_connection(
-    pool: &DbPool,
-    argon2: &Arc<Argon2<'static>>,
-    outbound_registry: &Arc<WireframeOutboundRegistry>,
-    presence: &Arc<PresenceRegistry>,
-) -> std::result::Result<HotlineApp, AppFactoryError> {
-    try_build_app(pool, argon2, outbound_registry, presence)
-}
-
-fn try_build_app(
-    pool: &DbPool,
-    argon2: &Arc<Argon2<'static>>,
-    outbound_registry: &Arc<WireframeOutboundRegistry>,
-    presence: &Arc<PresenceRegistry>,
-) -> std::result::Result<HotlineApp, AppFactoryError> {
-    let build_context = build_app_context(pool, argon2, outbound_registry, presence)?;
-    map_build_application_result(build_app(build_context))
-}
-
-fn build_app_context<'a>(
-    pool: &'a DbPool,
-    argon2: &'a Arc<Argon2<'static>>,
-    outbound_registry: &'a Arc<WireframeOutboundRegistry>,
-    presence: &'a Arc<PresenceRegistry>,
-) -> std::result::Result<AppBuildContext<'a>, AppFactoryError> {
-    // Missing connection context indicates handshake setup failed; abort the
-    // connection rather than running without routing state. Returning a
-    // degraded app would accept traffic with broken routing and state.
-    let context = take_current_context().ok_or(AppFactoryError::MissingHandshakeContext)?;
-    let (handshake, peer) = context.into_parts();
-    let peer = peer.ok_or(AppFactoryError::MissingPeerAddress)?;
-    let compat = Arc::new(XorCompatibility::from_handshake(&handshake));
-    let client_compat = Arc::new(ClientCompatibility::from_handshake(&handshake));
-    Ok(AppBuildContext {
-        pool,
-        argon2,
-        outbound_registry,
-        presence,
-        peer,
-        compat,
-        client_compat,
-    })
-}
-
-struct AppBuildContext<'a> {
-    pool: &'a DbPool,
-    argon2: &'a Arc<Argon2<'static>>,
-    outbound_registry: &'a Arc<WireframeOutboundRegistry>,
-    presence: &'a Arc<PresenceRegistry>,
-    peer: SocketAddr,
-    compat: Arc<XorCompatibility>,
-    client_compat: Arc<ClientCompatibility>,
-}
-
-fn build_app(context: AppBuildContext<'_>) -> wireframe::app::Result<HotlineApp> {
-    let AppBuildContext {
-        pool,
-        argon2,
-        outbound_registry,
-        presence,
-        peer,
-        compat,
-        client_compat,
-    } = context;
-    let outbound_id = outbound_registry.allocate_id();
-    let session = Arc::new(TokioMutex::new(Session::default()));
-    let outbound_connection = Arc::new(WireframeOutboundConnection::new_with_runtime_handle(
-        outbound_id,
-        Arc::clone(outbound_registry),
-        Arc::clone(presence),
-        Some(tokio::runtime::Handle::current()),
-    ));
-    let outbound_messaging = WireframeOutboundMessaging::new(Arc::clone(&outbound_connection));
-    let router = WireframeRouter::new(Arc::clone(&compat), client_compat);
-    let protocol = HotlineProtocol::new(
-        pool.clone(),
-        Arc::clone(argon2),
-        outbound_connection,
-        Arc::clone(&compat),
-    );
-
-    let app = HotlineApp::default()
-        .fragmentation(None)
-        .memory_budgets(budgets::explicit_memory_budgets())
-        .with_message_assembler(HotlineMessageAssembler::new())
-        .with_protocol(protocol)
-        .wrap(TransactionMiddleware::new(TransactionMiddlewareConfig {
-            router,
-            pool: pool.clone(),
-            session: Arc::clone(&session),
-            peer,
-            messaging: Arc::new(outbound_messaging),
-            presence: Arc::clone(presence),
-            presence_connection_id: outbound_id,
-        }))?;
-
-    let handler = routing_placeholder_handler();
-    let app = app.route(FALLBACK_ROUTE_ID, handler.clone())?;
-    ROUTE_IDS
-        .iter()
-        .try_fold(app, |app, id| app.route(*id, handler.clone()))
-}
-
-fn map_build_application_result(
-    result: wireframe::app::Result<HotlineApp>,
-) -> std::result::Result<HotlineApp, AppFactoryError> {
-    result.map_err(|e| AppFactoryError::BuildApplication(anyhow!("wireframe error: {e}")))
-}
-
-fn validate_app_factory(
-    pool: &DbPool,
-    argon2: &Arc<Argon2<'static>>,
-    outbound_registry: &Arc<WireframeOutboundRegistry>,
-    presence: &Arc<PresenceRegistry>,
-) -> Result<()> {
-    let peer = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
-    let build_context = AppBuildContext {
-        pool,
-        argon2,
-        outbound_registry,
-        presence,
-        peer,
-        compat: Arc::new(XorCompatibility::disabled()),
-        client_compat: Arc::new(ClientCompatibility::from_handshake(
-            &HandshakeMetadata::default(),
-        )),
-    };
-    build_app(build_context)
-        .map_err(|e| anyhow!("failed to build wireframe application: {e}"))
-        .context("failed to register routes or middleware")?;
-    Ok(())
-}
-
-fn routing_placeholder_handler() -> Handler<Envelope> {
-    // Wireframe requires a handler per route; transaction middleware owns replies.
-    Arc::new(|_: &Envelope| Box::pin(async {}))
 }
 
 fn parse_bind_addr(target: &str) -> Result<SocketAddr> {
@@ -360,3 +192,9 @@ mod tests;
 
 #[cfg(test)]
 mod bdd;
+
+#[cfg(feature = "test-support")]
+pub use builder::HotlineServer;
+
+#[cfg(feature = "test-support")]
+pub mod test_support;

@@ -288,6 +288,58 @@ mod tests {
     }
 
     #[rstest]
+    fn decode_payload_decodes_credentials_and_preserves_plaintext_display_name() {
+        let compat = XorCompatibility::disabled();
+        let encoded_login = xor_bytes(b"bob");
+        let encoded_password = xor_bytes(b"secret");
+        let payload = build_payload(&[
+            (FieldId::Login, encoded_login.as_slice()),
+            (FieldId::Password, encoded_password.as_slice()),
+            (FieldId::Name, b"Bob B."),
+        ]);
+
+        let decoded = compat.decode_payload(&payload).expect("decode payload");
+        let params = decode_param_map(&decoded);
+
+        assert!(
+            compat.is_enabled(),
+            "XOR-encoded credentials must enable compatibility mode"
+        );
+        assert_eq!(
+            params,
+            vec![
+                (FieldId::Login, b"bob".to_vec()),
+                (FieldId::Password, b"secret".to_vec()),
+                (FieldId::Name, b"Bob B.".to_vec()),
+            ],
+            "credentials must be decoded while display names remain plaintext"
+        );
+    }
+
+    #[rstest]
+    fn encode_payload_keeps_display_name_plaintext_when_enabled() {
+        let compat = XorCompatibility::enabled();
+        let payload = build_payload(&[
+            (FieldId::Name, b"Bob B.".as_slice()),
+            (FieldId::Data, b"message".as_slice()),
+            (FieldId::UserId, b"7".as_slice()),
+        ]);
+
+        let encoded = compat.encode_payload(&payload).expect("encode payload");
+        let params = decode_param_map(&encoded);
+
+        assert_eq!(
+            params,
+            vec![
+                (FieldId::Name, b"Bob B.".to_vec()),
+                (FieldId::Data, xor_bytes(b"message")),
+                (FieldId::UserId, b"7".to_vec()),
+            ],
+            "display name stays plaintext while text fields XOR and numbers stay untouched"
+        );
+    }
+
+    #[rstest]
     fn decode_payload_returns_error_for_invalid_parameter_bytes() {
         let compat = XorCompatibility::disabled();
         let invalid_payload = vec![0xff, 0x01, 0x02];

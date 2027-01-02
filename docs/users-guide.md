@@ -122,13 +122,34 @@ For `create-user`, require the command to exit successfully and print
   teardown to avoid leaking between sessions. The transaction framing adapter
   keeps Hotline's native multi-fragment wire contract while configuring
   explicit inbound Wireframe budgets for one full logical request (20-byte
-  header plus up to 1 MiB of payload). Fragmented requests above that cap are
-  disconnected. If a client pauses a fragmented request for more than five
-  seconds and then resumes it, the server closes the connection instead of
-  routing the partial request. Valid fragmented requests that stay within the
-  cap continue to route normally. Routing error replies preserve transaction
-  IDs and types when a header is available, and routing failures are logged
-  through the existing `tracing` infrastructure with transaction context.
+  header plus up to 1 MiB of payload). A fragmented request must complete
+  within five seconds of its first fragment. When that limit passes, the server
+  releases the partial request without routing it and keeps the connection open
+  while the client is idle; if a later fragment of that request arrives, the
+  server closes the connection. The server accepts one concurrent fragmented
+  assembly per connection; a second fragmented request on the same connection
+  is rejected and counted as a deserialization failure (the connection closes
+  after repeated failures). Buffered partial requests count against an
+  aggregate per-connection memory budget of 1,048,596 bytes (the 20-byte header
+  plus 1 MiB payload) plus 64 bytes per active partial; when that budget is
+  exhausted the server rejects the fragmented request without routing it.
+  Fragmented requests above the logical cap are disconnected. Valid fragmented
+  requests that stay within the cap and budget continue to route normally.
+  Routing error replies preserve transaction IDs and types when a header is
+  available. Routing failures emit a `tracing` warning
+  (`transaction routing failed closed`) with `operation`, `connection_id`, `ty`,
+  `id` and a fixed `error_category`, and increment
+  `mxd_route_fail_closed_total{error_category}`. Refused outbound pushes during
+  broadcast and disconnect fan-out emit a warning with only the fixed
+  `OutboundError` variant (`error`) and the numeric `target`, and increment
+  `mxd_outbound_push_refusals_total{error}`; awaited push refusals increment
+  the same counter and are logged by the retrying caller. Wireframe's metrics
+  counters, mxd's adapter counters and all structured logs are inert unless the
+  operator installs a `metrics` recorder and a `tracing` subscriber. The shipped
+  `mxd` and `mxd-wireframe-server` binaries install neither; production
+  subscriber initialization is tracked by issue #683, and the journald strategy
+  is described in the design guide. See the Wireframe library guide for the
+  emitted metrics and log fields.
 - The wireframe adapter automatically detects clients that XOR-encode text
   fields (for example, SynHX with the `encode` toggle enabled). Once detected,
   inbound payloads are decoded and outbound replies are encoded to match the
@@ -139,8 +160,9 @@ For `create-user`, require the command to exit successfully and print
   version field (160) and receive the banner fields 161/162 in addition to the
   server version.
 - Compatibility behaviour is unchanged by roadmap item 1.5.4; that milestone
-  adds bounded Kani verification for XOR round-trips and login
-  sub-version/version gating invariants.
+  adds bounded Kani verification for XOR complement/field-selection round-trips
+  and login sub-version/version gating invariants against independent protocol
+  literals.
 - Presence parity is now available in the wireframe server. After a successful
   login, users whose account carries the `NO_AGREEMENT` privilege are
   immediately visible to peers. Users who must accept the server agreement
@@ -352,8 +374,9 @@ authenticated-session continuity, file listing, and news routing flows in
 Stateright model live in `tests/features/session_gating_verification.feature`
 and are bound by the `mxd-verification` test harness. Compatibility
 verification also includes Kani harnesses in `src/wireframe/compat/kani.rs` and
-`src/wireframe/compat_policy/kani.rs`, which prove bounded XOR and login-gating
-invariants without changing runtime behaviour. Presence validation now also
-includes `rstest` routing coverage for `300/303/304`, a router-level
+`src/wireframe/compat_policy/kani.rs`, which check bounded XOR complement and
+field-selection invariants and login-gating thresholds against independent
+protocol literals without changing runtime behaviour. Presence validation now
+also includes `rstest` routing coverage for `300/303/304`, a router-level
 `rstest-bdd` scenario for join/update/delete flows, and a direct unit test of
 the wireframe disconnect hook that emits `302`.

@@ -138,7 +138,10 @@ fn check_compile_contracts() {
     let cases = trybuild::TestCases::new();
     cases.pass("tests/ui/pass_named_harness.rs");
     cases.pass("tests/ui/pass_mutable_world_async_steps.rs");
+    cases.pass("tests/ui/pass_protocol_limit_assertions.rs");
     cases.compile_fail("tests/ui/fail_missing_scenario.rs");
+    cases.compile_fail("tests/ui/fail_protocol_limit_payload.rs");
+    cases.compile_fail("tests/ui/fail_protocol_limit_frame_data.rs");
     // TestCases runs its queued checks on drop, before publication.
 }
 

@@ -87,18 +87,79 @@ Use Kani when:
 - locking down permission table mapping and predicate logic.
 
 Harnesses live adjacent to the code they verify and compile only under
-`#[cfg(kani)]`.
+`#[cfg(kani)]`. One exception lives outside that gate: the independent protocol
+oracle literals sit in `src/transaction/mod.rs` and the compile-time equality
+assertions that tie `MAX_PAYLOAD_SIZE` and `MAX_FRAME_DATA` to them live in
+`src/transaction/oracle_assertions.rs`, which `src/transaction/mod.rs`
+includes, so every ordinary build enforces them, not only `make kani`. Kani's
+codec harness imports the same oracle constants, so the literals are defined
+once. The `tests/rstest-bdd-ui` trybuild suite includes the same
+`oracle_assertions.rs` source with a matching-limit pass fixture and two
+deliberately drifted compile-fail fixtures, so the negative controls are
+reproducible in CI.
 
-Current harnesses cover transaction framing invariants in
+Five framing harnesses cover transaction framing invariants in
 `src/transaction/reader/kani.rs`, `src/wireframe/codec/kani.rs`, and
-`src/header_util/kani.rs`, proving header validation, fragment sizing, and
-transaction ID echoing for bounded payloads.
+`src/header_util/kani.rs`: first-header and continuation validation against
+independent protocol predicates in the reader, header validation against the 1
+MiB and 32 KiB protocol literals and contiguous fragment offsets for payloads
+up to 64 KiB through two physical fragments in the codec, and transaction ID
+echoing in the reply header. The reader's configured limit is 64 bytes with
+one-over assumptions; fragment coverage stops at 64 KiB through at most two 32
+KiB fragments; the reply-header harness excludes payload-length overflow. The
+header and fragment harnesses compare against independent protocol literals (1
+MiB, 32 KiB) rather than deriving their expectations from the production
+constants. The codec harness exercises `validate_header` and
+`for_each_fragment_range`, not `HotlineFrameCodec::wrap_payload` or the frame
+encoder; frame tests cover those encoding paths separately, including the
+`HotlineFrameEncoder` fail-closed rejections for `HotlineFrame::Invalid` and
+`HotlineFrame::InboundEnvelope` (both `InvalidData` with an empty destination
+buffer) and byte-for-byte agreement with `HotlineCodec` for an outbound
+transaction. Independent predicates are test assertions. The compile-time
+oracle equality is guarded by two recorded compile-fail fixtures in
+`tests/rstest-bdd-ui`: each drifts one production limit one byte above its
+oracle literal and expects the `E0080` evaluation failure carrying the custom
+oracle message. The ExecPlan also records the earlier manual negative-control
+runs that mutated each production constant and observed the same normal-build
+compile failure.
 
-Roadmap item 1.5.4 extends Kani coverage to compatibility invariants in
-`src/wireframe/compat/kani.rs` and `src/wireframe/compat_policy/kani.rs`. These
-harnesses prove XOR encode/decode round-trips for bounded payloads and
-sub-version/version gating behaviour for bounded handshake and login values,
-without panics.
+Six compatibility and policy harnesses in `src/wireframe/compat/kani.rs` and
+`src/wireframe/compat_policy/kani.rs` assert the exact `0xff` complement and
+round-trip for bounded byte slices, Data-field transformation and round-trip,
+exclusion of Name and numeric fields, and sub-version/version gating against
+independent threshold literals (2, 151, 190). The four-byte field witnesses are
+bounded; symbolic slice lengths are covered from zero through eight bytes for
+the byte transform, while payload vectors use fixed witnesses to stay within
+Kani's memory envelope. These proofs do not cover Tokio concurrency, connection
+lifecycle interleavings, or unbounded payloads; real-socket lifecycle tests and
+RAII inspection carry those obligations. The budget arithmetic and assembly
+state-machine properties below are separate from Kani; the budget mutation
+controls do not establish Kani fault sensitivity, and no Kani mutation run is
+claimed.
+
+### Property tests (`proptest`)
+
+For sampled, deterministic exploration of small pure state machines and
+arithmetic boundaries, mxd uses `proptest` alongside the named and `rstest`
+tests. These tests are bounded samples rather than exhaustive proofs:
+
+- `src/server/wireframe/budget_properties.rs` and its step runner/model in
+  `src/server/wireframe/budget_sequence_model.rs` generate first-frame,
+  continuation and expiry sequences for the configured message-assembly caps
+  and compare admission and `total_charged_bytes()` with an independent
+  live-partial charge model (`header + body + 64`) across duplicate,
+  out-of-sequence, declared-total, concurrent-cap and terminal-release paths.
+- `src/server/wireframe/budget_arithmetic_properties.rs` checks aggregate
+  admission against `header + body + 64` and pins the production budgets and
+  assembly configuration to the protocol literals at boundary values.
+- `src/wireframe/context_cleanup_tests.rs` generates pre-cleanup histories and
+  normal, drop and panic-unwinding paths, checking that session, compatibility
+  and presence registrations are released at most once, one disconnect
+  notification is delivered, and one teardown log event is emitted.
+
+The properties use bounded sizes and case counts, so they complement rather
+than replace the Kani harnesses, real-socket lifecycle suites and mutation
+controls described above.
 
 ### Loom
 
@@ -123,10 +184,9 @@ under `--cfg loom` and to the standard library's otherwise. Production calls
 those kernels, so the models exercise the code the server runs rather than a
 copy of it.
 
-| Kernel                     | Production caller                                  | Models                                          |
-| -------------------------- | -------------------------------------------------- | ----------------------------------------------- |
-| `presence::PresenceTable`  | `mxd::presence::PresenceRegistry`                  | `crates/mxd-concurrency/tests/loom_presence.rs` |
-| `context::ContextRegistry` | `mxd::wireframe::connection`'s task-keyed registry | `crates/mxd-concurrency/tests/loom_context.rs`  |
+| Kernel                    | Production caller                 | Models                                          |
+| ------------------------- | --------------------------------- | ----------------------------------------------- |
+| `presence::PresenceTable` | `mxd::presence::PresenceRegistry` | `crates/mxd-concurrency/tests/loom_presence.rs` |
 
 The models assert:
 
@@ -134,36 +194,36 @@ The models assert:
   sees the other as a peer exactly as some serial order would have it;
 - a departure racing an arrival leaves a result one of the two serial orders
   produces;
-- an updating connection keeps its presence ID beside an arrival;
-- a reader never sees an entry without its assigned ID; and
-- concurrent connection tasks each see and remove only their own context,
-  while another live connection's context survives.
+- an updating connection keeps its presence ID beside an arrival; and
+- a reader never sees an entry without its assigned ID.
 
 Each model uses two threads, the model's own included, and runs at
-`LOOM_MAX_PREEMPTIONS=3`. Every model builds a fresh table or registry, so no
-state survives from one explored interleaving to the next.
+`LOOM_MAX_PREEMPTIONS=3`. Every model builds a fresh table, so no state
+survives from one explored interleaving to the next.
 
 Outside the model, by design:
 
-- the process-wide `OnceLock` holding the context registry, Tokio's task
-  identifiers and task-local storage, which are the environment the kernel is
-  called from;
 - the routes' shared session, a `tokio::sync::Mutex`. Loom cannot schedule
   Tokio's own primitives from a downstream crate. The session's gating
-  semantics are covered by the Stateright session model instead; and
+  semantics are covered by the Stateright session model instead;
+- connection-owned lifecycle state (`ConnectionState` and the weak
+  `ConnectionCompatBridge` keyed by Wireframe `ConnectionId`). The old task-ID
+  `ContextRegistry` and its Loom model were removed with the handshake
+  registry; there is no shared kernel equivalent to model here, so real-socket
+  lifecycle tests, RAII cleanup tests, and the cleanup property test cover this
+  state without a Loom replacement; and
 - networking, the database, and wall-clock time.
 
 Assurance is bounded. Loom explores every interleaving within its preemption
 bound for the participants each model names. That is a strong statement about a
 bounded space, not a proof for all executions.
 
-Each assertion was shown able to fail. Five mutations were each applied alone
+Each assertion was shown able to fail. Four mutations were each applied alone
 and rejected: splitting the upsert's or the removal's critical section in two,
-reallocating an updating connection's ID, inserting an entry before assigning
-its ID, and storing a context by copying the map out of the lock and back. The
-two split critical sections and the copy-on-write store can only be observed
-between two acquisitions of the lock, so their rejection shows the models
-explore interleavings rather than run one.
+reallocating an updating connection's ID, and inserting an entry before
+assigning its ID. The two split critical sections can only be observed between
+two acquisitions of the lock, so their rejection shows the models explore
+interleavings rather than run one.
 
 ## TLA+ specifications
 
@@ -282,7 +342,9 @@ publish counterexample artefacts for triage.
 The Loom models run daily at 17:30 UTC and on manual dispatch in
 `.github/workflows/loom.yml`. A pull request touching the kernels runs
 `.github/workflows/loom-check.yml` instead, which lints and compiles the models
-under `--cfg loom` without exploring them. See "Loom models" in
+under `--cfg loom` without exploring them; a passing compile/lint check is not
+an interleaving result. `make test-loom` on the candidate worktree performs the
+bounded exploration and checks the expected model list. See "Loom models" in
 `docs/developers-guide.md`.
 
 ## Running locally
@@ -311,8 +373,10 @@ cargo kani -p mxd --harness kani_validate_continuation_frame_matches_predicate
 cargo kani -p mxd --harness kani_reply_header_echoes_id
 
 # Kani harnesses (compatibility invariants)
-cargo kani -p mxd --harness kani_xor_bytes_round_trip_bounded
-cargo kani -p mxd --harness kani_xor_payload_round_trip_text_fields_bounded
+cargo kani -p mxd --harness kani_xor_bytes_matches_complement_and_round_trip
+cargo kani -p mxd --harness kani_xor_payload_transforms_data_field_four_bytes
+cargo kani -p mxd --harness kani_xor_payload_preserves_name_field
+cargo kani -p mxd --harness kani_xor_payload_preserves_numeric_field
 cargo kani -p mxd --harness kani_client_kind_sub_version_precedence
 cargo kani -p mxd --harness kani_login_extras_boundary_gate
 ```

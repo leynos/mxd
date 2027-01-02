@@ -1,42 +1,40 @@
 //! Kani harnesses for Hotline transaction framing invariants.
 
 use super::{for_each_fragment_range, validate_header};
-use crate::transaction::{MAX_FRAME_DATA, MAX_PAYLOAD_SIZE, kani_support::any_frame_header};
+use crate::transaction::{
+    MAX_PAYLOAD_SIZE,
+    ORACLE_MAX_FRAME_DATA,
+    ORACLE_MAX_PAYLOAD_SIZE,
+    kani_support::any_frame_header,
+};
 
-// Each assertion sits in statement position inside a block. Kani 0.68's
-// `assert!` expands to a statement with a trailing semicolon, which newer rustc
-// flags when the macro is the whole expression of a `const`; the block avoids
-// that without a lint allowance. See
-// https://github.com/leynos/rust-prover-tools/issues/285.
-const _: () = {
-    assert!(MAX_PAYLOAD_SIZE <= u32::MAX as usize);
-};
-const _: () = {
-    assert!(MAX_FRAME_DATA <= u32::MAX as usize);
-};
-const MAX_TOTAL_U32: u32 = MAX_PAYLOAD_SIZE as u32;
-const MAX_DATA_U32: u32 = MAX_FRAME_DATA as u32;
+// The independent protocol oracle literals and their compile-time equality
+// assertions live in `crate::transaction` so ordinary builds enforce them;
+// these aliases keep the harness predicates below readable.
+const ORACLE_MAX_TOTAL_U32: u32 = ORACLE_MAX_PAYLOAD_SIZE as u32;
+const ORACLE_MAX_DATA_U32: u32 = ORACLE_MAX_FRAME_DATA as u32;
+
 const KANI_MAX_FRAGMENTS: usize = 2;
-const KANI_MAX_PAYLOAD: usize = MAX_FRAME_DATA.saturating_mul(KANI_MAX_FRAGMENTS);
+const KANI_MAX_PAYLOAD: usize = ORACLE_MAX_FRAME_DATA * KANI_MAX_FRAGMENTS;
 
 #[kani::proof]
 fn kani_validate_header_matches_predicate() {
     let header = any_frame_header();
 
-    let max_total_plus = MAX_TOTAL_U32.saturating_add(1);
-    let max_data_plus = MAX_DATA_U32.saturating_add(1);
+    let max_total_plus = ORACLE_MAX_TOTAL_U32.saturating_add(1);
+    let max_data_plus = ORACLE_MAX_DATA_U32.saturating_add(1);
     kani::assume(header.total_size <= max_total_plus);
     kani::assume(header.data_size <= max_data_plus);
 
     let expected_ok = header.flags == 0
-        && header.total_size <= MAX_TOTAL_U32
-        && header.data_size <= MAX_DATA_U32
+        && header.total_size <= ORACLE_MAX_TOTAL_U32
+        && header.data_size <= ORACLE_MAX_DATA_U32
         && header.data_size <= header.total_size
         && !(header.data_size == 0 && header.total_size > 0);
 
     kani::assert(
         validate_header(&header).is_ok() == expected_ok,
-        "header validation matches predicate",
+        "header validation matches the independent protocol predicate",
     );
 }
 
@@ -44,17 +42,24 @@ fn kani_validate_header_matches_predicate() {
 #[kani::unwind(3)]
 fn kani_fragment_ranges_cover_payload() {
     let max_total = MAX_PAYLOAD_SIZE.min(KANI_MAX_PAYLOAD);
-    let payload_len: u16 = kani::any();
-    kani::assume(usize::from(payload_len) <= max_total);
+    let payload_len: u32 = kani::any();
+    kani::assume(payload_len as usize <= max_total);
 
-    let payload_len = usize::from(payload_len);
-
+    let payload_len = payload_len as usize;
+    let mut expected_offset = 0usize;
     let mut sum = 0usize;
     let mut count = 0usize;
     let result = for_each_fragment_range(payload_len, |offset, len| {
+        let expected_len = (payload_len - expected_offset).min(ORACLE_MAX_FRAME_DATA);
+        kani::assert(offset == expected_offset, "fragment offsets are contiguous");
+        kani::assert(len == expected_len, "fragment length matches chunking");
         kani::assert(len > 0, "fragment has non-zero length");
-        kani::assert(len <= MAX_FRAME_DATA, "fragment length within max frame");
+        kani::assert(
+            len <= ORACLE_MAX_FRAME_DATA,
+            "fragment length within max frame",
+        );
         kani::assert(offset + len <= payload_len, "fragment within payload");
+        expected_offset += len;
         sum += len;
         count += 1;
         Ok::<(), ()>(())
@@ -62,6 +67,10 @@ fn kani_fragment_ranges_cover_payload() {
     kani::assert(result.is_ok(), "fragment ranges iteration succeeds");
 
     kani::assert(sum == payload_len, "fragments cover payload exactly");
+    kani::assert(
+        count <= KANI_MAX_FRAGMENTS,
+        "fragment count stays within unwind bound",
+    );
     if payload_len == 0 {
         kani::assert(count == 0, "zero payload yields zero fragments");
     } else {

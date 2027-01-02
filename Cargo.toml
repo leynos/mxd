@@ -64,6 +64,21 @@ path = "tests/wireframe_memory_budgets.rs"
 required-features = ["test-support"]
 
 [[test]]
+name = "wireframe_production_lifecycle"
+path = "tests/wireframe_production_lifecycle.rs"
+required-features = ["test-support"]
+
+[[test]]
+name = "wireframe_production_lifecycle_abort"
+path = "tests/wireframe_production_lifecycle_abort.rs"
+required-features = ["test-support"]
+
+[[test]]
+name = "wireframe_production_lifecycle_life"
+path = "tests/wireframe_production_lifecycle_life.rs"
+required-features = ["test-support"]
+
+[[test]]
 name = "wireframe_transaction"
 path = "tests/wireframe_transaction.rs"
 required-features = ["test-support"]
@@ -99,7 +114,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 diesel-cte-ext = { workspace = true }
 futures-util = "0.3"
 tracing = "0.1"
-wireframe = "0.3.0"
+metrics = "0.24.2"
+wireframe = "0.4.0-alpha2"
 cli-defs = { path = "cli-defs" }
 anyhow = "1"
 async-trait = "0.1"
@@ -151,6 +167,7 @@ proptest = "1.4.0"
 tempfile = "3.23.0"
 kani = "0.0.1"
 wait-timeout = "0.2"
+wireframe_testing = "0.4.0-alpha2"
 
 [build-dependencies]
 cap-std = { version = "4.0.0", features = ["fs_utf8"] }
