@@ -9,13 +9,15 @@ Status: ACTIVE — CodeRabbit observability repair, CodeScene test refactor,
 ExecPlan wrapping repair, Developer Documentation repair, the formal-review
 encoder/oracle repair (D27) and the second formal-review `before_send`/trybuild
 repair (D28) are committed; D27 was committed at `9c77ed6` with gate-18 passing
-all 24 local gates and hosted CI green on `baaea0b`; D28 is committed at the
-second repair head with gate-19 pending; D15 expanded-breach and D24 deviation
-acceptances recorded (comment 8285502303, not a GitHub approval); renewed
-candidate-bound ExecPlan, original-issue and proof assessments are requested on
-the new head; CodeRabbit formal review `6586199618` (CHANGES_REQUESTED on
-`baaea0b`) is answered by D28, with reconciliation, hosted CI on the repair
-head, renewed assessments and merge pending
+all 24 local gates and hosted CI green on `baaea0b`; D28 is committed at
+`de4fef3` with its CodeScene duplication refactor `afb0733` and the Whitaker
+module-size split `687c9c5`, and gate-19 passed all 24 local gates on
+`f897b29`; D15 expanded-breach and D24 deviation acceptances recorded (comment
+8285502303, not a GitHub approval); renewed candidate-bound ExecPlan,
+original-issue and proof assessments are requested on the new head; CodeRabbit
+formal review `6586199618` (CHANGES_REQUESTED on `baaea0b`) is answered by D28,
+with reconciliation, hosted CI on the repair head, renewed assessments and
+merge pending
 
 Branch: `issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2`
 
@@ -615,6 +617,25 @@ decisions remain unchanged.
       the gate-18 record was committed as `baaea0b` (docs only) and pushed;
       hosted CI and auxiliary workflows passed on that SHA before the resumed
       CodeRabbit review `6586199618`.
+- [x] (2027-01-02) Gate-19 full 24-gate rerun on the D28 repair tree
+      `f897b29` (code tree of `687c9c5`, which differs from
+      `de4fef3`/`afb0733` only in `src/wireframe/protocol_tests.rs`,
+      `src/wireframe/protocol_context_tests.rs` and the ExecPlan; clean working
+      tree): all 24 gates pass. check-fmt, markdownlint (91 files, 0 issues),
+      nixie, interrogate (580/580, 100.0%), lint-sqlite, lint-postgres,
+      lint-wireframe-only, test-sqlite (715 passed/3 skipped),
+      test-wireframe-only (688 passed/3 skipped), test-postgres (630 mxd + 58
+      test-util passed/3 skipped), test-rstest-bdd-ui (16 passed), test-doc (14
+      passed/10 ignored), check-loom, test-loom (4 models), test-loom-runner
+      (18 passed), test-spelling-gate (14 passed), test-workflow-contracts (436
+      passed), check-locked and kani (11 harnesses verified, 0 failures).
+      test-verification (69 passed/1 skipped), test-fuzz-harness (8 passed),
+      test-concurrency (5 + 3 doctests) and test-members (28 passed) match the
+      gate-18 counts. The audit gate audited the root manifest (11 allowed
+      warnings, no vulnerability failure) and again probed the ignored local
+      `.kani-snapshots` cache, reporting the unrelated nested-store failure that
+      the Makefile's trailing summary keeps at exit 0. Logs use the Artefacts
+      and notes `<gate>` template with a `-19` suffix.
 
 ## Surprises & discoveries
 
@@ -1573,9 +1594,13 @@ Second formal-review repair (D28) focused logs:
 
 ```plaintext
 /tmp/test-protocol-r2.out
+/tmp/test-protocol-r2b-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out
+/tmp/test-protocol-r2c-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2.out
 /tmp/ui-r2-warm.out
 /tmp/test-rstest-bdd-ui-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-r2.out
 ```
+
+Gate-19 rerun logs follow the `<gate>` template above with a `-19` suffix.
 
 ## Interfaces and dependencies
 
@@ -1899,3 +1924,9 @@ sequential gates, publication, renewed assessments and merge remain.
   `src/wireframe/protocol_context_tests.rs` to 10.00. Status and Progress now
   point at D28, with gate-19, hosted CI, reconciliation and renewed
   candidate-bound assessments pending.
+
+- 2027-01-02: Recorded the gate-19 full 24-gate rerun on the D28 repair tree
+  `f897b29` (all 24 pass, `-19.out` logs) and the CodeScene duplication refactor
+  `afb0733` and Whitaker module-size split `687c9c5` that preceded it. Status
+  now points at `de4fef3`/`f897b29`; hosted CI on the repair head,
+  reconciliation, renewed candidate-bound assessments and merge remain.
