@@ -11,13 +11,15 @@ encoder/oracle repair (D27) and the second formal-review `before_send`/trybuild
 repair (D28) are committed; D27 was committed at `9c77ed6` with gate-18 passing
 all 24 local gates and hosted CI green on `baaea0b`; D28 is committed at
 `de4fef3` with its CodeScene duplication refactor `afb0733` and the Whitaker
-module-size split `687c9c5`, and gate-19 passed all 24 local gates on
-`f897b29`; D15 expanded-breach and D24 deviation acceptances recorded (comment
-8285502303, not a GitHub approval); renewed candidate-bound ExecPlan,
-original-issue and proof assessments are requested on the new head; CodeRabbit
-formal review `6586199618` (CHANGES_REQUESTED on `baaea0b`) is answered by D28,
-with reconciliation, hosted CI on the repair head, renewed assessments and
-merge pending
+module-size split `687c9c5`; gate-19 passed all 24 local gates on `f897b29` and
+the gate-19 record was committed as `cfc1983`, where hosted CI and the
+auxiliary Proofs, Loom check, TLA+ and Release Dry Run workflows are green; the
+reconciliation of formal review `6586199618` (CHANGES_REQUESTED on `baaea0b`)
+is posted as comment `8297893142` and CodeRabbit's reply `8297918407` confirms
+all three findings resolved; D15 expanded-breach and D24 deviation acceptances
+recorded (comment 8285502303, not a GitHub approval); renewed candidate-bound
+ExecPlan, original-issue and proof assessments are requested on the repair
+head; merge pending
 
 Branch: `issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2`
 
@@ -636,6 +638,28 @@ decisions remain unchanged.
       `.kani-snapshots` cache, reporting the unrelated nested-store failure that
       the Makefile's trailing summary keeps at exit 0. Logs use the Artefacts
       and notes `<gate>` template with a `-19` suffix.
+- [x] (2027-01-02) Review `6586199618` reconciled and hosted CI green on
+      `cfc1983`: the top-level reconciliation comment
+      `https://github.com/leynos/mxd/pull/911#issuecomment-8297893142`
+      answers the three findings, and CodeRabbit's reply
+      `https://github.com/leynos/mxd/pull/911#issuecomment-8297918407`
+      confirms Testing (Overall), Testing (Unit And Behavioural) and the
+      oracle-assertion part of Testing (Compile-Time / Ui) as resolved. The
+      review index comment `8285182660` is patched to head `cfc1983` (31
+      rows). Hosted runs on `cfc1983` all succeeded: CI 53242429925
+      (`coverage`, `validator-sqlite`, the three `build-test` legs,
+      `build-test-result`, `check`, `docs-tooling`), Proofs 53242429655 (Kani),
+      Loom check 53242429856, TLA+ Verification 53242429806, Release Dry Run
+      53242429967 and CodeQL run 53242421430; hosted CodeScene approved the
+      tree. A direct `cargo audit -n -f Cargo.lock` on the tracked root
+      lockfile scanned 596 crate dependencies, reported 11 allowed warnings and
+      exited 0 with no vulnerability failure
+      (`/tmp/audit-tracked-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-19b.out`),
+      matching the earlier direct audit because the lockfile is unchanged
+      since `f42e896`. Renewed candidate-bound ExecPlan, original-issue and
+      proof assessments on `cfc1983` (plan blob
+      `3b6b8ee66017369d89cd70e68727b01014e45f44`) and CodeRabbit formal
+      review after its paused state remain pending.
 
 ## Surprises & discoveries
 
@@ -1930,3 +1954,13 @@ sequential gates, publication, renewed assessments and merge remain.
   `afb0733` and Whitaker module-size split `687c9c5` that preceded it. Status
   now points at `de4fef3`/`f897b29`; hosted CI on the repair head,
   reconciliation, renewed candidate-bound assessments and merge remain.
+
+- 2027-01-02: Recorded the review `6586199618` reconciliation (comment
+  8297893142, CodeRabbit reply 8297918407 confirming all three findings
+  resolved), the review index comment `8285182660` patched to `cfc1983`, the
+  green hosted CI, Proofs, Loom check, TLA+ Verification, Release Dry Run and
+  CodeQL runs on `cfc1983`, and the direct root `Cargo.lock` audit on the
+  unchanged lockfile (596 crates, 11 allowed warnings, exit 0, log with the
+  `-19b` suffix). Status and Progress now point at `cfc1983`; the renewed
+  candidate-bound assessments and the formal CodeRabbit review after the paused
+  state remain pending.
