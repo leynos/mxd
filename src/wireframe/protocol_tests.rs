@@ -43,6 +43,25 @@ use crate::{
 
 fn outbound_tx(bytes: Vec<u8>) -> HotlineFrame { HotlineFrame::OutboundTransaction(bytes) }
 
+/// Register enabled XOR compatibility for `connection_id` and assert it is new.
+fn register_live_compat(
+    bridge: &ConnectionCompatBridge,
+    connection_id: ConnectionId,
+) -> Arc<XorCompatibility> {
+    let compat = Arc::new(XorCompatibility::enabled());
+    assert!(
+        bridge.register(connection_id, &compat),
+        "registration must report a new entry"
+    );
+    compat
+}
+
+/// Return the published connection identifier from `ctx`.
+fn published_id(ctx: &ConnectionContext) -> ConnectionId {
+    ctx.connection_id()
+        .expect("published context carries a connection identifier")
+}
+
 fn sample_transaction() -> (Transaction, Vec<u8>) {
     let payload = encode_params(&[(FieldId::Data, b"message".as_ref())]).expect("payload encodes");
     let payload_len = u32::try_from(payload.len()).expect("payload length fits u32");
@@ -201,68 +220,97 @@ fn before_send_fails_closed_without_connection_identity() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn before_send_fails_closed_when_bridge_has_no_live_state() {
     let mut ctx = published_connection_context().await;
-    let bridge = Arc::new(ConnectionCompatBridge::new());
-    let protocol = HotlineProtocol::new(Arc::clone(&bridge));
+    let protocol = HotlineProtocol::new(Arc::new(ConnectionCompatBridge::new()));
     let (_, bytes) = sample_transaction();
     let mut frame = outbound_tx(bytes.clone());
 
     protocol.before_send(&mut frame, &mut ctx);
 
-    assert!(
-        matches!(frame, HotlineFrame::Invalid(ref invalid) if invalid == &bytes),
-        "bridge lookup miss must mark frame invalid, got {frame:?}"
-    );
+    assert_marked_invalid(&frame, &bytes, "bridge lookup miss must mark frame invalid");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn before_send_fails_closed_after_bridge_entry_is_removed() {
-    let mut ctx = published_connection_context().await;
-    let id = ctx
-        .connection_id()
-        .expect("published context carries a connection identifier");
-    let bridge = Arc::new(ConnectionCompatBridge::new());
-    let compat = Arc::new(XorCompatibility::enabled());
-    assert!(
-        bridge.register(id, &compat),
-        "registration must report a new entry"
-    );
-    bridge.remove(id);
-    let protocol = HotlineProtocol::new(Arc::clone(&bridge));
+    let mut live = live_protocol_and_context().await;
+    let id = published_id(&live.ctx);
+    live.bridge.remove(id);
     let (_, bytes) = sample_transaction();
     let mut frame = outbound_tx(bytes.clone());
 
-    protocol.before_send(&mut frame, &mut ctx);
+    live.protocol.before_send(&mut frame, &mut live.ctx);
 
-    assert!(
-        matches!(frame, HotlineFrame::Invalid(ref invalid) if invalid == &bytes),
-        "released bridge entry must mark frame invalid, got {frame:?}"
+    assert_marked_invalid(
+        &frame,
+        &bytes,
+        "released bridge entry must mark frame invalid",
     );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn before_send_encodes_text_fields_when_bridge_has_live_state() {
-    let mut ctx = published_connection_context().await;
-    let id = ctx
-        .connection_id()
-        .expect("published context carries a connection identifier");
-    let bridge = Arc::new(ConnectionCompatBridge::new());
-    let compat = Arc::new(XorCompatibility::enabled());
-    assert!(
-        bridge.register(id, &compat),
-        "registration must report a new entry"
-    );
-    let protocol = HotlineProtocol::new(Arc::clone(&bridge));
+    let mut live = live_protocol_and_context().await;
     let (tx, bytes) = sample_transaction();
     let mut frame = outbound_tx(bytes);
 
-    protocol.before_send(&mut frame, &mut ctx);
+    live.protocol.before_send(&mut frame, &mut live.ctx);
 
+    assert_xor_reply(&frame, &tx);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn before_send_marks_unencodable_payload_invalid_when_bridge_is_live() {
+    let mut live = live_protocol_and_context().await;
+    let bytes = bypass_payload_transaction();
+    let mut frame = outbound_tx(bytes.clone());
+
+    live.protocol.before_send(&mut frame, &mut live.ctx);
+
+    assert_marked_invalid(&frame, &bytes, "encode failure must mark the frame invalid");
+}
+
+/// Published context with a live compatibility registration and the protocol
+/// whose bridge entry it backs.
+struct LiveProtocol {
+    ctx: ConnectionContext,
+    bridge: Arc<ConnectionCompatBridge>,
+    protocol: HotlineProtocol,
+    // The bridge holds only a weak reference, so the test keeps the
+    // registration alive for the whole case.
+    _compat: Arc<XorCompatibility>,
+}
+
+/// Build a published context with a live XOR registration and its protocol.
+async fn live_protocol_and_context() -> LiveProtocol {
+    let ctx = published_connection_context().await;
+    let id = published_id(&ctx);
+    let bridge = Arc::new(ConnectionCompatBridge::new());
+    let compat = register_live_compat(&bridge, id);
+    let protocol = HotlineProtocol::new(Arc::clone(&bridge));
+    LiveProtocol {
+        ctx,
+        bridge,
+        protocol,
+        _compat: compat,
+    }
+}
+
+/// Assert a fail-closed `before_send` turned the frame into `Invalid` with the
+/// original bytes.
+fn assert_marked_invalid(frame: &HotlineFrame, expected: &[u8], reason: &str) {
+    assert!(
+        matches!(frame, HotlineFrame::Invalid(bytes) if bytes == expected),
+        "{reason}, got {frame:?}"
+    );
+}
+
+/// Assert `frame` is a reply whose only text field was XOR-encoded once.
+fn assert_xor_reply(frame: &HotlineFrame, expected: &Transaction) {
     let HotlineFrame::OutboundTransaction(encoded) = frame else {
         panic!("live bridge state must keep an outbound transaction, got {frame:?}");
     };
-    let reply = parse_transaction(&encoded).expect("parse reply");
+    let reply = parse_transaction(encoded).expect("parse reply");
     assert_eq!(
-        reply.header, tx.header,
+        reply.header, expected.header,
         "XOR transformation must preserve the transaction header"
     );
     let params = decode_params(&reply.payload).expect("decode params");
@@ -276,30 +324,6 @@ async fn before_send_encodes_text_fields_when_bridge_has_live_state() {
         xor_bytes(&params[0].1),
         b"message",
         "reply text field must be XOR-encoded exactly once"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn before_send_marks_unencodable_payload_invalid_when_bridge_is_live() {
-    let mut ctx = published_connection_context().await;
-    let id = ctx
-        .connection_id()
-        .expect("published context carries a connection identifier");
-    let bridge = Arc::new(ConnectionCompatBridge::new());
-    let compat = Arc::new(XorCompatibility::enabled());
-    assert!(
-        bridge.register(id, &compat),
-        "registration must report a new entry"
-    );
-    let protocol = HotlineProtocol::new(Arc::clone(&bridge));
-    let bytes = bypass_payload_transaction();
-    let mut frame = outbound_tx(bytes.clone());
-
-    protocol.before_send(&mut frame, &mut ctx);
-
-    assert!(
-        matches!(frame, HotlineFrame::Invalid(ref invalid) if invalid == &bytes),
-        "encode failure must mark the frame invalid, got {frame:?}"
     );
 }
 
@@ -311,26 +335,7 @@ fn xor_compat_transforms_text_fields_once() {
 
     apply_xor_compat(&mut frame, &compat).expect("XOR encode succeeds");
 
-    let HotlineFrame::OutboundTransaction(encoded) = frame else {
-        panic!("expected outbound transaction");
-    };
-    let reply = parse_transaction(&encoded).expect("parse reply");
-    assert_eq!(
-        reply.header, tx.header,
-        "XOR transformation must preserve the transaction header"
-    );
-    let params = decode_params(&reply.payload).expect("decode params");
-    assert_eq!(params.len(), 1, "reply must contain one parameter");
-    assert_eq!(
-        params[0].0,
-        FieldId::Data,
-        "reply must preserve the parameter field id"
-    );
-    assert_eq!(
-        xor_bytes(&params[0].1),
-        b"message",
-        "reply text field must be XOR-encoded exactly once"
-    );
+    assert_xor_reply(&frame, &tx);
 }
 
 #[rstest]
