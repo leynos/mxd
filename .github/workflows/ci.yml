@@ -47,6 +47,10 @@ jobs:
       # This workflow lints Rust per feature set instead of through `make lint`,
       # so the docstring gate that `make lint` also reaches runs here, after
       # `Set up uv` above.
+      - name: Install the YAML lint tools
+        uses: leynos/shared-actions/.github/actions/install-yaml-lint@56b5ee0bdce16f04c9dab3a401be5a5fdedacd11
+      - name: Lint YAML and workflows
+        run: make yamllint actionlint
       - name: Enforce Python docstring coverage
         run: make interrogate
       - name: Assert the workflow contracts
@@ -96,9 +100,10 @@ jobs:
     # obtain an Ubicloud runner, so it falls back to the hosted pool. Main's
     # Ubicloud coverage-upload writes the cache scope this reads.
     runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
+      ${{ (vars.UBICLOUD_RUNNERS == 'off'
+      || github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
+      && 'ubuntu-24.04' || 'ubicloud-standard-2' }}
     # Ceiling: the slowest cold leg before the UI gate existed (24 min, run
     # 36971925629 on this lane's first Ubicloud run) plus the 30 min that
     # `make test-rstest-bdd-ui` may take, whose profile sets
@@ -187,7 +192,7 @@ jobs:
       # and check out its `master` branch, which upstream renamed to `main`, so
       # that bootstrap no longer resolves.
       - name: Install Whitaker
-        uses: leynos/shared-actions/.github/actions/install-whitaker@0eabb6bc07148981de5da395e30cd78d83f5c7c2
+        uses: leynos/shared-actions/.github/actions/install-whitaker@66f936f1cafbddc24cb19587aebdc7f4c8dbd555
       - name: Lint with Whitaker
         run: RUSTFLAGS="-D warnings" CARGO_UNSTABLE_CODEGEN_BACKEND=true CARGO_PROFILE_DEV_CODEGEN_BACKEND=llvm whitaker --all -- --workspace ${{ matrix.cargo_flags }} --all-targets
       # Only the wireframe-only leg runs tests here. The sqlite and postgres
@@ -212,11 +217,11 @@ jobs:
           CARGO_NET_OFFLINE: 'true'
         run: make test-rstest-bdd-ui
 
-  # One stable context for the ruleset to require. The matrix legs' check
-  # names are truncated by GitHub and change with the matrix, so requiring them
-  # directly is brittle. `always()` makes this job run when a leg fails; without
-  # it the job would be skipped, and a skipped required check passes. Every
-  # result other than success fails it, skipped and cancelled included.
+      # One stable context for the ruleset to require. The matrix legs' check
+      # names are truncated by GitHub and change with the matrix, so requiring them
+      # directly is brittle. `always()` makes this job run when a leg fails; without
+      # it the job would be skipped, and a skipped required check passes. Every
+      # result other than success fails it, skipped and cancelled included.
       # One line per lane in the job summary, so a lane's placement and cache
       # state are readable without opening the log. Queue wait and duration are
       # not knowable from inside the job; the jobs API gives them (started_at
@@ -257,7 +262,8 @@ jobs:
     # obtain an Ubicloud runner, so it falls back to the hosted pool. Main's
     # Ubicloud coverage-upload writes the cache scope this reads.
     runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
+      ${{ (vars.UBICLOUD_RUNNERS == 'off'
+      || github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
       && 'ubuntu-latest' || 'ubicloud-standard-2' }}
     # Ceiling: twice the slowest observed run, rounded up to 5 (8 min, run 36971925629 on
@@ -333,9 +339,10 @@ jobs:
     # obtain an Ubicloud runner, so it falls back to the hosted pool. Main's
     # Ubicloud coverage-upload writes the cache scope this reads.
     runs-on: >-
-      ${{ (github.event.pull_request.head.repo.fork
+      ${{ (vars.UBICLOUD_RUNNERS == 'off'
+      || github.event.pull_request.head.repo.fork
       || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-latest' || 'ubicloud-standard-2' }}
+      && 'ubuntu-24.04' || 'ubicloud-standard-2' }}
     # Ceiling: twice the slowest observed run, rounded up to 5 (28 min, run 36971925629 on
     # this lane's first Ubicloud run). Provisional: the run restored the cargo registry
     # cache but found no compiled-artefact cache, so it is close to a cold build, and

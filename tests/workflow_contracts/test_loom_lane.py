@@ -82,7 +82,7 @@ def model_command() -> tuple[dict[str, str], list[str], list[str]]:
     assert "--" in command, (
         f"test-loom must run cargo under {RUNNER}, after its `--`: {command}"
     )
-    separator = command.index("--")
+    separator = command.index("--", command.index(RUNNER))
     return environment, command[:separator], command[separator + 1 :]
 
 

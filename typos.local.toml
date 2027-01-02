@@ -12,6 +12,9 @@ accepted = []
 
 [patterns]
 ignore = [
+  # The vendored uv_gate.py names uv's colour variables; the file is
+  # byte-for-byte canonical, so exempt those two names.
+  '\b(NO|FORCE)_COLOR\b',
   # Hotline protocol magic values and the public DataFlavor identifier.
   "DataFlavor",
   "data_flavor",

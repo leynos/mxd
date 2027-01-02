@@ -42,10 +42,10 @@ PINNED_PLACEMENTS: typ.Final[cabc.Mapping[tuple[str, str], tuple[str, ...]]] = {
     ("audit.yml", "audit"): ("ubuntu-latest",),
     ("audit.yml", "report-failure"): ("ubuntu-latest",),
     ("ci.yml", "docs-tooling"): ("ubuntu-latest",),
-    ("ci.yml", "build-test"): ("ubuntu-latest", "ubicloud-standard-2"),
+    ("ci.yml", "build-test"): ("ubuntu-24.04", "ubicloud-standard-2"),
     ("ci.yml", "build-test-result"): ("ubuntu-latest",),
     ("ci.yml", "validator-sqlite"): ("ubuntu-latest", "ubicloud-standard-2"),
-    ("ci.yml", "coverage"): ("ubuntu-latest", "ubicloud-standard-2"),
+    ("ci.yml", "coverage"): ("ubuntu-24.04", "ubicloud-standard-2"),
     # Main-branch coverage is measured on a hosted runner, where compute is
     # free. Its baseline is published from, and its compiler cache warmed on,
     # Ubicloud, the cache store the pull-request lanes read. These run on push

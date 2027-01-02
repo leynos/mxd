@@ -29,6 +29,7 @@ change in front of it.
 
 from __future__ import annotations
 
+import re
 import typing as typ
 from pathlib import Path
 
@@ -144,6 +145,23 @@ def workflow_paths(directory: Path) -> tuple[Path, ...]:
     return tuple(paths)
 
 
+# The estate's kill switch: setting UBICLOUD_RUNNERS to "off" moves every lane to
+# GitHub-hosted runners. The contracts judge the placement with the switch unset,
+# so both spellings of it are read out before the YAML is parsed.
+_SWITCH = r"vars\.UBICLOUD_RUNNERS == 'off'"
+_SWITCHED_LANE = re.compile(
+    r"\$\{\{\s*"
+    + _SWITCH
+    + r"\s*&&\s*'ubuntu-(?:latest|24\.04)'\s*\|\|\s*'([^']+)'\s*\}\}"
+)
+_SWITCH_TERM = re.compile(_SWITCH + r"\s*\|\|\s*")
+
+
+def without_kill_switch(text: str) -> str:
+    """Return a workflow's text as it reads with the kill switch unset."""
+    return _SWITCH_TERM.sub("", _SWITCHED_LANE.sub(r"\1", text))
+
+
 def load_workflow(path: Path) -> cabc.Mapping[str, object]:
     """Parse one workflow file.
 
@@ -170,7 +188,7 @@ def load_workflow(path: Path) -> cabc.Mapping[str, object]:
         message = f"reading {path} failed: {error}"
         raise WorkflowLoadError(message) from error
     try:
-        document = yaml.load(text, Loader=_StrictLoader)
+        document = yaml.load(without_kill_switch(text), Loader=_StrictLoader)
     except yaml.YAMLError as error:
         message = f"parsing {path} as YAML failed: {error}"
         raise WorkflowLoadError(message) from error

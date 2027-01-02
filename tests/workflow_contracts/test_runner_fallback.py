@@ -49,6 +49,6 @@ def test_an_ubicloud_lane_falls_back_to_hosted_for_a_fork() -> None:
             f"{coordinate[0]}:{coordinate[1]} is guarded by "
             f"{record.placement.guard!r}, not the fork and Dependabot tests"
         )
-        assert labels[0] == "ubuntu-latest", (
+        assert labels[0] in {"ubuntu-latest", "ubuntu-24.04"}, (
             f"{coordinate[0]}:{coordinate[1]} falls back to {labels[0]!r}"
         )
