@@ -6,14 +6,16 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 be kept up to date as work proceeds.
 
 Status: ACTIVE — CodeRabbit observability repair, CodeScene test refactor,
-ExecPlan wrapping repair, Developer Documentation repair and the formal-review
-encoder/oracle repair (D27) are committed at `9c77ed6`; all 24 local gates
-passed on the gate-18 rerun of `9c77ed6` (`-18.out` logs); D15 expanded-breach
-and D24 deviation acceptances recorded (comment 8285502303, not a GitHub
-approval); renewed ExecPlan, original-issue and proof assessments clear within
-their stated inspection limits; CodeRabbit formal review `6584842394`
-(CHANGES_REQUESTED) is answered by D27, with reconciliation, hosted CI on the
-repair head and re-review pending; PR 911 ready/merge pending
+ExecPlan wrapping repair, Developer Documentation repair, the formal-review
+encoder/oracle repair (D27) and the second formal-review `before_send`/trybuild
+repair (D28) are committed; D27 was committed at `9c77ed6` with gate-18 passing
+all 24 local gates and hosted CI green on `baaea0b`; D28 is committed at the
+second repair head with gate-19 pending; D15 expanded-breach and D24 deviation
+acceptances recorded (comment 8285502303, not a GitHub approval); renewed
+candidate-bound ExecPlan, original-issue and proof assessments are requested on
+the new head; CodeRabbit formal review `6586199618` (CHANGES_REQUESTED on
+`baaea0b`) is answered by D28, with reconciliation, hosted CI on the repair
+head, renewed assessments and merge pending
 
 Branch: `issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2`
 
@@ -105,11 +107,12 @@ statistics were measured against that base; after the later rebase onto
 `origin/main` at `766f1a7` (which includes PR #908), current diff statistics
 were measured against `766f1a7`; after the final rebase onto `origin/main` at
 `43b9a15` (which includes PR #907's `diesel-cte-ext` 0.4.0-beta1 adoption and
-PR #913), current diff statistics are measured against `43b9a15` (80 files,
-6,050 net code lines, 885 documentation lines and 60 configuration lines after
-the observability repair, CodeScene test refactor, review-documentation repairs
-and the formal-review encoder/oracle repair); the original budgets and
-escalation decisions remain unchanged.
+PR #913), current diff statistics are measured against `43b9a15` (86 files,
+6,345 net code lines, 907 documentation lines and 60 configuration lines after
+the observability repair, CodeScene test refactor, review-documentation
+repairs, the formal-review encoder/oracle repair and the second formal-review
+`before_send`/trybuild repair); the original budgets and escalation decisions
+remain unchanged.
 
 - Files: originally 40 non-ExecPlan files; adjusted to 43 for the task-mandated
   migration guide (`docs/wireframe-v0-3-0-to-v0-4-0-alpha2-migration-guide.md`)
@@ -260,23 +263,26 @@ escalation decisions remain unchanged.
       final tree; focused repair logs
       are listed in Artefacts and notes.
 - [x] D13 tolerance breach: after the observability repair, CodeScene test
-      refactor, review-documentation repairs and the formal-review
-      encoder/oracle repair, the diff against current
-      `origin/main` (`43b9a15`) is 80 non-ExecPlan files, 6,050 net code lines
-      (churn 10,056; budget 2,000), 885 net documentation lines (churn 2,435;
-      budget 600) and 60 net configuration lines (churn 306; within 150). Files
-      exceed the 43-file budget, code exceeds 2,000 by 4,050 lines, and
-      documentation exceeds 600 by 285 lines; the code growth
-      includes the new observability/property test files and metrics test
-      helper, and the documentation growth includes ADR-0005,
-      the observability sections and the trybuild-rationale text. The reviewer
-      accepted the recorded D15 breach on `e6df762` (plan blob
+      refactor, review-documentation repairs, the formal-review encoder/oracle
+      repair and the second formal-review `before_send`/trybuild repair, the
+      diff against current `origin/main` (`43b9a15`) is 86 non-ExecPlan files,
+      6,345 net code lines (churn 10,405; budget 2,000), 907 net documentation
+      lines (churn 2,465; budget 600) and 60 net configuration lines (churn
+      306; within 150). Files exceed the 43-file budget, code exceeds 2,000 by
+      4,345 lines, and documentation exceeds 600 by 307 lines; the code growth
+      includes the new observability/property test files, the metrics test
+      helper, the `src/wireframe/protocol_tests.rs` suite, the shared
+      `src/transaction/oracle_assertions.rs` source and the three protocol-limit
+      trybuild fixtures, and the documentation growth includes ADR-0005, the
+      observability sections and the updated compile-time contract text. The
+      reviewer accepted the recorded D15 breach on `e6df762` (plan blob
       `bd0c1586e36b79758c934e20546c41edc886893b`, assessment comment
       8263705958, not a GitHub approval); the rebase onto `43b9a15` preserved
       the code and documentation totals and recorded 58 net configuration lines
       (churn 304) at that point, and the later observability and
       review-documentation repairs raise the current configuration total to 60
-      net lines (churn 306); no threshold was silently changed.
+      net lines (churn 306); no threshold was silently changed. The current
+      totals are disclosed for reconciliation after the second repair.
 - [~] (2026-12-30) Post-delivery CI/review repair: fixed Kani's
       `queries overflow the depth limit` with `#![recursion_limit = "256"]`;
       removed `FieldId::Name` from the XOR text-field set so SynHX display
@@ -562,6 +568,42 @@ escalation decisions remain unchanged.
     template with an `-18` suffix. The first invocation was interrupted by the
     background-task limit after the first 14 gates; the resumed invocation
     skipped the passed gates and finished through kani.
+- [x] (2027-01-01) Second formal CodeRabbit review on `baaea0b` and repair
+      (D28): the resumed review posted review `6586199618` (CHANGES_REQUESTED)
+      and pre-merge checks comment `6586199931` with three actionable findings:
+  - Testing (Overall) ERROR: the `before_send` fail-closed branch for a present
+    connection identifier whose bridge lookup returns `None` was untested.
+    Repaired by moving the protocol unit tests to
+    `src/wireframe/protocol_tests.rs` and adding identity-bearing tests that
+    capture a genuine server-published `ConnectionContext` (no public
+    constructor attaches a `ConnectionId`; `with_published_id` is
+    crate-private) through a minimal `WireframeApp` protocol and drive
+    `HotlineProtocol::before_send` directly for the lookup-miss, removed-entry,
+    live-state XOR and `encode_payload` failure cases; the existing
+    missing-identity test remains. Focused `wireframe::protocol::tests` run:
+    12 passed.
+  - Testing (Unit And Behavioural) ERROR: the same lookup-miss gap; the
+    `encode_payload` failure branch is now reached through the production hook
+    by `before_send_marks_unencodable_payload_invalid_when_bridge_is_live`.
+  - Testing (Compile-Time / Ui) WARNING: the oracle `const _` assertions had no
+    reproducible trybuild coverage and the "duplicates cargo check" rationale
+    was rejected. Repaired by moving the assertion block to
+    `src/transaction/oracle_assertions.rs`, included by
+    `src/transaction/mod.rs` and by three trybuild fixtures in
+    `tests/rstest-bdd-ui/tests/ui/`: a matching-limit pass fixture and two
+    drifted compile-fail fixtures whose recorded `.stderr` expects `E0080`
+    with the custom oracle message. The `test-support` feature-gate note
+    remains, now limited to that gate. The developers' guide and verification
+    strategy now describe the compile-fail contract.
+  - Validation: focused `wireframe::protocol::tests` (12 passed); the
+    `TRYBUILD=overwrite` warm-up generated both `.stderr` snapshots (the pass
+    fixture and both fail fixtures reported `ok` on that run); and
+    `make test-rstest-bdd-ui` passed all six UI fixtures. Full gates and hosted
+    CI follow on the D28 commit.
+- [x] (2027-01-01) Gate-18 rerun recorded and hosted CI green on `baaea0b`:
+      the gate-18 record was committed as `baaea0b` (docs only) and pushed;
+      hosted CI and auxiliary workflows passed on that SHA before the resumed
+      CodeRabbit review `6586199618`.
 
 ## Surprises & discoveries
 
@@ -783,8 +825,8 @@ escalation decisions remain unchanged.
   and its recorded totals. After the rebase onto `43b9a15` (after PR #907 and
   PR #913) and the later observability, CodeScene, developer-guide,
   review-documentation and formal-review encoder/oracle repairs, the current
-  non-ExecPlan change against `43b9a15` is 80 files, 6,050 net code lines
-  (churn 10,056), 885 net documentation lines (churn 2,435) and 60 net
+  non-ExecPlan change against `43b9a15` is 86 files, 6,345 net code lines
+  (churn 10,405), 907 net documentation lines (churn 2,465) and 60 net
   configuration lines (churn 306), with `Makefile` counted as code per the
   plan's classification rule. These expanded totals were disclosed for
   reconciliation and are not waived by the earlier acceptance; no budget was
@@ -794,8 +836,11 @@ escalation decisions remain unchanged.
   306) and the D24 dependency deviation for candidate `e164426` (assessment
   comment 8285502303, not a GitHub approval); the later D27 repair raised the
   same categories to the current totals and the resulting difference is
-  disclosed here and in the review reconciliation. Date/Author: 2026-12-30 /
-  assistant; current-totals reconciliation 2027-01-01.
+  disclosed here and in the review reconciliation; the second formal-review
+  repair raises them again to 86 files, 6,345 net code lines (churn 10,405) and
+  907 net documentation lines (churn 2,465), disclosed for the renewed
+  candidate-bound reconciliation. Date/Author: 2026-12-30 / assistant;
+  current-totals reconciliation 2027-01-01.
 - D14. Decision: disconnect fan-out and broadcasts use the non-blocking
   `PushHandle::try_push` with `PushPolicy::ReturnErrorIfFull` so a full peer
   lane cannot hold teardown or another peer's notification indefinitely;
@@ -1030,6 +1075,33 @@ escalation decisions remain unchanged.
   `cargo clippy --features "sqlite test-support" --all-targets -D warnings`
   clean, the focused `wireframe::codec::frame::tests` and `transaction` tests
   pass (14 passed). Date/Author: 2027-01-01 / assistant.
+- D28. Decision: repair the three actionable findings of CodeRabbit's formal
+  review `6586199618` (CHANGES_REQUESTED) on `baaea0b` without changing runtime
+  behaviour. (a) Testing (Overall, ERROR): the `before_send` fail-closed branch
+  for a present `ConnectionId` with no live bridge entry now has direct unit
+  coverage. Because upstream `wireframe` 0.4.0-alpha2 keeps
+  `ConnectionContext::with_published_id` crate-private, the
+  `src/wireframe/protocol_tests.rs` suite starts a minimal `WireframeApp` on
+  `WireframeServer::from_app` with a protocol that clones the real context
+  during `on_connection_setup`, then drives `HotlineProtocol::before_send`
+  directly for the lookup-miss, removed-entry, live-state XOR and
+  `encode_payload` failure branches. (b) Testing (Unit And Behavioural, ERROR):
+  the same gap and the `encode_payload` failure branch are covered by
+  `before_send_fails_closed_when_bridge_has_no_live_state`,
+  `before_send_fails_closed_after_bridge_entry_is_removed` and
+  `before_send_marks_unencodable_payload_invalid_when_bridge_is_live`. (c)
+  Testing (Compile-Time / Ui, WARNING): the oracle assertion block moved to
+  `src/transaction/oracle_assertions.rs` and is included by
+  `src/transaction/mod.rs` and by three `tests/rstest-bdd-ui/tests/ui/`
+  fixtures: `pass_protocol_limit_assertions.rs` (matching limits) and
+  `fail_protocol_limit_payload.rs` / `fail_protocol_limit_frame_data.rs`
+  (drifted limits) with recorded `.stderr` expecting `E0080` and the custom
+  oracle message. The `test-support` feature-gate note remains as the only
+  harness limitation. The developers' guide and verification strategy were
+  rewritten accordingly. Validation: focused `wireframe::protocol::tests` (12
+  passed); `TRYBUILD=overwrite` warm-up produced the `.stderr` snapshots with a
+  pass fixture and both fail fixtures `ok`; `make test-rstest-bdd-ui` passed
+  all six UI fixtures. Date/Author: 2027-01-02 / assistant.
 
 ## Outcomes & retrospective
 
@@ -1486,6 +1558,14 @@ Formal-review repair (D27) focused logs:
 
 Gate-18 rerun logs follow the `<gate>` template above with an `-18` suffix.
 
+Second formal-review repair (D28) focused logs:
+
+```plaintext
+/tmp/test-protocol-r2.out
+/tmp/ui-r2-warm.out
+/tmp/test-rstest-bdd-ui-issue-767-migrate-from-wireframe-v0-3-0-to-v0-4-0-alpha2-r2.out
+```
+
 ## Interfaces and dependencies
 
 Authorized dependencies: `wireframe = "0.4.0-alpha2"` in `mxd/Cargo.toml`,
@@ -1769,10 +1849,12 @@ sequential gates, publication, renewed assessments and merge remain.
   `required-features = ["test-support"]` integration targets; the oracle checks
   now run in ordinary builds). The developers' guide and verification strategy
   describe both changes. Status, Progress, Tolerances, D13/D15 and D27 carry
-  the current 80-file totals (6,050 net code lines with churn 10,056, 885
-  documentation lines with churn 2,435, 60 configuration lines with churn 306).
-  Full gates and hosted CI are rerun on the repair commit before the
-  reconciliation reply.
+  the then-current 80-file totals (6,050 net code lines with churn 10,056, 885
+  documentation lines with churn 2,435, 60 configuration lines with churn 306);
+  the second repair raises them to 86 files, 6,345 net code lines (churn
+  10,405), 907 documentation lines (churn 2,465) and 60 configuration lines
+  (churn 306). Full gates and hosted CI are rerun on the repair commit before
+  the reconciliation reply.
 
 - (2027-01-01) Record the full gate-18 rerun on the repair tree `9c77ed6`: all
   24 local gates passed, including 710 SQLite tests, 683 wireframe-only tests,
@@ -1789,3 +1871,15 @@ sequential gates, publication, renewed assessments and merge remain.
   invocation skipped the passed gates and completed through `kani`. Status and
   Progress now carry the result; push, hosted CI on the repair head, the
   reconciliation reply, renewed candidate-bound assessments and merge remain.
+
+- 2027-01-02: Second formal-review repair (D28): added the
+  `src/wireframe/protocol_tests.rs` unit suite with a captured server-published
+  `ConnectionContext` to exercise the `before_send` lookup-miss, removed-entry,
+  live-state and `encode_payload` branches; moved the oracle assertion block to
+  `src/transaction/oracle_assertions.rs` shared with three trybuild fixtures
+  and their recorded `.stderr` snapshots; rewrote the compile-time contract
+  sections of the developers' guide and verification strategy; updated the
+  totals to 86 files, 6,345 net code lines (churn 10,405) and 907 documentation
+  lines (churn 2,465) with 60 configuration lines. Status and Progress now
+  point at D28, with gate-19, hosted CI, reconciliation and renewed
+  candidate-bound assessments pending.

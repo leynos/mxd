@@ -1,0 +1,10 @@
+error[E0080]: evaluation panicked: MAX_FRAME_DATA must match the independent protocol oracle
+ --> tests/ui/../../../../src/transaction/oracle_assertions.rs
+  |
+  |   const _: () = {
+...
+  | /     assert!(
+  | |         MAX_FRAME_DATA == ORACLE_MAX_FRAME_DATA,
+  | |         "MAX_FRAME_DATA must match the independent protocol oracle"
+  | |     );
+  | |_____^ evaluation of `_` failed here

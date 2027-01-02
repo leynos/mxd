@@ -88,11 +88,15 @@ Use Kani when:
 
 Harnesses live adjacent to the code they verify and compile only under
 `#[cfg(kani)]`. One exception lives outside that gate: the independent protocol
-oracle literals and the compile-time equality assertions that tie
-`MAX_PAYLOAD_SIZE` and `MAX_FRAME_DATA` to them sit in
-`src/transaction/mod.rs`, so every ordinary build enforces them, not only
-`make kani`. Kani's codec harness imports the same oracle constants, so the
-literals are defined once.
+oracle literals sit in `src/transaction/mod.rs` and the compile-time equality
+assertions that tie `MAX_PAYLOAD_SIZE` and `MAX_FRAME_DATA` to them live in
+`src/transaction/oracle_assertions.rs`, which `src/transaction/mod.rs`
+includes, so every ordinary build enforces them, not only `make kani`. Kani's
+codec harness imports the same oracle constants, so the literals are defined
+once. The `tests/rstest-bdd-ui` trybuild suite includes the same
+`oracle_assertions.rs` source with a matching-limit pass fixture and two
+deliberately drifted compile-fail fixtures, so the negative controls are
+reproducible in CI.
 
 Five framing harnesses cover transaction framing invariants in
 `src/transaction/reader/kani.rs`, `src/wireframe/codec/kani.rs`, and
@@ -111,10 +115,13 @@ encoder; frame tests cover those encoding paths separately, including the
 `HotlineFrameEncoder` fail-closed rejections for `HotlineFrame::Invalid` and
 `HotlineFrame::InboundEnvelope` (both `InvalidData` with an empty destination
 buffer) and byte-for-byte agreement with `HotlineCodec` for an outbound
-transaction. Independent predicates are test assertions, not recorded mutation
-tests; the compile-time oracle equality has two negative-control runs, each
-mutating one production constant and observing the normal-build compile fail
-with the custom oracle message (logs in the ExecPlan Artefacts and notes).
+transaction. Independent predicates are test assertions. The compile-time
+oracle equality is guarded by two recorded compile-fail fixtures in
+`tests/rstest-bdd-ui`: each drifts one production limit one byte above its
+oracle literal and expects the `E0080` evaluation failure carrying the custom
+oracle message. The ExecPlan also records the earlier manual negative-control
+runs that mutated each production constant and observed the same normal-build
+compile failure.
 
 Six compatibility and policy harnesses in `src/wireframe/compat/kani.rs` and
 `src/wireframe/compat_policy/kani.rs` assert the exact `0xff` complement and

@@ -650,10 +650,10 @@ The behavioural suite uses `rstest-bdd` v0.6.1 in both the root crate and
 
 The non-published `tests/rstest-bdd-ui` workspace package uses `trybuild` to
 check named `TokioHarness` selection (including a suspending async step over a
-borrowed mutable world), the external mutable-world async step pattern, and the
-diagnostic for an unknown scenario title. Run it directly with
-`make test-rstest-bdd-ui`; the aggregate `make test` target and the CI test
-lane include this package.
+borrowed mutable world), the external mutable-world async step pattern, the
+diagnostic for an unknown scenario title, and the compile-time protocol-limit
+oracle assertions. Run it directly with `make test-rstest-bdd-ui`; the aggregate
+`make test` target and the CI test lane include this package.
 
 The trybuild fixtures and their contracts are:
 
@@ -667,21 +667,37 @@ The trybuild fixtures and their contracts are:
 - `tests/ui/fail_missing_scenario.rs` must fail to compile with the recorded
   `fail_missing_scenario.stderr` diagnostic. It is the control that proves the
   harness really inspects compilation output instead of always passing.
+- `tests/ui/pass_protocol_limit_assertions.rs` must compile: its constants match
+  the independent protocol oracle, and it includes the production assertion
+  source shared with `src/transaction/mod.rs`.
+- `tests/ui/fail_protocol_limit_payload.rs` must fail to compile with the
+  recorded `fail_protocol_limit_payload.stderr` diagnostic. Its
+  `MAX_PAYLOAD_SIZE` drifts one byte above the 1 MiB oracle and the included
+  production assertion block rejects it with `E0080` naming the payload limit.
+- `tests/ui/fail_protocol_limit_frame_data.rs` must fail to compile with the
+  recorded `fail_protocol_limit_frame_data.stderr` diagnostic. Its
+  `MAX_FRAME_DATA` drifts one byte above the 32 KiB oracle and the included
+  production assertion block rejects it with `E0080` naming the frame-data
+  limit.
 
-Not every compile-time surface belongs in this harness. The protocol oracle
-constants and their compile-time equality assertions live in
-`src/transaction/mod.rs`, compiled by every ordinary build, so a plain
-`cargo check` enforces them; a trybuild fixture would duplicate that check
-without adding a distinct contract. The `test-support` feature gate on
+The protocol-limit fixtures do not duplicate the production check; they prove
+the compiled assertion block still rejects drift. `src/transaction/mod.rs`
+includes the assertion block from `src/transaction/oracle_assertions.rs` rather
+than spelling it inline, and each fixture defines its own `const` values and
+includes that same source file. The pass fixture is the matching-limit control,
+and the two fail fixtures are reproducible negative controls: each drifts one
+production limit and the recorded `.stderr` shows the expected `E0080`
+evaluation failure with the protocol oracle message.
+
+Trybuild compiles every fixture in one run with the invoking package's feature
+selection, so the harness cannot contrast "compiles with `test-support`"
+against "absent without it". That `test-support` feature gate on
 `mxd::server::wireframe::HotlineServer` and
-`mxd::server::wireframe::test_support` is a feature-set contract: trybuild
-compiles every fixture in one run with the invoking package's feature
-selection, so one run cannot contrast "compiles with `test-support`" against
-"absent without it". The gate is exercised positively by the integration
-targets that declare `required-features = ["test-support"]` (the
-`wireframe_production_lifecycle` suites, `wireframe_memory_budgets` and the
-other `test-support` integration targets), and the `tests/rstest-bdd-ui`
-package does not depend on `mxd`.
+`mxd::server::wireframe::test_support` is therefore a feature-set contract
+exercised positively by the integration targets that declare
+`required-features = ["test-support"]` (the `wireframe_production_lifecycle`
+suites, `wireframe_memory_budgets` and the other `test-support` integration
+targets); the `tests/rstest-bdd-ui` package does not depend on `mxd`.
 
 `trybuild` builds pass fixtures with `cargo build --bin`, which type-checks the
 binary target only. The bodies of `#[test]` functions are not type-checked in
