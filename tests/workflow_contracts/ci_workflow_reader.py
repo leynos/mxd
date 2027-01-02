@@ -150,7 +150,9 @@ def workflow_paths(directory: Path) -> tuple[Path, ...]:
 # so both spellings of it are read out before the YAML is parsed.
 _SWITCH = r"vars\.UBICLOUD_RUNNERS == 'off'"
 _SWITCHED_LANE = re.compile(
-    r"\$\{\{\s*" + _SWITCH + r"\s*&&\s*'ubuntu-latest'\s*\|\|\s*'([^']+)'\s*\}\}"
+    r"\$\{\{\s*"
+    + _SWITCH
+    + r"\s*&&\s*'ubuntu-(?:latest|24\.04)'\s*\|\|\s*'([^']+)'\s*\}\}"
 )
 _SWITCH_TERM = re.compile(_SWITCH + r"\s*\|\|\s*")
 

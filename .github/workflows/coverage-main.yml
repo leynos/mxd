@@ -181,7 +181,7 @@ jobs:
   # running them, so that lane's cache reads on Ubicloud hit. It depends on
   # nothing: a failing test is no reason to leave the cache cold.
   coverage-warmup:
-    runs-on: ${{ vars.UBICLOUD_RUNNERS == 'off' && 'ubuntu-latest' || 'ubicloud-standard-2' }}
+    runs-on: ${{ vars.UBICLOUD_RUNNERS == 'off' && 'ubuntu-24.04' || 'ubicloud-standard-2' }}
     timeout-minutes: 65
     permissions:
       contents: read
