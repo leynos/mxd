@@ -107,12 +107,13 @@ statistics were measured against that base; after the later rebase onto
 `origin/main` at `766f1a7` (which includes PR #908), current diff statistics
 were measured against `766f1a7`; after the final rebase onto `origin/main` at
 `43b9a15` (which includes PR #907's `diesel-cte-ext` 0.4.0-beta1 adoption and
-PR #913), current diff statistics are measured against `43b9a15` (88 files,
-6,367 net code lines, 908 documentation lines and 60 configuration lines after
+PR #913), current diff statistics are measured against `43b9a15` (89 files,
+6,388 net code lines, 908 documentation lines and 60 configuration lines after
 the observability repair, CodeScene test refactor, review-documentation
 repairs, the formal-review encoder/oracle repair, the second formal-review
-`before_send`/trybuild repair and its CodeScene duplication refactor); the
-original budgets and escalation decisions remain unchanged.
+`before_send`/trybuild repair, its CodeScene duplication refactor and the
+protocol context test module split); the original budgets and escalation
+decisions remain unchanged.
 
 - Files: originally 40 non-ExecPlan files; adjusted to 43 for the task-mandated
   migration guide (`docs/wireframe-v0-3-0-to-v0-4-0-alpha2-migration-guide.md`)
@@ -266,10 +267,10 @@ original budgets and escalation decisions remain unchanged.
       refactor, review-documentation repairs, the formal-review encoder/oracle
       repair, the second formal-review `before_send`/trybuild repair and its
       CodeScene duplication refactor, the diff against current `origin/main`
-      (`43b9a15`) is 88 non-ExecPlan files, 6,367 net code lines (churn 10,427;
+      (`43b9a15`) is 89 non-ExecPlan files, 6,388 net code lines (churn 10,448;
       budget 2,000), 908 net documentation lines (churn 2,466; budget 600) and
       60 net configuration lines (churn 306; within 150). Files exceed the
-      43-file budget, code exceeds 2,000 by 4,367 lines, and documentation
+      43-file budget, code exceeds 2,000 by 4,388 lines, and documentation
       exceeds 600 by 308 lines; the code growth
       includes the new observability/property test files, the metrics test
       helper, the `src/wireframe/protocol_tests.rs` suite, the shared
@@ -604,8 +605,12 @@ original budgets and escalation decisions remain unchanged.
     advisory Code Duplication gate on `src/wireframe/protocol_tests.rs`
     (score 9.39). Shared helpers and a `LiveProtocol` fixture removed the
     duplication; local `cs check` scores 10.00 and the focused
-    `wireframe::protocol::tests` rerun passed 12 tests. Full gates and hosted
-    CI follow on the D28 commit.
+    `wireframe::protocol::tests` rerun passed 12 tests. Follow-up `687c9c5`:
+    Whittaker's `module-max-lines` lint rejected `src/wireframe/protocol_tests.rs`
+    at 404 lines (limit 400), so the server-context capture helpers moved to the
+    sibling `src/wireframe/protocol_context_tests.rs`; the tests file is 288
+    lines, both files score 10.00 in `cs check`, and the focused rerun passed 12
+    tests. Full gates and hosted CI follow on the D28 commit.
 - [x] (2027-01-01) Gate-18 rerun recorded and hosted CI green on `baaea0b`:
       the gate-18 record was committed as `baaea0b` (docs only) and pushed;
       hosted CI and auxiliary workflows passed on that SHA before the resumed
@@ -831,8 +836,8 @@ original budgets and escalation decisions remain unchanged.
   and its recorded totals. After the rebase onto `43b9a15` (after PR #907 and
   PR #913) and the later observability, CodeScene, developer-guide,
   review-documentation and formal-review encoder/oracle repairs, the current
-  non-ExecPlan change against `43b9a15` is 88 files, 6,367 net code lines
-  (churn 10,427), 908 net documentation lines (churn 2,466) and 60 net
+  non-ExecPlan change against `43b9a15` is 89 files, 6,388 net code lines
+  (churn 10,448), 908 net documentation lines (churn 2,466) and 60 net
   configuration lines (churn 306), with `Makefile` counted as code per the
   plan's classification rule. These expanded totals were disclosed for
   reconciliation and are not waived by the earlier acceptance; no budget was
@@ -843,7 +848,7 @@ original budgets and escalation decisions remain unchanged.
   comment 8285502303, not a GitHub approval); the later D27 repair raised the
   same categories to the current totals and the resulting difference is
   disclosed here and in the review reconciliation; the second formal-review
-  repair raises them again to 88 files, 6,367 net code lines (churn 10,427) and
+  repair raises them again to 89 files, 6,388 net code lines (churn 10,448) and
   908 net documentation lines (churn 2,466), disclosed for the renewed
   candidate-bound reconciliation. Date/Author: 2026-12-30 / assistant;
   current-totals reconciliation 2027-01-01.
@@ -1857,10 +1862,11 @@ sequential gates, publication, renewed assessments and merge remain.
   describe both changes. Status, Progress, Tolerances, D13/D15 and D27 carry
   the then-current 80-file totals (6,050 net code lines with churn 10,056, 885
   documentation lines with churn 2,435, 60 configuration lines with churn 306);
-  the second repair and its CodeScene duplication refactor raise them to 88
-  files, 6,367 net code lines (churn 10,427), 908 documentation lines (churn
-  2,466) and 60 configuration lines (churn 306). Full gates and hosted CI are
-  rerun on the repair commit before the reconciliation reply.
+  the second repair, its CodeScene duplication refactor and the protocol
+  context test module split raise them to 89 files, 6,388 net code lines (churn
+  10,448), 908 documentation lines (churn 2,466) and 60 configuration lines
+  (churn 306). Full gates and hosted CI are rerun on the repair commit before
+  the reconciliation reply.
 
 - (2027-01-01) Record the full gate-18 rerun on the repair tree `9c77ed6`: all
   24 local gates passed, including 710 SQLite tests, 683 wireframe-only tests,
@@ -1885,9 +1891,11 @@ sequential gates, publication, renewed assessments and merge remain.
   `src/transaction/oracle_assertions.rs` shared with three trybuild fixtures
   and their recorded `.stderr` snapshots; rewrote the compile-time contract
   sections of the developers' guide and verification strategy; updated the
-  totals to 88 files, 6,367 net code lines (churn 10,427) and 908 documentation
+  totals to 89 files, 6,388 net code lines (churn 10,448) and 908 documentation
   lines (churn 2,466) with 60 configuration lines. The CodeScene duplication
-  refactor `afb0733` followed `de4fef3`, bringing the local `cs check` score of
-  `src/wireframe/protocol_tests.rs` to 10.00. Status and Progress now point at
-  D28, with gate-19, hosted CI, reconciliation and renewed candidate-bound
-  assessments pending.
+  refactor `afb0733` and the Whitaker module-size split `687c9c5` followed
+  `de4fef3`, bringing the local `cs check` score of
+  `src/wireframe/protocol_tests.rs` and
+  `src/wireframe/protocol_context_tests.rs` to 10.00. Status and Progress now
+  point at D28, with gate-19, hosted CI, reconciliation and renewed
+  candidate-bound assessments pending.
