@@ -249,7 +249,7 @@ decisions remain unchanged.
       RAII state removes session, bridge and presence registrations. Focused
       run passes under `sqlite test-support` and PostgreSQL; see the abort log
       paths in Artefacts and notes.
-- [~] (2026-12-30) Full repository gates: `make check-fmt`, `make markdownlint`,
+- [x] (2026-12-30) Full repository gates: `make check-fmt`, `make markdownlint`,
       `make nixie`, `make interrogate`, `make lint-sqlite`,
       `make lint-postgres`, `make lint-wireframe-only`, `make test-sqlite`
       (677 passed, 3 skipped), `make test-wireframe-only` (650 passed,
@@ -264,9 +264,10 @@ decisions remain unchanged.
       allowed warnings), `make check-locked` and Kani (11 harnesses verified,
       0 failures, 179s) pass on the pre-repair tree `61a167e`, byte-identical
       to published `5c417a04`. Logs use the Artefacts and notes `<gate>`
-      template with a `-2` suffix. Post-repair gates must be rerun on the
-      final tree; focused repair logs
-      are listed in Artefacts and notes.
+      template with a `-2` suffix. This is the historical pre-repair gate
+      status; the post-repair full reruns on the repair trees are recorded in
+      the later gate-17, gate-18 and gate-19 entries below, with gate-19
+      passing all 24 gates on the D28 tree `f897b29`.
 - [x] D13 tolerance breach: after the observability repair, CodeScene test
       refactor, review-documentation repairs, the formal-review encoder/oracle
       repair, the second formal-review `before_send`/trybuild repair and its
@@ -1342,14 +1343,15 @@ active partial.
   slices 0..=8 bytes, but exclude the reply-header payload overflow and codec
   wrap/encode; independent predicates are assertions, not recorded mutation
   tests. The compile-time oracle equality assertions now live in
-  `src/transaction/mod.rs`, outside `#[cfg(kani)]`, so every ordinary build
-  rejects drift from the 1 MiB and 32 KiB literals; two negative-control
-  mutations confirm that rejection, and `HotlineFrameEncoder` unit tests pin
-  the fail-closed rejections and `HotlineCodec` parity. They do not prove Tokio
-  concurrency or the full lifecycle, and the hosted Loom check compiles and
-  lints the models rather than exploring interleavings. The lifecycle relies on
-  real-socket, unit and abort tests plus RAII inspection; no complete formal
-  lifecycle proof is claimed.
+  `src/transaction/oracle_assertions.rs`, included by `src/transaction/mod.rs`
+  outside `#[cfg(kani)]`, so every ordinary build rejects drift from the 1 MiB
+  and 32 KiB literals; two negative-control mutations and the trybuild
+  compile-fail fixtures confirm that rejection, and `HotlineFrameEncoder` unit
+  tests pin the fail-closed rejections and `HotlineCodec` parity. They do not
+  prove Tokio concurrency or the full lifecycle, and the hosted Loom check
+  compiles and lints the models rather than exploring interleavings. The
+  lifecycle relies on real-socket, unit and abort tests plus RAII inspection;
+  no complete formal lifecycle proof is claimed.
 
 ### Suggested BDD features
 
